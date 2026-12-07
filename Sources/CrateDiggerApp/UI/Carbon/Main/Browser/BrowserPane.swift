@@ -583,7 +583,7 @@ private struct TrackPane: View {
     }
 }
 
-/// A column of plain value rows — genre, year, decade, format, album artist,
+/// A column of plain value rows — genre, year, decade, format, quality, album artist,
 /// rating. One row per distinct value among the tracks surviving the columns
 /// to its left, with how many of them sit under it.
 private struct FacetPane: View {

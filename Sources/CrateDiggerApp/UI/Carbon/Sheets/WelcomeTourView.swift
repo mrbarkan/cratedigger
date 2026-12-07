@@ -173,7 +173,7 @@ private struct TourPage {
             art: .find,
             eyebrow: "STEP 3 · FIND",
             title: "Search it, and browse it your way",
-            body: "⌘F searches artist, album, title, path and format at once, and every crate in the sidebar shows how many matches it holds. The columns are yours too: set any of them to Genre, Year, Decade, Format or Rating, and each crate remembers its own arrangement.",
+            body: "⌘F searches artist, album, title, path and format at once, and every crate in the sidebar shows how many matches it holds. The columns are yours too: set any of them to Genre, Year, Decade, Format, Quality or Rating, and each crate remembers its own arrangement.",
             accentKey: .cyan),
         TourPage(
             art: .convert,
