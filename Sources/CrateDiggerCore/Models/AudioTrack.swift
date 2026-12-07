@@ -27,6 +27,9 @@ public struct AudioTrack: Identifiable, Hashable, Codable, Sendable {
     public var formatName: String?
     public var bitrateKbps: Int?
     public var sampleRateHz: Int?
+    /// Bits per sample as the scan read it. Nil for lossy codecs, which have
+    /// none, and for every track scanned before this was recorded.
+    public var bitDepth: Int?
     public var year: Int?
     public var trackNumber: Int?
     public var trackTotal: Int?
@@ -46,6 +49,7 @@ public struct AudioTrack: Identifiable, Hashable, Codable, Sendable {
         formatName: String? = nil,
         bitrateKbps: Int? = nil,
         sampleRateHz: Int? = nil,
+        bitDepth: Int? = nil,
         year: Int? = nil,
         trackNumber: Int? = nil,
         trackTotal: Int? = nil,
@@ -64,6 +68,7 @@ public struct AudioTrack: Identifiable, Hashable, Codable, Sendable {
         self.formatName = formatName
         self.bitrateKbps = bitrateKbps
         self.sampleRateHz = sampleRateHz
+        self.bitDepth = bitDepth
         self.year = year
         self.trackNumber = trackNumber
         self.trackTotal = trackTotal
@@ -80,7 +85,7 @@ public struct AudioTrack: Identifiable, Hashable, Codable, Sendable {
         AudioTrack(
             id: id, fileURL: newURL, title: title, artist: artist, album: album,
             durationSeconds: durationSeconds, formatName: formatName, bitrateKbps: bitrateKbps,
-            sampleRateHz: sampleRateHz, year: year, trackNumber: trackNumber, trackTotal: trackTotal,
+            sampleRateHz: sampleRateHz, bitDepth: bitDepth, year: year, trackNumber: trackNumber, trackTotal: trackTotal,
             discNumber: discNumber, discTotal: discTotal, artworkSource: artworkSource,
             artworkHash: artworkHash, artworkDimensions: artworkDimensions
         )
@@ -92,7 +97,7 @@ public struct AudioTrack: Identifiable, Hashable, Codable, Sendable {
         AudioTrack(
             id: newID, fileURL: fileURL, title: title, artist: artist, album: album,
             durationSeconds: durationSeconds, formatName: formatName, bitrateKbps: bitrateKbps,
-            sampleRateHz: sampleRateHz, year: year, trackNumber: trackNumber, trackTotal: trackTotal,
+            sampleRateHz: sampleRateHz, bitDepth: bitDepth, year: year, trackNumber: trackNumber, trackTotal: trackTotal,
             discNumber: discNumber, discTotal: discTotal, artworkSource: artworkSource,
             artworkHash: artworkHash, artworkDimensions: artworkDimensions
         )

@@ -140,12 +140,14 @@ public struct DeviceCatalogStore {
         var formatName = original.formatName
         var bitrateKbps = original.bitrateKbps
         var sampleRateHz = original.sampleRateHz
+        var bitDepth = original.bitDepth
         if let preset {
             let format = preset.outputFormat
             formatName = scannedFormatName(format, bitDepth: preset.bitDepth)
             bitrateKbps = format.isLossless ? nil : preset.bitrateKbps
             // libopus only writes 48 kHz, and the encoder is never asked for another rate.
             sampleRateHz = format == .opus ? 48_000 : (preset.sampleRateHz ?? original.sampleRateHz)
+            bitDepth = format.isLossless ? (preset.bitDepth ?? original.bitDepth) : nil
         }
 
         let audio = AudioTrack(
@@ -157,6 +159,7 @@ public struct DeviceCatalogStore {
             formatName: formatName,
             bitrateKbps: bitrateKbps,
             sampleRateHz: sampleRateHz,
+            bitDepth: bitDepth,
             year: original.year,
             trackNumber: original.trackNumber,
             trackTotal: original.trackTotal,

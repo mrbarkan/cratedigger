@@ -3367,6 +3367,7 @@ final class LibraryViewModel: ObservableObject {
             formatName: track.track.formatName,
             bitrateKbps: track.track.bitrateKbps,
             sampleRateHz: track.track.sampleRateHz,
+            bitDepth: track.track.bitDepth,
             year: newMetadata.year ?? track.track.year,
             trackNumber: newMetadata.trackNumber ?? track.track.trackNumber,
             // Surface track/disc totals too — the browser groups and sorts discs

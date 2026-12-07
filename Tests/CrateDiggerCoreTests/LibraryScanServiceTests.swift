@@ -158,4 +158,54 @@ final class LibraryScanServiceDSDTests: XCTestCase {
         XCTAssertEqual(tracks.first?.track.formatName, "DSD64")
     }
 }
+
+final class LibraryScanServiceBitDepthTests: XCTestCase {
+    private struct DepthProbe: MetadataProbing {
+        let codec: String
+        let bitDepth: Int?
+
+        func probe(url: URL) throws -> ProbedMetadata {
+            ProbedMetadata(
+                formatName: codec,
+                formatTags: ["title": "T", "artist": "A", "album": "B"],
+                streams: [ProbedStreamMetadata(
+                    index: 0, codecType: "audio", codecName: codec,
+                    sampleRateHz: 96_000, bitDepth: bitDepth, tags: [:], dispositions: [:])]
+            )
+        }
+    }
+
+    private func scannedTrack(codec: String, bitDepth: Int?, fileName: String) async throws -> AudioTrack? {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("depthscan-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Empty stand-in file; the fake probe supplies the metadata.
+        try Data().write(to: dir.appendingPathComponent(fileName))
+        let scanner = LibraryScanService(metadataProbe: DepthProbe(codec: codec, bitDepth: bitDepth))
+        return await scanner.scanFolder(dir).first?.track
+    }
+
+    func testScanRecordsTheProbedBitDepth() async throws {
+        let track = try await scannedTrack(codec: "flac", bitDepth: 24, fileName: "01 Track.flac")
+        XCTAssertEqual(track?.bitDepth, 24)
+        XCTAssertEqual(track?.sampleRateHz, 96_000)
+    }
+
+    func testScanStoresNoBitDepthForALossyFile() async throws {
+        let none = try await scannedTrack(codec: "mp3", bitDepth: nil, fileName: "01 Track.mp3")
+        XCTAssertNotNil(none)
+        XCTAssertNil(none?.bitDepth)
+        let zero = try await scannedTrack(codec: "mp3", bitDepth: 0, fileName: "01 Track.mp3")
+        XCTAssertNotNil(zero)
+        XCTAssertNil(zero?.bitDepth, "0 is no depth")
+    }
+
+    /// AVFoundation's `mBitsPerChannel` is 0 for every compressed format.
+    func testAVFoundationBitsPerChannelOfZeroIsNoDepth() {
+        XCTAssertEqual(LibraryScanService.bitDepth(bitsPerChannel: 24), 24)
+        XCTAssertEqual(LibraryScanService.bitDepth(bitsPerChannel: 16), 16)
+        XCTAssertNil(LibraryScanService.bitDepth(bitsPerChannel: 0))
+    }
+}
 #endif
