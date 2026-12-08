@@ -380,6 +380,7 @@ private struct SmartCrateEditorView: View {
                 Toggle("Keep only the first", isOn: $limitOn)
                     .toggleStyle(.checkbox)
                     .font(CarbonFont.sans(12.5))
+                    .fixedSize()
                 Group {
                 TextField("", text: Binding(
                     get: { limitText },
@@ -398,13 +399,13 @@ private struct SmartCrateEditorView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 140)
+                .frame(width: 120)
                 Picker("", selection: $limit.descending) {
                     Text(limit.by.kind.limitOrderTitle(descending: true)).tag(true)
                     Text(limit.by.kind.limitOrderTitle(descending: false)).tag(false)
                 }
                 .labelsHidden()
-                .frame(width: 150)
+                .frame(width: 130)
                 }
                 .disabled(!limitOn)
                 Spacer(minLength: 0)
