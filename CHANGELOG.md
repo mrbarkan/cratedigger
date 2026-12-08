@@ -4,12 +4,13 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.0 (124), 2026-12-07
+## 2.4.0 (125), 2026-12-08
 
-Beta 3 of 2.4: your library by sound quality. A new Quality column shows what
-you hold in hi-res, lossless and lossy, and smart crates fill themselves from
-rules you write. Two new themes come with it. Beta 2 brought interface styles
-and beta 1 the Simple theme editor. Betas are offered only to people who
+Beta 4 of 2.4: a touch-up of the two new themes. SOUL PLAYER and HIFI STEREO
+trade their beige for grey by day. Beta 3 brought the Quality column, which
+shows what you hold in hi-res, lossless and lossy, smart crates that fill
+themselves from rules you write, and the two themes themselves. Beta 2 brought
+interface styles and beta 1 the Simple theme editor. Betas are offered only to people who
 turned on Receive beta updates.
 
 ### Added
@@ -95,6 +96,10 @@ turned on Receive beta updates.
 
 ### Changed
 
+- **SOUL PLAYER and HIFI STEREO, less beige.** By day SOUL PLAYER's case,
+  trays and lists are now light grey, and its meters glow in the green of
+  its keys. HIFI STEREO's lists are a clean grey white where they were
+  cream. The dark looks of both are unchanged.
 - **Built-in themes, polished.** The small keys of Carbon, Cobalt, Llama '97
   dark and Pocket dark print in a colour of their own so they read better,
   and lit keys on Carbon, Cobalt dark and Llama '97 print dark where white
