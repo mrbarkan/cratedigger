@@ -571,13 +571,16 @@ public final class PreferencesStore {
     /// A key with no entry falls back to the legacy layout keys below, which
     /// is the whole migration: a user who had `Album · Track` keeps it
     /// everywhere until they change one crate.
+    ///
+    /// Read and written an entry at a time (`BrowserViewArchive`), so a view
+    /// this build cannot read costs only itself and survives a write.
     public var savedBrowserViews: [String: BrowserView] {
-        get {
-            guard let data = defaults.data(forKey: Key.browserViews),
-                  let stored = try? decoder.decode([String: BrowserView].self, from: data) else { return [:] }
-            return stored
+        get { BrowserViewArchive.views(in: defaults.data(forKey: Key.browserViews)) }
+        set {
+            defaults.set(BrowserViewArchive.data(for: newValue,
+                                                 keepingUnreadableIn: defaults.data(forKey: Key.browserViews)),
+                         forKey: Key.browserViews)
         }
-        set { defaults.set(try? encoder.encode(newValue), forKey: Key.browserViews) }
     }
 
     public var savedBrowserLayout: String? {
