@@ -155,3 +155,23 @@ Core: every field and operator, both match modes, both scopes, the limit
 scope and no limit, store round trip. App: what is a decidable value goes in
 Core with a test; the wiring is checked in the running app against a scratch
 library.
+
+## As built (2026-12-07)
+
+Where the build differs from the text above, the build is right:
+
+- **Absent values satisfy the negations** ("is not", "does not contain", "not
+  in the last N days"), so "genre is not Jazz" includes untagged tracks.
+- **Album scope, number "is" and "is not"** go by the majority of the album's
+  tracks, not the average; orderings and the limit keep the average.
+- **The library a rule is asked of** is what All Records shows (the
+  de-duplicated union of the crates), not every record in the track store.
+- **"Is not empty"** was added for number and date fields.
+- **Sample rate** is stored and compared in Hz; the editor reads a value under
+  1000 as kHz and grouping separators as grouping.
+- **Bit depth backfill**: tracks scanned before this build get their bit depth
+  from a quiet background pass, so the Hi-Res tier and bit depth rules work on
+  an existing library without a rescan.
+- **Saved browser views** now decode entry by entry.
+- A new smart crate can be made when no Crates Index Folder was ever chosen
+  (it lands in the same fallback folder as ordinary crates).
