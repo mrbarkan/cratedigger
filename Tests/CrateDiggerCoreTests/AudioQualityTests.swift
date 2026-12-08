@@ -132,15 +132,53 @@ final class AudioQualityTests: XCTestCase {
         ])
     }
 
-    /// A name that says nothing leaves the question to the file extension.
-    func testTheExtensionAnswersWhenTheFormatNameCannot() {
+    /// The extension answers only when the name is empty or is just a
+    /// container. A codec this build does not know stays unknown.
+    func testTheExtensionAnswersOnlyForAnEmptyOrContainerName() {
         check([
             Row(format: nil, ext: "flac", rate: 44_100, expected: .lossless),
             Row(format: "  ", ext: "wv", rate: 44_100, expected: .lossless),
             Row(format: nil, ext: "mp3", kbps: 192, expected: .lossyStandard),
-            Row(format: "MYSTERY", ext: "ogg", kbps: 96, expected: .lossyLow),
+            Row(format: "MATROSKA", ext: "flac", rate: 44_100, expected: .lossless),
+            Row(format: "ASF", ext: "wma", kbps: 96, expected: .lossyLow),
+            Row(format: "MYSTERY", ext: "ogg", kbps: 96, expected: .unknown),
+            Row(format: "MYSTERY", ext: "flac", rate: 96_000, depth: 24, expected: .unknown),
             Row(format: "flac", ext: "bin", rate: 44_100, expected: .lossless),
         ])
+    }
+
+    /// A lossy stream in a lossless-looking file is lossy: DTS in a `.wav`,
+    /// and the companded and ADPCM codecs whose names start with "pcm".
+    func testLossyCodecsNeverReadLosslessFromTheirNameOrExtension() {
+        check([
+            Row(format: "DTS", ext: "wav", kbps: 1_411, rate: 44_100, expected: .lossyHigh),
+            Row(format: "DCA", ext: "wav", kbps: 1_411, expected: .lossyHigh),
+            Row(format: "PCM_MULAW", ext: "wav", kbps: 64, rate: 8_000, depth: 8, expected: .lossyLow),
+            Row(format: "PCM_ALAW", ext: "wav", kbps: 64, expected: .lossyLow),
+            Row(format: "ADPCM_MS", ext: "wav", kbps: 176, rate: 44_100, depth: 4, expected: .lossyStandard),
+            Row(format: "ADPCM_IMA_WAV", ext: "wav", kbps: 352, expected: .lossyHigh),
+            Row(format: "WMALOSSLESS", ext: "wma", rate: 44_100, depth: 16, expected: .lossless),
+            Row(format: "PCM_S16LE", ext: "wav", rate: 44_100, depth: 16, expected: .lossless),
+        ])
+    }
+
+    func testWantsBitDepthOnlyForLosslessTracksWithNone() {
+        func wants(_ format: String?, ext: String = "bin", kbps: Int? = nil, depth: Int? = nil) -> Bool {
+            AudioQuality.wantsBitDepth(AudioTrack(fileURL: URL(fileURLWithPath: "/Music/t.\(ext)"), title: "T",
+                                                  formatName: format, bitrateKbps: kbps, bitDepth: depth))
+        }
+        XCTAssertTrue(wants("FLAC"))
+        XCTAssertTrue(wants("ALAC"))
+        XCTAssertTrue(wants("PCM_S24LE"))
+        XCTAssertTrue(wants(nil, ext: "flac"))
+        XCTAssertTrue(wants("M4A", ext: "m4a", kbps: 900), "an MP4 too big to be AAC is ALAC")
+        XCTAssertFalse(wants("FLAC", depth: 16), "already known")
+        XCTAssertFalse(wants("DSD64"), "DSD is Hi-Res whatever its depth")
+        XCTAssertFalse(wants(nil, ext: "dsf"))
+        XCTAssertFalse(wants("MP3", kbps: 320))
+        XCTAssertFalse(wants("M4A", ext: "m4a", kbps: 256))
+        XCTAssertFalse(wants("DTS", ext: "wav"))
+        XCTAssertFalse(wants("MYSTERY", ext: "flac"))
     }
 
     func testCodableByRawValue() throws {

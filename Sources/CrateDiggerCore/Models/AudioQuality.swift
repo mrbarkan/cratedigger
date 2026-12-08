@@ -59,22 +59,45 @@ public enum AudioQuality: String, Codable, CaseIterable, Sendable {
         case dsd, lossless, lossy, unknown
     }
 
-    /// The format name the scan recorded decides, and the file extension is
-    /// asked only when that name says nothing. A scan with ffprobe records the
-    /// codec ("FLAC", "ALAC", "AAC", "PCM_S24LE", "DSD64"); without it, and
-    /// for a remote track, the name is a container or the extension ("M4A").
+    /// Whether a scan should have recorded a bit depth for this track and did
+    /// not: a lossless, non-DSD track with none. Tracks scanned before the
+    /// depth was read are in this state, and a 24-bit 44.1 kHz album among
+    /// them reads as plain Lossless until it is filled in.
+    public static func wantsBitDepth(_ track: AudioTrack) -> Bool {
+        track.bitDepth == nil && family(of: track) == .lossless
+    }
+
+    /// The format name the scan recorded decides. A scan with ffprobe records
+    /// the codec ("FLAC", "ALAC", "AAC", "PCM_S24LE", "DSD64", "DTS"); without
+    /// it, and for a remote track, the name is a container or the extension
+    /// ("M4A", "WAV").
+    ///
+    /// The file extension is asked only when the name is empty or is itself
+    /// just a container: a codec this list does not know is unknown, whatever
+    /// the file is called, and a DTS stream in a `.wav` is never Lossless.
     private static func family(of track: AudioTrack) -> Family {
-        let names = [track.formatName ?? "", track.fileURL.pathExtension]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        for name in names where !name.isEmpty {
-            if name.hasPrefix("dsd") || dsdContainers.contains(name) { return .dsd }
-            if VersionLabel.isLossless(name) || name.hasPrefix("pcm") || otherLossless.contains(name) {
-                return .lossless
-            }
-            if lossy.contains(name) || lossyPrefixes.contains(where: name.hasPrefix) { return .lossy }
-            if mp4Containers.contains(name) { return mp4Family(of: track) }
+        let name = normalized(track.formatName)
+        if let family = family(named: name, track: track) { return family }
+        guard name.isEmpty || bareContainers.contains(name) else { return .unknown }
+        return family(named: normalized(track.fileURL.pathExtension), track: track) ?? .unknown
+    }
+
+    private static func normalized(_ name: String?) -> String {
+        (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Nil when the name says nothing about lossless or lossy.
+    private static func family(named name: String, track: AudioTrack) -> Family? {
+        guard !name.isEmpty else { return nil }
+        if name.hasPrefix("dsd") || dsdContainers.contains(name) { return .dsd }
+        // Before the lossless names: "PCM_MULAW" starts with "pcm" and is lossy.
+        if name != "wmalossless",
+           lossy.contains(name) || lossyPrefixes.contains(where: name.hasPrefix) { return .lossy }
+        if VersionLabel.isLossless(name) || name.hasPrefix("pcm") || otherLossless.contains(name) {
+            return .lossless
         }
-        return .unknown
+        if mp4Containers.contains(name) { return mp4Family(of: track) }
+        return nil
     }
 
     /// An MP4 container with no codec named holds AAC or ALAC. AAC has no bit
@@ -96,13 +119,25 @@ public enum AudioQuality: String, Codable, CaseIterable, Sendable {
     ]
 
     private static let lossy: Set<String> = [
-        "mp3", "mp2", "mp1", "aac", "aac_latm", "vorbis", "ogg", "oga", "opus",
-        "mpc", "ac3", "eac3", "atrac3", "atrac3p", "speex", "spx", "amr_nb", "amr_wb"
+        "mp3", "mp3float", "mp2", "mp1", "aac", "aac_latm", "vorbis", "ogg", "oga", "opus",
+        "mpc", "ac3", "eac3", "ac4", "dts", "dca", "atrac1", "atrac3", "atrac3p", "atrac9",
+        "speex", "spx", "amr_nb", "amr_wb", "gsm", "gsm_ms", "qcelp", "evrc", "ra_144", "ra_288",
+        "cook", "sipr", "nellymoser", "qdm2", "qdmc", "twinvq", "sbc", "aptx", "aptx_hd", "ilbc",
+        // Companded telephone PCM: eight bits standing in for thirteen.
+        "pcm_mulaw", "pcm_alaw", "pcm_vidc"
     ]
 
-    /// "WMAV2", "WMAPRO", "MUSEPACK7", "MUSEPACK8". "WMALOSSLESS" is caught
-    /// above, before this is asked.
-    private static let lossyPrefixes = ["wma", "musepack"]
+    /// "WMAV2", "WMAPRO", "MUSEPACK7", "MUSEPACK8", "ADPCM_MS", "ADPCM_IMA_WAV",
+    /// "G723_1", "G729". "WMALOSSLESS" would match "wma", so it is excepted.
+    private static let lossyPrefixes = ["wma", "musepack", "adpcm", "g72"]
+
+    /// Names that say where the audio is kept and not what it is, so the file
+    /// extension may still answer. ("WAV", "AIFF" and the MP4 family answer
+    /// for themselves above.)
+    private static let bareContainers: Set<String> = [
+        "matroska", "mka", "mkv", "webm", "asf", "caf", "nut", "w64", "rf64", "3gp", "3g2",
+        "mpegts", "avi", "bin"
+    ]
 
     private static let mp4Containers: Set<String> = ["m4a", "m4b", "mp4", "mov"]
 }
