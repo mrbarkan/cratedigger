@@ -201,6 +201,8 @@ public enum SmartCrateEvaluator {
             case number(RuleOperator, Double)
             case before(Date)
             case onOrAfter(Date)
+            /// "Not in the last N days": before the cutoff, or never.
+            case notSince(Date)
             case flag(Bool)
         }
 
@@ -233,7 +235,7 @@ public enum SmartCrateEvaluator {
             case (.inLastDays, .days(let days)):
                 return .onOrAfter(context.now.addingTimeInterval(-Double(days) * 86_400))
             case (.notInLastDays, .days(let days)):
-                return .before(context.now.addingTimeInterval(-Double(days) * 86_400))
+                return .notSince(context.now.addingTimeInterval(-Double(days) * 86_400))
             default:
                 return .never
             }
@@ -319,15 +321,17 @@ public enum SmartCrateEvaluator {
 
     // MARK: - Checks
 
-    /// A missing value is not evidence of difference: it satisfies neither
-    /// "is" nor "is not", the way SQL treats NULL. Only the two emptiness
-    /// operators say anything about it.
+    /// A missing value fails every positive question and every ordering one
+    /// ("is at least", "is before"), and satisfies the negations: a track with
+    /// no genre "is not Jazz", and one never played was "not played in the
+    /// last 30 days". That is what a person means by them, where SQL's NULL
+    /// would leave both out.
     private static func check(_ subject: String?, _ test: Question.Test) -> Bool {
         switch test {
         case .isEmpty(let wanted):
             return (subject == nil) == wanted
         case .text(let op, let needle):
-            guard let subject else { return false }
+            guard let subject else { return op == .notEquals || op == .doesNotContain }
             let folded = BrowserFilter.fold(subject)
             switch op {
             case .equals:         return folded == needle
@@ -348,7 +352,7 @@ public enum SmartCrateEvaluator {
         case .isEmpty(let wanted):
             return (subject == nil) == wanted
         case .number(let op, let target):
-            guard let subject else { return false }
+            guard let subject else { return op == .notEquals }
             switch op {
             case .equals:    return subject == target
             case .notEquals: return subject != target
@@ -369,6 +373,8 @@ public enum SmartCrateEvaluator {
             return subject.map { $0 < limit } ?? false
         case .onOrAfter(let limit):
             return subject.map { $0 >= limit } ?? false
+        case .notSince(let limit):
+            return subject.map { $0 < limit } ?? true
         default:
             return false
         }

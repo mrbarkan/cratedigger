@@ -97,8 +97,9 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertTrue(matches(track, .path, .endsWith, .text(".FLAC")))
     }
 
-    /// An absent tag and a blank tag are the same answer to "is empty", and
-    /// neither satisfies a comparison, not even a negative one.
+    /// An absent tag and a blank tag are the same answer to "is empty". They
+    /// fail every positive comparison and satisfy the negations: a track with
+    /// no comment does not contain "rip".
     func testEmptyTextIsEmptyWhetherAbsentOrBlank() {
         let noComment = Self.track(comment: nil)
         let blankComment = Self.track(comment: "   ")
@@ -106,9 +107,12 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertTrue(matches(blankComment, .comment, .isEmpty))
         XCTAssertFalse(matches(noComment, .comment, .isNotEmpty))
         XCTAssertFalse(matches(noComment, .comment, .contains, .text("rip")))
-        XCTAssertFalse(matches(noComment, .comment, .doesNotContain, .text("rip")),
-                       "a missing value is not evidence of difference")
-        XCTAssertFalse(matches(noComment, .comment, .notEquals, .text("rip")))
+        XCTAssertFalse(matches(noComment, .comment, .equals, .text("rip")))
+        XCTAssertFalse(matches(noComment, .comment, .beginsWith, .text("rip")))
+        XCTAssertFalse(matches(noComment, .comment, .endsWith, .text("rip")))
+        XCTAssertTrue(matches(noComment, .comment, .doesNotContain, .text("rip")))
+        XCTAssertTrue(matches(noComment, .comment, .notEquals, .text("rip")))
+        XCTAssertTrue(matches(blankComment, .comment, .notEquals, .text("rip")), "blank is absent")
         XCTAssertTrue(matches(Self.track(), .title, .isNotEmpty))
     }
 
@@ -192,7 +196,27 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertFalse(matches(track, .year, .isNotEmpty))
         XCTAssertFalse(matches(track, .year, .equals, .number(0)))
         XCTAssertFalse(matches(track, .year, .isAtMost, .number(2030)))
-        XCTAssertFalse(matches(track, .year, .notEquals, .number(1998)))
+        XCTAssertFalse(matches(track, .year, .isAtLeast, .number(0)))
+        XCTAssertTrue(matches(track, .year, .notEquals, .number(1998)), "no year is not 1998")
+    }
+
+    /// "Genre is not Jazz" includes the untagged, and so does a choice field's
+    /// "is not" (quality always has a value, so genre stands in for the text
+    /// path both kinds share).
+    func testAnAbsentValueSatisfiesIsNot() {
+        let untagged = Self.track(genre: nil)
+        XCTAssertTrue(matches(untagged, .genre, .notEquals, .text("Jazz")))
+        XCTAssertFalse(matches(untagged, .genre, .equals, .text("Jazz")))
+        XCTAssertFalse(matches(Self.track(genre: "Jazz"), .genre, .notEquals, .text("jazz")))
+
+        let noFormat = Self.track(path: "/music/loose/untitled", format: nil)
+        XCTAssertTrue(matches(noFormat, .format, .notEquals, .text("FLAC")))
+        XCTAssertFalse(matches(noFormat, .format, .equals, .text("FLAC")))
+
+        let track = Self.track()
+        let unrated = context([(track, stats(rating: 0))])
+        XCTAssertTrue(matches(track, .rating, .notEquals, .number(5), context: unrated), "unrated is not five stars")
+        XCTAssertFalse(matches(track, .rating, .isAtMost, .number(5), context: unrated))
     }
 
     func testSpecsReadOffTheTrack() {
@@ -288,8 +312,13 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertTrue(matches(track, .lastPlayed, .isEmpty, context: never))
         XCTAssertFalse(matches(track, .lastPlayed, .isNotEmpty, context: never))
         XCTAssertFalse(matches(track, .lastPlayed, .inLastDays, .days(3650), context: never))
-        XCTAssertFalse(matches(track, .lastPlayed, .notInLastDays, .days(1), context: never),
+        XCTAssertTrue(matches(track, .lastPlayed, .notInLastDays, .days(1), context: never),
+                      "never played was not played in the last day")
+        XCTAssertFalse(matches(track, .lastPlayed, .isBefore, .date(Self.now), context: never),
                        "never played is not the same as played long ago")
+        XCTAssertFalse(matches(track, .lastPlayed, .isAfter, .date(Self.now), context: never))
+        XCTAssertTrue(matches(track, .lastPlayed, .notInLastDays, .days(30), context: context()),
+                      "no listening record at all")
     }
 
     func testDateAddedComesFromTheListeningStore() {
@@ -455,7 +484,7 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertEqual(titles(albumCrate(SmartRule(.lastPlayed, .inLastDays, .days(7))), in: tracks, context: dated),
                        ["Alpha 1", "Alpha 2"])
         XCTAssertEqual(titles(albumCrate(SmartRule(.lastPlayed, .notInLastDays, .days(7))), in: tracks, context: dated),
-                       ["Beta 1", "Beta 2", "Beta 3"])
+                       ["Beta 1", "Beta 2", "Beta 3", "Gamma 1", "Gamma 2"], "a never-played album included")
         XCTAssertEqual(titles(albumCrate(SmartRule(.lastPlayed, .isEmpty)), in: tracks, context: dated),
                        ["Gamma 1", "Gamma 2"])
     }
@@ -473,6 +502,21 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         XCTAssertEqual(titles(albumCrate(SmartRule(.genre, .equals, .text("Jazz"))), in: shelves), [])
         XCTAssertEqual(titles(albumCrate(SmartRule(.genre, .equals, .text("Rock"))), in: shelves),
                        ["Alpha 1", "Beta 1", "Alpha 2", "Beta 2", "Beta 3"])
+    }
+
+    /// In album scope a negation follows the per-track answers for text, and
+    /// the absent aggregate for numbers.
+    func testAbsentValuesSatisfyNegationsInAlbumScope() {
+        let a = Self.track(path: "/m/x/1.flac", title: "X1", album: "X", genre: nil, year: nil)
+        let b = Self.track(path: "/m/x/2.flac", title: "X2", album: "X", genre: nil, year: nil)
+        let c = Self.track(path: "/m/x/3.flac", title: "X3", album: "X", genre: "Jazz", year: nil)
+        let d = Self.track(path: "/m/y/1.flac", title: "Y1", album: "Y", genre: "Jazz", year: 1990)
+        let tracks = [a, b, c, d]
+        XCTAssertEqual(titles(albumCrate(SmartRule(.genre, .notEquals, .text("Jazz"))), in: tracks),
+                       ["X1", "X2", "X3"], "two untagged of three are not Jazz")
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .notEquals, .number(1990))), in: tracks),
+                       ["X1", "X2", "X3"], "an album with no year is not 1990")
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .isAtMost, .number(3000))), in: tracks), ["Y1"])
     }
 
     func testAFlagRuleIsAMajorityToo() {
