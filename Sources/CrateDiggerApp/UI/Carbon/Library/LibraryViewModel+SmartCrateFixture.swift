@@ -11,13 +11,21 @@ import Foundation
 /// the editor on it. No file is read or played, and nothing goes on the
 /// network.
 ///
+/// `edit:<name>` opens the editor on that crate instead of the first.
+///
 /// Refused on the same terms as the artist page fixture: unless
 /// `CRATEDIGGER_CRATES_DIR` points the library at a scratch folder outside
-/// `/Volumes` and `CFFIXED_USER_HOME` at a scratch home. Run it from a renamed
-/// copy of the debug binary, so its preferences are not the real app's.
+/// `/Volumes` and `CFFIXED_USER_HOME` at a scratch home. And refused from a
+/// process that would write the real preferences: `CFFIXED_USER_HOME` does
+/// not move UserDefaults on this macOS, so the fixture runs only from a
+/// renamed copy of the debug binary, whose preferences are its own.
 @MainActor
 extension LibraryViewModel {
-    func debugSeedSmartCrates(openEditor: Bool) async {
+    func debugSeedSmartCrates(_ request: String) async {
+        guard !Self.debugWritesRealPreferences else {
+            NSLog("[smart-crates] refusing: this process writes CrateDigger's real preferences. Run a renamed copy of the debug binary (cp CrateDiggerApp CrateDiggerSmartDemo) and launch that.")
+            return
+        }
         guard let folder = Self.debugCratesDirectory else {
             NSLog("[smart-crates] refusing: CRATEDIGGER_CRATES_DIR is not set, so the fixture would go into the real library")
             return
@@ -55,10 +63,19 @@ extension LibraryViewModel {
         NSLog("[smart-crates] seeded %d tracks and %d smart crates; showing %@",
               fixture.tracks.count, smartCrates.count, first.name)
 
-        if openEditor {
+        if request == "edit" || request.hasPrefix("edit:") {
+            let wanted = request.hasPrefix("edit:") ? String(request.dropFirst("edit:".count)) : first.name
             try? await Task.sleep(for: .seconds(1))
-            editSmartCrate(named: first.name)
+            editSmartCrate(named: wanted)
         }
+    }
+
+    /// Whether this process's UserDefaults are the ones the owner's app (or
+    /// a plain `swift build` run of it) reads: the debug binary under its own
+    /// name, or anything carrying the shipping bundle identifier.
+    static var debugWritesRealPreferences: Bool {
+        ProcessInfo.processInfo.processName == "CrateDiggerApp"
+            || Bundle.main.bundleIdentifier == "com.cratedigger.app"
     }
 }
 

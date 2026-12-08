@@ -586,12 +586,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         // Smart crates, on a made-up library seeded into the scratch crates
         // folder (refused without CRATEDIGGER_CRATES_DIR): three of them, the
-        // first selected; "edit" also opens the editor on it.
+        // first selected; "edit" also opens the editor on it and
+        // "edit:<name>" on that one. Refused from a binary still named
+        // CrateDiggerApp, which would write the real preferences.
         if let raw = env["CRATEDIGGER_SMART_CRATES"], !raw.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
                 guard let model = self?.mainWindowController?.model else { return }
                 NSApp.activate(ignoringOtherApps: true)
-                Task { @MainActor in await model.debugSeedSmartCrates(openEditor: raw == "edit") }
+                Task { @MainActor in await model.debugSeedSmartCrates(raw) }
             }
         }
         // The Artist Pictures sheet with twelve made-up artists covering every
