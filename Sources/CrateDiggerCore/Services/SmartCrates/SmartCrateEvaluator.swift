@@ -15,6 +15,20 @@ public struct SmartCrateSummary: Sendable, Equatable {
     }
 }
 
+/// What one evaluation of a crate found: its members, in library order, and
+/// the counts. Two memberships with the same `trackIDs` draw the same crate,
+/// which is how the app knows a play that changed nothing need not rebuild
+/// the browser.
+public struct SmartCrateMembership: Sendable, Equatable {
+    public let trackIDs: [UUID]
+    public let summary: SmartCrateSummary
+
+    public init(trackIDs: [UUID], summary: SmartCrateSummary) {
+        self.trackIDs = trackIDs
+        self.summary = summary
+    }
+}
+
 /// Decides which tracks a smart crate holds. Pure: everything it needs beyond
 /// the tracks themselves arrives in the `RuleContext`.
 public enum SmartCrateEvaluator {
@@ -41,6 +55,20 @@ public enum SmartCrateEvaluator {
                                albums: SmartCrateAlbums? = nil) -> SmartCrateSummary {
         let outcome = outcome(of: crate, in: tracks, context: context, albums: albums)
         return SmartCrateSummary(tracks: outcome.positions.count, albums: outcome.albumCount)
+    }
+
+    /// The member positions and the counts from one pass, for a caller that
+    /// wants both: the app keeps the member IDs to draw the crate and the
+    /// summary for the sidebar.
+    public static func membership(of crate: SmartCrate,
+                                  in tracks: [LoadedTrack],
+                                  context: RuleContext,
+                                  albums: SmartCrateAlbums? = nil) -> SmartCrateMembership {
+        let outcome = outcome(of: crate, in: tracks, context: context, albums: albums)
+        return SmartCrateMembership(
+            trackIDs: outcome.positions.map { tracks[$0].track.id },
+            summary: SmartCrateSummary(tracks: outcome.positions.count, albums: outcome.albumCount)
+        )
     }
 
     /// One rule against one track.

@@ -32,9 +32,14 @@ final class CompactCommandPolicyTests: XCTestCase {
         XCTAssertEqual(CompactCommandPolicy.availability(.browserKeyboard, in: .full), .available)
     }
 
+    /// A sheet from the root needs no browser, so it opens over the deck.
+    func testNewSmartCrateWorksInCompact() {
+        XCTAssertEqual(CompactCommandPolicy.availability(.newSmartCrate, in: .compact), .available)
+    }
+
     func testEveryCommandIsClassified() {
-        // A new case must land in one of the two compact lists above.
-        XCTAssertEqual(PlayerCommand.allCases.count, 11)
+        // A new case must land in one of the compact lists above.
+        XCTAssertEqual(PlayerCommand.allCases.count, 12)
     }
 }
 #endif

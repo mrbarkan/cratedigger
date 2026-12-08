@@ -34,6 +34,9 @@ extension LibraryViewModel {
     func persistListeningStore() -> Bool {
         // Plays and skips are not something the user pressed, so no notice.
         guard !libraryLocation.isDisconnected else { return false }
+        // A play, a skip or a rating can move a track in or out of a smart
+        // crate. Every writer of the history saves through here.
+        smartCrateListeningChanged()
         do {
             try currentListeningStore().save()
             return true

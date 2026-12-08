@@ -33,11 +33,11 @@ extension LibraryViewModel {
     var isSearchAvailable: Bool { !isRadioMode }
 
     /// The scope control only makes sense where there is somewhere wider to go:
-    /// a crate or the Prep Crate. All Records is already everywhere, and a CD,
+    /// a crate, a smart crate or the Prep Crate. All Records is already everywhere, and a CD,
     /// playlist, device or remote library is not part of "every crate you own".
     var canWidenSearch: Bool {
         switch currentSource {
-        case .localCrate, .prepCrate: return true
+        case .localCrate, .smartCrate, .prepCrate: return true
         case .localAll: return searchScope == .everywhere
         default: return false
         }

@@ -32,7 +32,7 @@ extension LibraryViewModel {
     /// session, a device with the cable.
     static func isResumable(_ source: LibrarySource?) -> Bool {
         switch source {
-        case .localAll?, .localCrate?, .prepCrate?, .playlist?, nil:
+        case .localAll?, .localCrate?, .smartCrate?, .prepCrate?, .playlist?, nil:
             return true
         case .remote?, .cd?, .device?, .offlineDevice?, .radio?:
             return false
@@ -114,6 +114,8 @@ extension LibraryViewModel {
         // at launch to avoid.
         let candidates: [LibrarySource] = [.localAll, .prepCrate]
             + availableCrates.map { LibrarySource.localCrate(name: $0) }
+            // A smart crate that has gone since falls back to All Records.
+            + smartCrates.map { LibrarySource.smartCrate(name: $0.name) }
         playingSource = candidates.first { $0.persistenceKey == resolved.sourceKey } ?? .localAll
 
         playbackQueue = resolved.tracks

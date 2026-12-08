@@ -16,6 +16,8 @@ public enum PlayerCommand: CaseIterable, Sendable {
     case browserKeyboard
     /// ⌘A, which reaches the hosting controller through the responder chain.
     case selectAll
+    /// File ▸ New Smart Crate…: its editor is a sheet presented from the root.
+    case newSmartCrate
 }
 
 public enum CommandAvailability: Sendable, Equatable {
@@ -30,6 +32,9 @@ public enum CompactCommandPolicy {
     public static func availability(_ command: PlayerCommand, in layout: PlayerLayout) -> CommandAvailability {
         guard layout == .compact else { return .available }
         switch command {
+        case .newSmartCrate:
+            // The editor needs no browser; the crate is there on the way back.
+            return .available
         case .find, .goToCurrentSong, .selectDisplay:
             return .expandsFirst
         case .revealSelection, .convertSelected, .transferToDevice,

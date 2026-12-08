@@ -72,7 +72,7 @@ extension LibraryViewModel {
     /// True for the library sources where grouping applies.
     private var isLocalVersionSource: Bool {
         switch currentSource {
-        case .localAll, .localCrate, .prepCrate: return true
+        case .localAll, .localCrate, .smartCrate, .prepCrate: return true
         default: return false
         }
     }

@@ -91,6 +91,9 @@ struct DeviceSyncProgressSnapshot: Equatable, Sendable {
 enum LibrarySource: Hashable, Sendable {
     case localAll
     case localCrate(name: String)
+    /// A crate made of rules over the whole local library, never a list of
+    /// its own: it can be browsed and played from, not added to.
+    case smartCrate(name: String)
     case prepCrate
     case remote
     case playlist(name: String)
@@ -110,7 +113,7 @@ enum LibrarySource: Hashable, Sendable {
     /// moving between them is navigating inside the results.
     var isLocalLibrary: Bool {
         switch self {
-        case .localAll, .localCrate, .prepCrate: return true
+        case .localAll, .localCrate, .smartCrate, .prepCrate: return true
         default: return false
         }
     }
@@ -128,6 +131,7 @@ enum LibrarySource: Hashable, Sendable {
         switch self {
         case .localAll:                    return "all"
         case .localCrate(let name):        return "crate:\(name)"
+        case .smartCrate(let name):        return "smart:\(name)"
         case .prepCrate:                   return "prep"
         case .remote:                      return "remote"
         case .playlist(let name):          return "playlist:\(name)"
@@ -1135,6 +1139,7 @@ final class LibraryViewModel: ObservableObject {
     /// one of them has its folded text in `searchHaystacks` already.
     private func recomputeCrateMatchCounts() {
         let filter = browser.filter
+        refreshSmartCrateMatchCounts()
         guard filter.isActive else {
             crateMatchCounts = nil
             allRecordsMatchCount = nil
@@ -1157,6 +1162,13 @@ final class LibraryViewModel: ObservableObject {
         allRecordsMatchCount = matchedPaths.count
     }
 
+    /// The smart crates' match counts for the live query, from the same
+    /// folded text as the crates' own. Also called when a smart crate's
+    /// members change under a query that has not.
+    func refreshSmartCrateMatchCounts() {
+        updateSmartCrateMatchCounts(filter: browser.filter, haystacks: searchHaystacks)
+    }
+
     func refreshCrateCounts() {
         var counts: [String: Int] = [:]
         var all: [LoadedTrack] = []
@@ -1166,7 +1178,18 @@ final class LibraryViewModel: ObservableObject {
             all.append(contentsOf: tracks)
         }
         crateTrackCounts = counts
-        allRecordsCount = LibraryViewModel.deduplicate(tracks: all).count
+        let library = LibraryViewModel.deduplicate(tracks: all)
+        allRecordsCount = library.count
+        // The same list All Records shows is what every smart crate's rules
+        // are asked of; a change in it re-evaluates them.
+        smartCrateLibraryRefreshed(library)
+    }
+
+    /// The browsed smart crate's members as an index. The one place a smart
+    /// crate reaches `index`, for `selectSource` and for a re-evaluation that
+    /// changed who is in it.
+    func setSmartCrateIndex(_ tracks: [LoadedTrack]) {
+        index = buildIndex(tracks)
     }
     @Published var playlists: [Playlist] = []
     @Published var mountedCDs: [AudioCDInfo] = [] {
@@ -1267,6 +1290,12 @@ final class LibraryViewModel: ObservableObject {
     /// The artist whose Edit sheet to present. One-shot: `LibraryPresentations`
     /// presents it and clears it.
     @Published var artistEditRequest: String?
+    /// Smart crates, their counts and their evaluation state: an object only
+    /// the sidebar observes, so a count landing redraws nothing else. See
+    /// `LibraryViewModel+SmartCrates`.
+    let smartCratesModel = SmartCratesModel()
+    /// The smart crate editor to present. One-shot, like `artistEditRequest`.
+    @Published var smartCrateEditRequest: SmartCrateEditRequest?
     /// The artist whose photo viewer to present. One-shot, like `artistEditRequest`.
     @Published var artistPhotoViewerRequest: String?
     /// Folded keys of the artists a lookup (the owner's or the worker's) is
@@ -2205,7 +2234,8 @@ final class LibraryViewModel: ObservableObject {
 
     var isLocalSource: Bool {
         switch currentSource {
-        case .localAll, .localCrate: return true
+        // A smart crate's tracks are crate-backed local files like any other.
+        case .localAll, .localCrate, .smartCrate: return true
         default: return false
         }
     }
@@ -2235,6 +2265,12 @@ final class LibraryViewModel: ObservableObject {
         // artwork import, …) and must keep the user's place — the selectedArtist/
         // Album/Track computed vars already fall back to first if an anchor id no
         // longer resolves in the rebuilt index.
+        // A smart crate that is gone (deleted, renamed away, another folder)
+        // has nothing to show; All Records is where its tracks live.
+        if case .smartCrate(let name) = source, smartCrate(named: name) == nil {
+            selectSource(.localAll)
+            return
+        }
         let sourceChanged = source != currentSource
         let previousSource = currentSource
         currentSource = source
@@ -2251,6 +2287,8 @@ final class LibraryViewModel: ObservableObject {
             let tracks = loadCrateTracks(name: name)
             localIndex = buildIndex(tracks)
             index = localIndex
+        case .smartCrate(let name):
+            showSmartCrate(named: name)
         case .prepCrate:
             prepCrateIndex = buildIndex(prepCrateTracks)
             index = prepCrateIndex
@@ -2294,6 +2332,8 @@ final class LibraryViewModel: ObservableObject {
             settleBrowserColumns(from: 0, pruningSet: true)
         }
 
+        // A smart crate counted (and read) the library before it drew itself.
+        if case .smartCrate = source { return }
         refreshCrateCounts()
     }
 
@@ -3603,7 +3643,10 @@ final class LibraryViewModel: ObservableObject {
         }
         let newIndex = buildIndex(localIndex.allTracks)
         localIndex = newIndex
-        if isLocalSource {
+        if case .smartCrate = currentSource {
+            // Its index is its own members, not the last crate browsed.
+            selectSource(currentSource)
+        } else if isLocalSource {
             index = localIndex
         }
     }
@@ -4721,6 +4764,8 @@ final class LibraryViewModel: ObservableObject {
         // The iPod's old picture records are carried into it first, once.
         if !disconnected { migrateArtistPicturesIfNeeded() }
         reloadArtistProfiles()
+        // The rule files sit beside the crates, in the copy too.
+        refreshSmartCrates()
         let fm = FileManager.default
         let cratesDir = cratesDirectoryURL
         do {
@@ -4791,6 +4836,10 @@ final class LibraryViewModel: ObservableObject {
             appAlert = .error(title: "Can’t Create Crate", message: reason)
             return false
         case .ok(let safeName):
+            if let reason = smartCrateNameClash(safeName) {
+                appAlert = .error(title: "Can’t Create Crate", message: reason)
+                return false
+            }
             saveCrateTracks([], name: safeName)
             refreshAvailableCrates()
             return true
