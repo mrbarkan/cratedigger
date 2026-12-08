@@ -4,15 +4,43 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.0 (123), 2026-11-23
+## 2.4.0 (124), 2026-12-07
 
-Beta 2 of 2.4: interface styles. A theme can now change how the console is
-built, not only its colours: keep the hardware you know, flatten it, strip it
-down to plain blocks, or turn every part into a sticker. Beta 1 brought the
-Simple theme editor. Betas are offered only to people who turned on Receive
-beta updates.
+Beta 3 of 2.4: your library by sound quality. A new Quality column shows what
+you hold in hi-res, lossless and lossy, and smart crates fill themselves from
+rules you write. Two new themes come with it. Beta 2 brought interface styles
+and beta 1 the Simple theme editor. Betas are offered only to people who
+turned on Receive beta updates.
 
 ### Added
+
+- **Quality column.** The browser can now sort your library by sound
+  quality. Choose Quality in any column's menu, beside Format, and your
+  records fall into Hi-Res Lossless, Lossless, Lossy High, Lossy Standard
+  and Lossy Low, best first. Hi-Res means lossless above 48 kHz or above
+  16 bit, and any DSD. High is 256 kbps and up, Standard 160 to 255, Low
+  anything under. An album with mixed files shows under each tier it has
+  tracks in, which is a quick way to find a half upgraded album.
+- **Smart crates.** A smart crate is a crate that fills itself from rules
+  and stays up to date as you add, tag and play. Make one with File, New
+  Smart Crate, or the plus key above your crates. Rules can read the title,
+  artist, album, genre, year, format, quality, bitrate, sample rate, bit
+  depth, duration, play count, skip count, rating, last played, date added
+  and whether a record has artwork. Match all of your rules or any of them.
+  It sits among your crates with a gear beside its name, and you can play,
+  queue, convert and send what it holds like any other crate.
+- **Albums or tracks.** A smart crate can hold tracks or whole albums. Set
+  to albums, a rule such as "bitrate is at most 192" reads the album's
+  average, and a rule such as "format is MP3" needs most of the album's
+  tracks to agree. That makes "albums I hold in low quality" one rule.
+- **Keep only the first.** A smart crate can stop at a number: the 50 most
+  played tracks, the 25 albums added most recently, the 10 longest.
+- **Bit depth.** CrateDigger now reads the bit depth of your lossless files.
+  New scans record it at once. For records already in your library it is
+  filled in quietly in the background, starting about a minute and a half
+  after launch, so the Hi-Res tier grows by itself over the first run.
+- **HIFI STEREO and SOUL PLAYER.** Two new built-in themes. HIFI STEREO is
+  Flat Hardware in brushed metal. SOUL PLAYER is Soft Blocks.
 
 - **Interface styles.** Every theme now has a style, which decides how the
   keys, panels, faders and the case itself are drawn and how a key answers a
@@ -66,6 +94,16 @@ beta updates.
   before.
 
 ### Changed
+
+- **Built-in themes, polished.** The small keys of Carbon, Cobalt, Llama '97
+  dark and Pocket dark print in a colour of their own so they read better,
+  and lit keys on Carbon, Cobalt dark and Llama '97 print dark where white
+  was hard to read. Cobalt's case is now bead blasted metal. Llama '97 dark
+  takes the light skin's gold as its accent.
+- **Saved column layouts are safer.** A layout this version cannot read no
+  longer resets the others. If you go back to an earlier beta after saving
+  a layout with a Quality column, that earlier beta resets your saved
+  layouts.
 
 - **Llama '97 and Pocket wear Flat Hardware.** Both built-in themes change
   shape with this update. Llama '97's light look is also recoloured after

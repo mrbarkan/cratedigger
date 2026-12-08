@@ -169,6 +169,9 @@ any branch except `main`, which it refuses, and stages it in
   `.claude/worktrees/v2-4`, whose `dist/updates-beta/` held only its own DMG,
   so it shipped without deltas; the main checkout's `dist/updates-beta/` still
   holds the 2.3 DMGs and they belong in `old_updates/`.
+- **2.4.0 beta 3 (build 124) shipped from `v2.4` on 2026-12-07**: the Quality
+  column, smart crates, the bit depth backfill and the HIFI STEREO and SOUL
+  PLAYER themes. The next press on `v2.4` is 2.4.0 beta 4.
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
   drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
   mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last
