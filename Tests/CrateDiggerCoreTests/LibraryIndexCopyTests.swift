@@ -124,6 +124,24 @@ final class LibraryIndexCopyTests: XCTestCase {
         XCTAssertNil(LibraryIndexCopy.Record(sourcePath: "/Users/someone/Crates", copiedAt: copiedAt).volumeName)
     }
 
+    /// A smart crate is a rule file beside the membership lists, so a move of
+    /// the index and the offline copy both have to carry it.
+    func testSmartCratesMoveAndCopyWithTheIndex() throws {
+        try withTemporaryDirectory(prefix: "index-smart") { root in
+            let source = try makeSource(in: root, files: [
+                "Personal Crate.cdcrate", "Never Played.cdsmart", "library.cdtracks", "song.flac"
+            ])
+            XCTAssertEqual(try LibraryIndexFiles.itemsToMove(in: source).map(\.lastPathComponent),
+                           ["Never Played.cdsmart", "Personal Crate.cdcrate", "library.cdtracks"])
+
+            let copy = LibraryIndexCopy(directory: root.appendingPathComponent("LibraryCopy"))
+            try copy.write(from: source, now: copiedAt)
+            XCTAssertEqual(try names(in: copy.directory), [
+                "Never Played.cdsmart", "Personal Crate.cdcrate", "copy.json", "library.cdtracks"
+            ])
+        }
+    }
+
     // MARK: - The index file list
 
     func testIndexFilesAreTheCratesTheTrackStoreAndThePlays() {
@@ -131,6 +149,7 @@ final class LibraryIndexCopyTests: XCTestCase {
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/library.cdtracks")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/library.cdplays")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Upper.CDCRATE")))
+        XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Never Played.cdsmart")))
         XCTAssertFalse(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Old.cdlib")))
         XCTAssertFalse(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Old.cdlib.bak")))
         XCTAssertFalse(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/.DS_Store")))
