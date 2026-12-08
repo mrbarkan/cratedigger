@@ -1169,7 +1169,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if let seed = env["CRATEDIGGER_SEED"] {
                 await Self.seedDemoLibrary(model: model, folder: URL(fileURLWithPath: seed, isDirectory: true), crates: crates)
             }
-            await self.runFeatureTour(model: model, into: folder)
+            if env["CRATEDIGGER_TOUR_SKIP_FEATURES"] == nil {
+                await self.runFeatureTour(model: model, into: folder)
+            }
+            if let themes = env["CRATEDIGGER_TOUR_THEMES"], !themes.isEmpty {
+                await self.runThemeTour(model: model, into: folder, only: themes)
+            }
             try? "done\n".write(to: folder.appendingPathComponent("DONE.txt"), atomically: true, encoding: .utf8)
             NSApp.terminate(nil)
             // The first run's terminate never completed and the script sat
@@ -1290,9 +1295,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let pdfAlbum = albums.first { album in
             if case .pdf? = album.booklet?.source { return true } else { return false }
         }
-        let scansAlbum = albums.first { album in
+        func hasScans(_ album: Album) -> Bool {
             if case .images? = album.booklet?.source { return true } else { return false }
-        } ?? showcase
+        }
+        // The showcase's own scans when it has them, so the ART, DISC and
+        // viewer shots all show the one album with the most to look at.
+        let scansAlbum = showcase.flatMap { hasScans($0) ? $0 : nil } ?? albums.first(where: hasScans) ?? showcase
         let crate = model.availableCrates.first { $0 != "Personal Crate" } ?? model.availableCrates.first
 
         typealias Step = (name: String, settle: Double, setUp: @MainActor () -> Void)
@@ -1438,6 +1446,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         exitMiniPlayer()
     }
 
+    /// The main window, the compact player and the mini player in every theme
+    /// but Carbon (which the feature tour covers), dark and light, into
+    /// `themes/<theme id>/<appearance>-<shot>.png`. `only` is `all` or a comma
+    /// list of theme ids. Each theme plays an album of its own, so the shots
+    /// don't all show the same cover.
+    @MainActor
+    private func runThemeTour(model: LibraryViewModel, into folder: URL, only: String) async {
+        ThemeRegistry.shared.refresh()
+        let wanted = Set(only.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        let themes = ThemeRegistry.shared.manifests.filter { manifest in
+            wanted.contains("all") ? manifest.id != "carbon" : wanted.contains(manifest.id)
+        }
+        let all = model.index.artists.flatMap(\.albums).sorted { $0.title < $1.title }
+        let showcase = Self.showcaseAlbum(in: all)
+        // Albums with a cover first, the feature tour's own album last, so
+        // the first themes never repeat its shot.
+        let albums = all.filter { $0.artworkHash != nil && $0.id != showcase?.id }
+            + all.filter { $0.artworkHash == nil && $0.id != showcase?.id }
+            + [showcase].compactMap { $0 }
+        guard !albums.isEmpty else {
+            NSLog("[tour] no albums to play; skipping the theme shots")
+            return
+        }
+        NSLog("[tour] theme shots for: \(themes.map(\.id).joined(separator: ", "))")
+
+        for (rank, manifest) in themes.enumerated() {
+            let dir = folder.appendingPathComponent("themes/\(manifest.id)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let album = albums[rank % albums.count]
+            PreferencesStore.shared.selectedThemeID = manifest.id
+            for (pass, (appearance, label)) in [(AppearanceMode.dark, "dark"), (AppearanceMode.light, "light")].enumerated() {
+                model.appAlert = nil
+                exitMiniPlayer()
+                if model.isCompactPlayer { model.expandToFull() }
+                Self.setAppearance(appearance)
+                // A different song for each appearance, and partway in, so
+                // the position and the time read as playing.
+                model.selectSource(.localAll)
+                model.browserView = .classic
+                model.revealAlbum(album)
+                model.playbackVolume = 0.35
+                let tracks = album.tracks
+                let track = tracks[min(1 + pass + rank % 3, tracks.count - 1)]
+                model.playTrack(id: track.track.id)
+                model.oledView = .nowPlaying
+                model.inspectorTab = .info
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                model.seek(toFraction: 0.3)
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if let window = mainWindowController?.window {
+                    Self.writePNG(of: window, to: dir.appendingPathComponent("\(label)-main.png"))
+                }
+
+                model.playerLayout = .compact
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if let window = mainWindowController?.window {
+                    Self.writePNG(of: window, to: dir.appendingPathComponent("\(label)-compact.png"))
+                }
+                model.expandToFull()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+
+                showMiniPlayer(nil)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if let window = miniPlayerWindowController?.window {
+                    Self.writePNG(of: window, to: dir.appendingPathComponent("\(label)-mini.png"))
+                }
+                exitMiniPlayer()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NSLog("[tour] themes/\(manifest.id)/\(label) · \(album.title)")
+            }
+        }
+        PreferencesStore.shared.selectedThemeID = "carbon"
+    }
+
     /// Close the windows a step opened (a viewer, a booklet, a panel, Settings)
     /// once it is captured, so none of them walks into the next shot. The first
     /// run went by title bar and missed the borderless viewers; comparing with
@@ -1472,10 +1554,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
-    /// A window's own view tree as a PNG: no screen-recording permission, and
-    /// nothing else on screen gets into the frame.
+    /// One window as a PNG, with nothing else on screen in the frame.
+    ///
+    /// Unless `CRATEDIGGER_TOUR_RENDER=1`, it is first taken from the window
+    /// server (`screencapture -l`, no shadow), which needs the screen-recording
+    /// permission of whatever launched the app. The view-tree render flattens
+    /// blend modes, so grain and every shell material come out wrong or
+    /// missing in it; it stays as the fallback.
     @discardableResult
     private static func writePNG(of window: NSWindow, to url: URL) -> Bool {
+        if ProcessInfo.processInfo.environment["CRATEDIGGER_TOUR_RENDER"] == nil,
+           captureFromWindowServer(window, to: url) {
+            return true
+        }
         guard let frameView = window.contentView?.superview ?? window.contentView,
               let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds)
         else { return false }
@@ -1488,6 +1579,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             NSLog("[tour] failed to write \(url.lastPathComponent): \(error)")
             return false
         }
+    }
+
+    /// The window as the screen shows it. False, with nothing left at `url`,
+    /// when `screencapture` fails or is refused (it then writes nothing, or
+    /// only the desktop, which a size check cannot tell apart; the log says
+    /// which path each file took).
+    private static func captureFromWindowServer(_ window: NSWindow, to url: URL) -> Bool {
+        guard window.windowNumber > 0, CGPreflightScreenCaptureAccess() else { return false }
+        try? FileManager.default.removeItem(at: url)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        process.arguments = ["-x", "-o", "-l", String(window.windowNumber), url.path]
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            NSLog("[tour] screencapture failed to start: \(error)")
+            return false
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        guard process.terminationStatus == 0, size > 0 else {
+            NSLog("[tour] screencapture gave nothing for \(url.lastPathComponent); rendering the view tree instead")
+            try? FileManager.default.removeItem(at: url)
+            return false
+        }
+        return true
     }
 
     private static func setAppearance(_ mode: AppearanceMode) {

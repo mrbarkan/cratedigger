@@ -1,0 +1,120 @@
+{
+  "//" : "A hi-fi receiver from the silver years: a brushed aluminium faceplate between walnut cheeks, polished keys engraved in black, a cream tuning scale for the lists, a red needle for what is on, and amber lamps. By night it is the black-faced line that followed: satin black, warm white lettering, amber lamps and a teal fluorescent display.",
+  "author" : "CrateDigger",
+  "baseAppearance" : "light",
+  "colors" : {
+    "selectionInk" : "#FFFFFF"
+  },
+  "dark" : {
+    "colors" : {
+      "accentInk" : "#1A1206",
+      "backgroundBase" : "#2A1A0F",
+      "backgroundGradientEnd" : "#160D07",
+      "backgroundGradientStart" : "#3D2716",
+      "chassis" : "#1C1D1F",
+      "chassisDeep" : "#050506",
+      "chassisHi" : "#34363A",
+      "chassisInk" : "#E9E3D3",
+      "chassisLo" : "#0F1011",
+      "cyan" : "#58D6C8",
+      "cyanGlow" : "#C9F7F0",
+      "hair" : "#2A2B2A",
+      "indigo" : "#7F92F0",
+      "ink" : "#F1EAD9",
+      "ink2" : "#CFC8B6",
+      "ink3" : "#9A9484",
+      "ink4" : "#6F6A5D",
+      "metal" : "#2E3034",
+      "metalDeep" : "#050506",
+      "metalHi" : "#4C4F55",
+      "metalLo" : "#17181A",
+      "oledForeground" : "#8CEFFF",
+      "oledForegroundMuted" : "#8CEFFFA6",
+      "oledStrokeInner" : "#0B2A33",
+      "oledSurface" : "#050607",
+      "onAir" : "#FF4A3D",
+      "orange" : "#FFB03A",
+      "orangeHi" : "#FFD07F",
+      "orangeLo" : "#C97F10",
+      "paper" : "#0C0D0D",
+      "paper2" : "#080909",
+      "red" : "#FF4A3D",
+      "selectionGlow" : "#FFB03A",
+      "selectionLedCore" : "#FFD07F",
+      "selectionSpread" : "#A8690F",
+      "sun" : "#FFD35C",
+      "sunHi" : "#FFE79A",
+      "sunLo" : "#C99A22",
+      "well" : "#16171A",
+      "wellDeep" : "#08090A"
+    },
+    "effects" : {
+      "oledScanlineOpacity" : 0.015
+    }
+  },
+  "effects" : {
+    "shellBrushed" : 0.07
+  },
+  "fonts" : {
+    "sans" : {
+      "bold" : "HelveticaNeue-Bold",
+      "medium" : "HelveticaNeue-Medium",
+      "regular" : "HelveticaNeue"
+    }
+  },
+  "geometry" : {
+    "chassisCornerRadius" : 6,
+    "keyCornerRadius" : 3,
+    "oledCornerRadius" : 4,
+    "paperCornerRadius" : 3,
+    "wellCornerRadius" : 4
+  },
+  "id" : "hifi-stereo",
+  "light" : {
+    "colors" : {
+      "accentInk" : "#FFFFFF",
+      "backgroundBase" : "#4A2F1C",
+      "backgroundGradientEnd" : "#2E1C10",
+      "backgroundGradientStart" : "#6B4528",
+      "chassis" : "#C4C7C6",
+      "chassisDeep" : "#5E6261",
+      "chassisHi" : "#E6E8E7",
+      "chassisInk" : "#22211E",
+      "chassisLo" : "#A3A7A6",
+      "cyan" : "#2E9E9A",
+      "cyanGlow" : "#B9ECE8",
+      "hair" : "#D3CAB3",
+      "indigo" : "#4E6CC2",
+      "ink" : "#1B1A17",
+      "ink2" : "#2B2A26",
+      "ink3" : "#3A3935",
+      "ink4" : "#7A766B",
+      "metal" : "#E2E4E3",
+      "metalDeep" : "#4E5251",
+      "metalHi" : "#FAFBFA",
+      "metalLo" : "#B4B8B7",
+      "oledForeground" : "#CFEFF2",
+      "oledForegroundMuted" : "#CFEFF299",
+      "oledStrokeInner" : "#1E2224",
+      "oledSurface" : "#0B0D0E",
+      "onAir" : "#FF5A4D",
+      "orange" : "#D2382C",
+      "orangeHi" : "#EE6A5C",
+      "orangeLo" : "#A52219",
+      "paper" : "#F3ECDA",
+      "paper2" : "#E7DFC9",
+      "red" : "#B3261E",
+      "selectionGlow" : "#F0A22A",
+      "selectionLedCore" : "#FFC247",
+      "selectionSpread" : "#F2B33D",
+      "sun" : "#E8A21A",
+      "sunHi" : "#F7C766",
+      "sunLo" : "#B67A08",
+      "well" : "#B2B6B5",
+      "wellDeep" : "#A4A8A7"
+    }
+  },
+  "name" : "HIFI STEREO",
+  "style" : "flatHardware",
+  "version" : "1.0"
+}

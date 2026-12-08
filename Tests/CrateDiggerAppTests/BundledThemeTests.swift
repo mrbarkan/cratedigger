@@ -47,15 +47,19 @@ final class BundledThemeTests: XCTestCase {
     /// `scripts/render-theme-logos.swift`, and each file is a real image the
     /// header can draw at the slot's proportion.
     ///
-    /// Funhouse is the one theme without a mark: its header shows its name, as for
-    /// any theme that declares no logo, so it is skipped here, and pinned to declare
-    /// none in either layer so the skip cannot hide a logo that went missing.
+    /// Funhouse, HIFI STEREO and SOUL PLAYER are the themes without a mark: their
+    /// header shows their name, as for any theme that declares no logo, so they are
+    /// skipped here, and pinned to declare none in either layer so the skip cannot
+    /// hide a logo that went missing.
     func testEveryBundledThemeShipsALogoPerLayer() throws {
-        let funhouse = try XCTUnwrap(themes["funhouse"])
-        XCTAssertNil(funhouse.logo, "Funhouse declares a shared logo; drop its skip below")
-        XCTAssertNil(funhouse.light?.logo, "Funhouse declares a light logo; drop its skip below")
-        XCTAssertNil(funhouse.dark?.logo, "Funhouse declares a dark logo; drop its skip below")
-        for (id, manifest) in manifests where id != "funhouse" {
+        let logoless: Set<String> = ["funhouse", "hifi-stereo", "soul-player"]
+        for id in logoless.sorted() {
+            let theme = try XCTUnwrap(themes[id], "\(id) is not bundled")
+            XCTAssertNil(theme.logo, "\(id) declares a shared logo; drop its skip below")
+            XCTAssertNil(theme.light?.logo, "\(id) declares a light logo; drop its skip below")
+            XCTAssertNil(theme.dark?.logo, "\(id) declares a dark logo; drop its skip below")
+        }
+        for (id, manifest) in manifests where !logoless.contains(id) {
             for appearance in [ThemeDefinition.BaseAppearance.light, .dark] {
                 let url = try XCTUnwrap(manifest.logoURL(for: appearance), "\(id) has no \(appearance) logo")
                 let image = try XCTUnwrap(NSImage(contentsOf: url), "\(url.lastPathComponent) did not load")
@@ -223,7 +227,7 @@ final class BundledThemeTests: XCTestCase {
     // MARK: - Interface styles
 
     /// Carbon and Cobalt say nothing about style, so they stay Real Hardware; the
-    /// other three each wear the one they were made for.
+    /// other five each wear the one they were made for.
     func testBuiltInStyles() throws {
         for id in ["carbon", "cobalt"] {
             let theme = try XCTUnwrap(themes[id])
@@ -233,10 +237,14 @@ final class BundledThemeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(themes["llama-97"]).resolvedStyle, .flatHardware)
         XCTAssertEqual(try XCTUnwrap(themes["pocket"]).resolvedStyle, .flatHardware)
         XCTAssertEqual(try XCTUnwrap(themes["funhouse"]).resolvedStyle, .sticker)
+        XCTAssertEqual(try XCTUnwrap(themes["hifi-stereo"]).resolvedStyle, .flatHardware)
+        XCTAssertEqual(try XCTUnwrap(themes["soul-player"]).resolvedStyle, .softBlocks)
     }
 
     /// The light layer is the classic skin: a lavender-grey case, pale grey keys,
-    /// black lists and yellow column headers. The dark layer is not touched.
+    /// black lists and yellow column headers. The dark layer keeps v2.4's slate
+    /// case; its keys went a step darker on 2026-11-30 so the readout-green key
+    /// print reads on them (2.7:1 before).
     func testLlamaLightIsTheClassicSkin() throws {
         let llama = try XCTUnwrap(themes["llama-97"])
         let light = render(llama, .light)
@@ -246,7 +254,8 @@ final class BundledThemeTests: XCTestCase {
         XCTAssertEqual(light.columnHeaderInk.themeHexString, "#E8CF45")
         let dark = render(llama, .dark)
         XCTAssertEqual(dark.chassis.themeHexString, "#2A2D3C", "the dark layer is v2.4's")
-        XCTAssertEqual(dark.metal.themeHexString, "#5C6274", "the dark layer is v2.4's")
+        XCTAssertEqual(dark.metal.themeHexString, "#474C5D", "darker than v2.4's #5C6274, for the key print")
+        XCTAssertEqual(dark.chassisInk.themeHexString, "#12F012", "every key prints in the readout green")
     }
 
     func testFunhouseInks() throws {

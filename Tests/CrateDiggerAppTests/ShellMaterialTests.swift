@@ -37,7 +37,10 @@ final class ShellMaterialTests: XCTestCase {
     /// The materials each shipped theme was given on 2026-11-10, chosen by the
     /// owner from live captures: Carbon traded its grain for the weave it is
     /// named after, Llama '97 got the brushed chrome of its era, and Cobalt
-    /// stayed bare. None of them has a cover look. The strengths were turned
+    /// stayed bare until 2026-11-30, when it got bead-blasted aluminium (0.30,
+    /// a starting number still to be judged from a live capture). HIFI STEREO
+    /// wears brushed metal one step over Llama's; SOUL PLAYER, a Soft Blocks
+    /// theme, has none. None of them has a cover look. The strengths were turned
     /// down on 2026-11-18 (weave 0.14 to 0.09, brushed 0.16 to 0.06, and
     /// Pocket's plastic 0.08 to 0.05 below): at the first values the texture
     /// competed with the content.
@@ -45,7 +48,9 @@ final class ShellMaterialTests: XCTestCase {
         let expected: [(id: String, material: ShellMaterial?, strength: Double)] = [
             ("carbon", .weave, 0.09),
             ("llama-97", .brushed, 0.06),
-            ("cobalt", nil, 0),
+            ("cobalt", .blasted, 0.30),
+            ("hifi-stereo", .brushed, 0.07),
+            ("soul-player", nil, 0),
         ]
         for (id, material, strength) in expected {
             for appearance in [ThemeDefinition.BaseAppearance.light, .dark] {

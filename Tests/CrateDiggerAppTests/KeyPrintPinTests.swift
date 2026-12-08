@@ -33,7 +33,14 @@ final class KeyPrintPinTests: XCTestCase {
     }
 
     private func openCarbon(on appearance: ThemeDefinition.BaseAppearance) throws {
-        let carbon = try XCTUnwrap(registry.manifests.first { $0.id == "carbon" })
+        var carbon = try XCTUnwrap(registry.manifests.first { $0.id == "carbon" })
+        // Carbon has carried a Key Print of its own since 2026-11-30. These tests
+        // are about a theme that has made no such choice, so the fixture drops it
+        // and the editor seeds the pin at Secondary ink, as it does for any theme
+        // without one.
+        carbon.definition.colors?["chassisInk"] = nil
+        carbon.definition.light?.colors?["chassisInk"] = nil
+        carbon.definition.dark?.colors?["chassisInk"] = nil
         registry.beginEditing(carbon, appearance: appearance)
         registry.draftEditingAppearance = appearance
         XCTAssertEqual(registry.draft?.isAdaptive, true)
