@@ -442,8 +442,31 @@ final class SmartCrateEvaluatorTests: XCTestCase {
                        ["Alpha 1", "Beta 1", "Alpha 2", "Beta 2", "Beta 3"])
         XCTAssertEqual(titles(albumCrate(SmartRule(.bitrate, .isAtMost, .number(160))), in: shelves),
                        ["Gamma 1", "Gamma 2"])
-        XCTAssertEqual(titles(albumCrate(SmartRule(.bitrate, .equals, .number(900))), in: shelves),
-                       ["Alpha 1", "Alpha 2"])
+    }
+
+    /// "Is" and "is not" on a number are asked of each track, more than half
+    /// deciding, as for text: an average is exactly 1999 only by luck, and one
+    /// stray track must not cost an album its year.
+    func testIsAndIsNotOnANumberGoByMajorityInAlbumScope() {
+        // Alpha averages 900 and holds no 900 kbps track; Beta is two 320s and a 900.
+        XCTAssertEqual(titles(albumCrate(SmartRule(.bitrate, .equals, .number(900))), in: shelves), [])
+        XCTAssertEqual(titles(albumCrate(SmartRule(.bitrate, .equals, .number(320))), in: shelves),
+                       ["Beta 1", "Beta 2", "Beta 3"])
+        XCTAssertEqual(titles(albumCrate(SmartRule(.bitrate, .notEquals, .number(320))), in: shelves),
+                       ["Alpha 1", "Alpha 2", "Gamma 1", "Gamma 2"])
+
+        let a = Self.track(path: "/m/x/1.flac", title: "X1", album: "X", year: 1999)
+        let b = Self.track(path: "/m/x/2.flac", title: "X2", album: "X", year: 1999)
+        let c = Self.track(path: "/m/x/3.flac", title: "X3", album: "X", year: 2011)
+        let d = Self.track(path: "/m/y/1.flac", title: "Y1", album: "Y", year: 1999)
+        let e = Self.track(path: "/m/y/2.flac", title: "Y2", album: "Y", year: 2011)
+        let tracks = [a, b, c, d, e]
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .equals, .number(1999))), in: tracks),
+                       ["X1", "X2", "X3"], "two of three; exactly half is not more than half")
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .notEquals, .number(1999))), in: tracks), [])
+        // The orderings still read the average: X is 2003, Y is 2005.
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .isAtLeast, .number(2004))), in: tracks), ["Y1", "Y2"])
+        XCTAssertEqual(titles(albumCrate(SmartRule(.year, .isAtMost, .number(2003))), in: tracks), ["X1", "X2", "X3"])
     }
 
     /// The average is over the tracks that have a value, and an album where
@@ -453,7 +476,7 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         let b = Self.track(path: "/m/x/2.flac", title: "X2", album: "X", year: 1990)
         let c = Self.track(path: "/m/y/1.mp3", title: "Y1", album: "Y", format: "MP3", year: 1990)
         let tracks = [a, b, c]
-        XCTAssertEqual(titles(albumCrate(SmartRule(.bitDepth, .equals, .number(24))), in: tracks), ["X1", "X2"])
+        XCTAssertEqual(titles(albumCrate(SmartRule(.bitDepth, .isAtLeast, .number(24))), in: tracks), ["X1", "X2"])
         XCTAssertEqual(titles(albumCrate(SmartRule(.bitDepth, .isEmpty)), in: tracks), ["Y1"])
         XCTAssertEqual(titles(albumCrate(SmartRule(.bitDepth, .isAtMost, .number(100))), in: tracks), ["X1", "X2"])
 
@@ -468,9 +491,9 @@ final class SmartCrateEvaluatorTests: XCTestCase {
         let tracks = shelves
         let played = context([(tracks[0], stats(plays: 10))])
         // Alpha: (10 + 0) / 2 = 5.
-        XCTAssertEqual(titles(albumCrate(SmartRule(.playCount, .equals, .number(5))), in: tracks, context: played),
+        XCTAssertEqual(titles(albumCrate(SmartRule(.playCount, .isAtLeast, .number(5))), in: tracks, context: played),
                        ["Alpha 1", "Alpha 2"])
-        XCTAssertEqual(titles(albumCrate(SmartRule(.playCount, .equals, .number(0))), in: tracks, context: played).count, 5)
+        XCTAssertEqual(titles(albumCrate(SmartRule(.playCount, .isAtMost, .number(0))), in: tracks, context: played).count, 5)
     }
 
     /// A date rule reads the latest value among the album's tracks.
@@ -504,8 +527,8 @@ final class SmartCrateEvaluatorTests: XCTestCase {
                        ["Alpha 1", "Beta 1", "Alpha 2", "Beta 2", "Beta 3"])
     }
 
-    /// In album scope a negation follows the per-track answers for text, and
-    /// the absent aggregate for numbers.
+    /// In album scope a negation follows the per-track answers, for text and
+    /// for numbers alike.
     func testAbsentValuesSatisfyNegationsInAlbumScope() {
         let a = Self.track(path: "/m/x/1.flac", title: "X1", album: "X", genre: nil, year: nil)
         let b = Self.track(path: "/m/x/2.flac", title: "X2", album: "X", genre: nil, year: nil)

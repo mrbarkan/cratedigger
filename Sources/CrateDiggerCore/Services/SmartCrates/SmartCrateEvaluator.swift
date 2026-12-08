@@ -220,6 +220,12 @@ public enum SmartCrateEvaluator {
     /// What a rule asks, with everything that does not depend on the track
     /// worked out ahead: the folded text, the day boundary, the cutoff.
     private struct Question {
+        /// "Is" or "is not" a number, as opposed to an ordering.
+        var asksForAnExactNumber: Bool {
+            if case .number(let op, _) = test { return op == .equals || op == .notEquals }
+            return false
+        }
+
         enum Test {
             /// A rule the evaluator cannot ask. Matches nothing.
             case never
@@ -312,19 +318,30 @@ public enum SmartCrateEvaluator {
     /// date rule the latest; anything else is asked of each track and holds
     /// when more than half of them say so, so one stray tag does not decide
     /// an album either way.
+    ///
+    /// "Is" and "is not" on a number go by the majority too. An average is
+    /// exactly 1999 only when every track agrees, so one stray track would
+    /// cost an album "Year is 1999".
     private static func answer(_ question: Question, ofAlbum probes: inout [Probe], context: RuleContext) -> Bool {
         switch question.field.kind {
+        case .number where question.asksForAnExactNumber:
+            return majority(question, ofAlbum: &probes, context: context)
         case .number:
             return check(average(question.field, ofAlbum: &probes, context: context), question.test)
         case .date:
             return check(latest(question.field, ofAlbum: &probes, context: context), question.test)
         case .text, .choice, .flag:
-            var yes = 0
-            for position in probes.indices where answer(question, of: &probes[position], context: context) {
-                yes += 1
-            }
-            return yes * 2 > probes.count
+            return majority(question, ofAlbum: &probes, context: context)
         }
+    }
+
+    /// More than half the album's tracks. Exactly half is not.
+    private static func majority(_ question: Question, ofAlbum probes: inout [Probe], context: RuleContext) -> Bool {
+        var yes = 0
+        for position in probes.indices where answer(question, of: &probes[position], context: context) {
+            yes += 1
+        }
+        return yes * 2 > probes.count
     }
 
     private static func average(_ field: RuleField, ofAlbum probes: inout [Probe], context: RuleContext) -> Double? {
