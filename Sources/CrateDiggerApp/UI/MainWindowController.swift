@@ -331,6 +331,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         hostingController.model.beginSACDImport()
     }
 
+    func newSmartCrate() {
+        hostingController.model.newSmartCrate()
+    }
+
+    var canEditSmartCrates: Bool { hostingController.model.canEditSmartCrates }
+
     func setDSDOutputMode(_ mode: DSDOutputMode) {
         hostingController.model.dsdOutputMode = mode
     }

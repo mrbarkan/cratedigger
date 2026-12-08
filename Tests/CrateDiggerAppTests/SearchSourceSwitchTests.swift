@@ -57,6 +57,7 @@ final class SearchSourceSwitchTests: XCTestCase {
                           LibrarySource.localCrate(name: "Jazz").persistenceKey)
     }
 
+    @MainActor
     func testAQueueFromASmartCrateIsResumable() {
         XCTAssertTrue(LibraryViewModel.isResumable(.smartCrate(name: "Hi-Res")))
     }
