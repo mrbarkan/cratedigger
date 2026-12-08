@@ -1292,6 +1292,9 @@ final class LibraryViewModel: ObservableObject {
     /// the sidebar observes, so a count landing redraws nothing else. See
     /// `LibraryViewModel+SmartCrates`.
     let smartCratesModel = SmartCratesModel()
+    /// The background fill of bit depths older scans never recorded. See
+    /// `LibraryViewModel+BitDepthBackfill`.
+    let bitDepthBackfill = BitDepthBackfillState()
     /// The smart crate editor to present. One-shot, like `artistEditRequest`.
     @Published var smartCrateEditRequest: SmartCrateEditRequest?
     /// The artist whose photo viewer to present. One-shot, like `artistEditRequest`.
@@ -1829,6 +1832,9 @@ final class LibraryViewModel: ObservableObject {
         startAssistantIfEnabled()
         // Waits a minute before its first lookup, so launch is never slowed.
         startArtistLookupWorker()
+        // Waits a minute and a half, then fills in bit depths older scans
+        // never recorded, one file at a time.
+        startBitDepthBackfill()
         recomputeOfflineVolumes()
         recomputeMissingFiles()
         fetchMissingMetadata()
@@ -4731,6 +4737,21 @@ final class LibraryViewModel: ObservableObject {
             }
         }
         return true
+    }
+
+    /// Tracks in the store changed without a crate being saved (the bit depth
+    /// backfill). Lands as a tag edit does: the per-crate caches are dropped
+    /// so no index keeps the old tracks, and a local source is selected again
+    /// in place, which rebuilds `localIndex` and keeps the browser's anchors.
+    /// Any other source is left on screen; the local indexes are rebuilt from
+    /// the store when one is next selected.
+    func trackStoreChangedInPlace() {
+        crateTracksCache.removeAll()
+        if isLocalSource {
+            selectSource(currentSource)
+        } else {
+            refreshCrateCounts()
+        }
     }
 
     func refreshAvailableCrates() {

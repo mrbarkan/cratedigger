@@ -95,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.model.clearWidgetFeed()
         // Background artist lookups not yet written, before the copy below.
         mainWindowController?.model.flushArtistLookupSavesNow()
+        // Bit depths found and not yet written. Stops the backfill; quit
+        // never waits on a probe.
+        mainWindowController?.model.finishBitDepthBackfillNow()
         // A library kept on an external drive leaves a fresh copy of its index
         // on this Mac, so it can still be browsed next launch without the drive.
         mainWindowController?.model.refreshLibraryIndexCopyNow()

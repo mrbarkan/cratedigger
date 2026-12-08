@@ -127,11 +127,27 @@ public final class MetadataProbeService: MetadataProbing, @unchecked Sendable {
         self.ffprobeExecutableURL = resolvedTool.url
     }
 
+    /// The arguments that ask ffprobe for the first audio stream's bit depth
+    /// and nothing else: no tags, no format block, no cover streams.
+    static func bitDepthArguments(for url: URL) -> [String] {
+        ["-v", "error", "-select_streams", "a:0",
+         "-show_entries", "stream=codec_type,bits_per_raw_sample,bits_per_sample",
+         "-of", "json", url.path]
+    }
+
+    /// The bit depth of the file's audio, and only that: nil for a codec that
+    /// has none. For filling in a track scanned before the depth was read,
+    /// where a whole `probe` would read tags nobody will use.
+    public func bitDepth(of url: URL) throws -> Int? {
+        try run(arguments: Self.bitDepthArguments(for: url)).primaryAudioStream?.bitDepth
+    }
+
     public func probe(url: URL) throws -> ProbedMetadata {
-        let output = try commandRunner.run(
-            executableURL: ffprobeExecutableURL,
-            arguments: ["-v", "error", "-show_format", "-show_streams", "-of", "json", url.path]
-        )
+        try run(arguments: ["-v", "error", "-show_format", "-show_streams", "-of", "json", url.path])
+    }
+
+    private func run(arguments: [String]) throws -> ProbedMetadata {
+        let output = try commandRunner.run(executableURL: ffprobeExecutableURL, arguments: arguments)
 
         guard output.terminationStatus == 0 else {
             let message = output.standardError.isEmpty ? output.standardOutput : output.standardError

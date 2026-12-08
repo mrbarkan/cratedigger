@@ -351,6 +351,8 @@ extension LibraryViewModel {
     func smartCrateLibraryRefreshed(_ library: [LoadedTrack]) {
         let signature = LibrarySignature(store: currentTrackStore(), tracks: library)
         guard smartCratesModel.setLibrary(library, signature: signature) else { return }
+        // New tracks may be ones an older scan left without a bit depth.
+        wakeBitDepthBackfill()
         // A scan or a batch edit refreshes more than once: let it settle.
         scheduleSmartCrateEvaluation(after: .milliseconds(250))
     }

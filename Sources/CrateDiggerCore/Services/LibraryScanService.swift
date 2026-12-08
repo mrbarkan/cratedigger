@@ -318,7 +318,7 @@ public final class LibraryScanService {
         // description is the only source, and it is only asked then.
         var inferredBitDepth = preferredBitDepth(from: probedMetadata)
         if probedMetadata == nil {
-            inferredBitDepth = await avFoundationBitDepth(of: asset)
+            inferredBitDepth = await Self.avFoundationBitDepth(of: asset)
         }
 
         let track = AudioTrack(
@@ -584,7 +584,10 @@ public final class LibraryScanService {
         return depth
     }
 
-    private func avFoundationBitDepth(of asset: AVAsset) async -> Int? {
+    /// What AVFoundation's format description says the depth is. Also the
+    /// bit depth backfill's fallback (`BitDepthProbe`), so a scan and a
+    /// backfill of one file agree.
+    static func avFoundationBitDepth(of asset: AVAsset) async -> Int? {
         guard let audio = try? await asset.loadTracks(withMediaType: .audio).first,
               let description = try? await audio.load(.formatDescriptions).first,
               let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else {
