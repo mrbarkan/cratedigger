@@ -65,17 +65,20 @@ public enum SmartCrateSidebar {
         return "\(counted(albums, "album")) · \(tracks)"
     }
 
-    /// The editor's line under the rules: what the crate holds as it stands,
-    /// or why it holds nothing yet.
+    /// The editor's line under the rules: what the crate would hold if saved
+    /// now, or why it holds nothing yet. `summary` is the count of
+    /// `crate.finished`, nil while it is being worked out.
     public static func editorReadout(for crate: SmartCrate, summary: SmartCrateSummary?) -> String {
         guard !crate.rules.isEmpty else {
             return crate.limit == nil
                 ? "Add a rule to start."
-                : "Add a rule to start. A limit narrows what the rules match; it does not match anything alone."
+                : "Add a rule to start. A limit narrows what the rules match, and matches nothing alone."
         }
-        guard crate.rules.contains(where: \.isValid) else { return "Finish a rule to see what it matches." }
+        guard canSave(crate) else { return "Finish a rule to see what it matches." }
         guard let summary else { return "Counting…" }
-        return readout(summary, scope: crate.scope)
+        let unfinished = crate.unfinishedRuleCount
+        guard unfinished > 0 else { return readout(summary, scope: crate.scope) }
+        return "\(readout(summary, scope: crate.scope)) · \(counted(unfinished, "unfinished rule")) left out"
     }
 
     private static func counted(_ count: Int, _ noun: String) -> String {

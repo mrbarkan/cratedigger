@@ -61,6 +61,80 @@ final class SmartCrateSidebarTests: XCTestCase {
         let ready = SmartCrate(name: "A", rules: [SmartRule(.genre, .contains, .text("jazz"))])
         XCTAssertEqual(SmartCrateSidebar.editorReadout(for: ready, summary: nil), "Counting…")
         XCTAssertEqual(SmartCrateSidebar.editorReadout(for: ready, summary: summary), "3 tracks")
+        var mixed = ready
+        mixed.rules.append(SmartRule(.title, .contains, .text("")))
+        XCTAssertEqual(SmartCrateSidebar.editorReadout(for: mixed, summary: summary),
+                       "3 tracks · 1 unfinished rule left out")
+    }
+
+    // MARK: - Editing
+
+    func testChangingTheFieldStartsTheRuleOver() {
+        let rule = SmartRule(.bitrate, .isAtLeast, .number(320))
+        XCTAssertEqual(rule.changing(field: .bitrate), rule)
+        XCTAssertEqual(rule.changing(field: .genre), SmartRule(.genre, .contains, .text("")))
+        XCTAssertEqual(rule.changing(field: .quality),
+                       SmartRule(.quality, .equals, .text(AudioQuality.allCases[0].rawValue)))
+        XCTAssertEqual(rule.changing(field: .hasArtwork), SmartRule(.hasArtwork, .isTrue))
+        XCTAssertEqual(rule.changing(field: .rating), SmartRule(.rating, .equals, .number(1)))
+    }
+
+    func testChangingTheOperatorKeepsAValueOfTheSameKind() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(SmartRule(.bitrate, .isAtLeast, .number(320)).changing(op: .isAtMost),
+                       SmartRule(.bitrate, .isAtMost, .number(320)))
+        XCTAssertEqual(SmartRule(.genre, .contains, .text("jazz")).changing(op: .notEquals),
+                       SmartRule(.genre, .notEquals, .text("jazz")))
+        XCTAssertEqual(SmartRule(.genre, .contains, .text("jazz")).changing(op: .isEmpty),
+                       SmartRule(.genre, .isEmpty))
+        XCTAssertEqual(SmartRule(.genre, .isEmpty).changing(op: .contains), SmartRule(.genre, .contains, .text("")))
+        XCTAssertEqual(SmartRule(.lastPlayed, .inLastDays, .days(7)).changing(op: .notInLastDays),
+                       SmartRule(.lastPlayed, .notInLastDays, .days(7)))
+        XCTAssertEqual(SmartRule(.lastPlayed, .inLastDays, .days(7)).changing(op: .isBefore, now: now),
+                       SmartRule(.lastPlayed, .isBefore, .date(now)))
+        XCTAssertEqual(SmartRule(.lastPlayed, .isBefore, .date(now)).changing(op: .inLastDays),
+                       SmartRule(.lastPlayed, .inLastDays, .days(30)))
+    }
+
+    func testNumberTextReadsWhatAPersonTypes() {
+        XCTAssertEqual(RuleNumberText.value(from: "320", field: .bitrate), 320)
+        XCTAssertEqual(RuleNumberText.value(from: " 44100 ", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "4:30", field: .duration), 270)
+        XCTAssertEqual(RuleNumberText.value(from: "270", field: .duration), 270)
+        XCTAssertEqual(RuleNumberText.value(from: "9", field: .rating), 5, "held to five stars")
+        XCTAssertEqual(RuleNumberText.value(from: "0", field: .rating), 1)
+        XCTAssertEqual(RuleNumberText.value(from: "2,5", field: .bitrate), 2.5)
+        XCTAssertNil(RuleNumberText.value(from: "", field: .bitrate))
+        XCTAssertNil(RuleNumberText.value(from: "fast", field: .bitrate))
+        XCTAssertNil(RuleNumberText.value(from: "-3", field: .playCount))
+        XCTAssertNil(RuleNumberText.value(from: "4:xx", field: .duration))
+    }
+
+    func testNumberTextShowsWhatIsStored() {
+        XCTAssertEqual(RuleNumberText.text(for: 320, field: .bitrate), "320")
+        XCTAssertEqual(RuleNumberText.text(for: 2.5, field: .bitrate), "2.5")
+        XCTAssertEqual(RuleNumberText.text(for: 270, field: .duration), "4:30")
+        XCTAssertEqual(RuleNumberText.text(for: .nan, field: .bitrate), "")
+        XCTAssertEqual(RuleNumberText.unit(for: .duration), "min:sec")
+        XCTAssertEqual(RuleNumberText.unit(for: .bitrate), "kbps")
+        XCTAssertNil(RuleNumberText.unit(for: .year))
+    }
+
+    /// What is saved and counted leaves the unfinished rows out, so an empty
+    /// box never empties the crate and a number that is not one never reaches
+    /// the file.
+    func testAFinishedCrateDropsWhatCannotBeAsked() throws {
+        let crate = SmartCrate(name: "A", rules: [
+            SmartRule(.genre, .contains, .text("jazz")),
+            SmartRule(.title, .contains, .text("  ")),
+            SmartRule(.bitrate, .isAtLeast, .number(.nan)),
+        ], limit: SmartCrate.Limit(count: 10, by: .genre))
+        XCTAssertEqual(crate.unfinishedRuleCount, 2)
+        XCTAssertEqual(crate.finished.rules, [SmartRule(.genre, .contains, .text("jazz"))])
+        XCTAssertNil(crate.finished.limit, "a limit by a text field orders nothing")
+        XCTAssertNoThrow(try JSONEncoder().encode(crate.finished))
+        let limited = SmartCrate(name: "A", rules: crate.rules, limit: SmartCrate.Limit(count: 10, by: .playCount))
+        XCTAssertEqual(limited.finished.limit, SmartCrate.Limit(count: 10, by: .playCount))
     }
 
     func testSaveNeedsOneValidRule() {
