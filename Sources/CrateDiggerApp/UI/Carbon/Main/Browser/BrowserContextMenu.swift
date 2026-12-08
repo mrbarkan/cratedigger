@@ -275,7 +275,9 @@ enum BrowserContextMenu {
             Divider()
             Button("Remove from “\(crateName)”") { model.removeTrackFromCrate(loaded, crateName: crateName) }
             Button("Remove from Library…") { model.promptRemoveTrackFromLibrary(loaded) }
-        case .localAll, .prepCrate:
+        // A smart crate holds what its rules match: there is no "remove from
+        // this crate", only from the library.
+        case .localAll, .prepCrate, .smartCrate:
             Divider()
             Button("Remove from Library…") { model.promptRemoveTrackFromLibrary(loaded) }
         case .offlineDevice:
@@ -403,7 +405,7 @@ enum BrowserContextMenu {
             Divider()
             Button("Remove from “\(crateName)”") { model.removeAlbumFromCrate(album, crateName: crateName) }
             Button("Remove from Library…") { model.promptRemoveAlbumFromLibrary(album) }
-        case .localAll, .prepCrate:
+        case .localAll, .prepCrate, .smartCrate:
             Divider()
             Button("Remove from Library…") { model.promptRemoveAlbumFromLibrary(album) }
         case .offlineDevice:

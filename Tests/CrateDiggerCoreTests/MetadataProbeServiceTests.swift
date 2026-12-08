@@ -103,6 +103,66 @@ final class MetadataProbeServiceTests: XCTestCase {
         XCTAssertNil(try probe(json).resolvedDurationSeconds)
     }
 
+    // MARK: - Bit depth
+
+    /// FLAC and ALAC: `bits_per_sample` is 0 and the depth is the string in
+    /// `bits_per_raw_sample`.
+    func testBitDepthComesFromBitsPerRawSample() throws {
+        let json = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "flac",
+                         "sample_rate": "96000", "bits_per_sample": 0, "bits_per_raw_sample": "24" } ],
+          "format": {} }
+        """
+        XCTAssertEqual(try probe(json).primaryAudioStream?.bitDepth, 24)
+    }
+
+    /// PCM: no raw value at all, the depth is the number in `bits_per_sample`.
+    func testBitDepthFallsBackToBitsPerSample() throws {
+        let absent = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "pcm_s16le", "bits_per_sample": 16 } ],
+          "format": {} }
+        """
+        XCTAssertEqual(try probe(absent).primaryAudioStream?.bitDepth, 16)
+
+        let zero = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "pcm_s24le",
+                         "bits_per_sample": 24, "bits_per_raw_sample": "0" } ],
+          "format": {} }
+        """
+        XCTAssertEqual(try probe(zero).primaryAudioStream?.bitDepth, 24)
+    }
+
+    /// A lossy codec reports 0 or nothing. That is no depth, never a depth of 0.
+    func testLossyCodecsHaveNoBitDepth() throws {
+        let zero = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "mp3", "bits_per_sample": 0 } ],
+          "format": {} }
+        """
+        XCTAssertNil(try probe(zero).primaryAudioStream?.bitDepth)
+
+        let nothing = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "aac" } ], "format": {} }
+        """
+        XCTAssertNil(try probe(nothing).primaryAudioStream?.bitDepth)
+
+        let notANumber = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "opus",
+                         "bits_per_sample": 0, "bits_per_raw_sample": "N/A" } ],
+          "format": {} }
+        """
+        XCTAssertNil(try probe(notANumber).primaryAudioStream?.bitDepth)
+    }
+
+    /// DSD is left as the probe gives it.
+    func testDSDKeepsWhatTheProbeReports() throws {
+        let json = """
+        { "streams": [ { "index": 0, "codec_type": "audio", "codec_name": "dsd_lsbf_planar",
+                         "sample_rate": "352800", "bits_per_sample": 8, "bits_per_raw_sample": "1" } ],
+          "format": {} }
+        """
+        XCTAssertEqual(try probe(json).primaryAudioStream?.bitDepth, 1)
+    }
+
     private func probe(_ json: String) throws -> ProbedMetadata {
         var result: ProbedMetadata!
         try withTemporaryDirectory(prefix: "CrateDiggerProbeDuration") { dir in

@@ -15,6 +15,8 @@ final class SearchSourceSwitchTests: XCTestCase {
         XCTAssertTrue(LibrarySource.localAll.isLocalLibrary)
         XCTAssertTrue(LibrarySource.localCrate(name: "Jazz").isLocalLibrary)
         XCTAssertTrue(LibrarySource.prepCrate.isLocalLibrary)
+        XCTAssertTrue(LibrarySource.smartCrate(name: "Hi-Res").isLocalLibrary,
+                      "its tracks are the local library's, picked by rules")
     }
 
     func testEverythingElseIsNot() {
@@ -33,6 +35,31 @@ final class SearchSourceSwitchTests: XCTestCase {
             .keepsSearch(movingTo: .localCrate(name: "Vinyls")))
         XCTAssertTrue(LibrarySource.localCrate(name: "Jazz").keepsSearch(movingTo: .localAll))
         XCTAssertTrue(LibrarySource.localAll.keepsSearch(movingTo: .prepCrate))
+    }
+
+    /// A smart crate is a crate for this purpose: the sidebar counts its
+    /// matches too, so arriving there keeps the query.
+    func testASmartCrateKeepsTheQueryLikeACrate() {
+        let smart = LibrarySource.smartCrate(name: "Hi-Res")
+        XCTAssertTrue(LibrarySource.localCrate(name: "Jazz").keepsSearch(movingTo: smart))
+        XCTAssertTrue(smart.keepsSearch(movingTo: .localAll))
+        XCTAssertTrue(smart.keepsSearch(movingTo: .smartCrate(name: "Unplayed")))
+        XCTAssertTrue(LibrarySource.prepCrate.keepsSearch(movingTo: smart))
+        XCTAssertFalse(smart.keepsSearch(movingTo: .playlist(name: "Party")))
+        XCTAssertFalse(LibrarySource.cd(volumePath: "/Volumes/CD").keepsSearch(movingTo: smart))
+    }
+
+    /// Each kind of crate remembers its own browser view, and a smart crate
+    /// never shares a key with the ordinary crate of a similar name.
+    func testASmartCrateHasItsOwnPersistenceKey() {
+        XCTAssertEqual(LibrarySource.smartCrate(name: "Jazz").persistenceKey, "smart:Jazz")
+        XCTAssertNotEqual(LibrarySource.smartCrate(name: "Jazz").persistenceKey,
+                          LibrarySource.localCrate(name: "Jazz").persistenceKey)
+    }
+
+    @MainActor
+    func testAQueueFromASmartCrateIsResumable() {
+        XCTAssertTrue(LibraryViewModel.isResumable(.smartCrate(name: "Hi-Res")))
     }
 
     func testLeavingTheLocalLibraryClearsIt() {

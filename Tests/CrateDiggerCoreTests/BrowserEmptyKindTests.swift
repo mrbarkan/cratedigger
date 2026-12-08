@@ -12,6 +12,13 @@ final class BrowserEmptyKindTests: XCTestCase {
                        .emptyCrate(name: "Jazz"))
     }
 
+    func testASmartCrateMatchingNothingPointsAtItsRules() {
+        XCTAssertEqual(BrowserEmptyKind.resolve(source: .smartCrate(name: "Hi-Res"), disconnected: false),
+                       .emptySmartCrate(name: "Hi-Res"))
+        XCTAssertEqual(BrowserEmptyKind.resolve(source: .smartCrate(name: "Hi-Res"), disconnected: true),
+                       .disconnected)
+    }
+
     func testAllRecordsWithNothingIsNoLibrary() {
         XCTAssertEqual(BrowserEmptyKind.resolve(source: .localAll, disconnected: false), .noLibrary)
         XCTAssertEqual(BrowserEmptyKind.resolve(source: .other, disconnected: false), .noLibrary)

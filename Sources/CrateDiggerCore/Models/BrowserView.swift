@@ -65,7 +65,7 @@ public struct BrowserView: Codable, Equatable, Sendable {
     /// view does not already show. Track first because a view without a track
     /// list is the unusual one; then the classic tree; then the rest.
     private static let preference: [BrowserFacet] = [
-        .track, .album, .artist, .genre, .year, .decade, .format, .albumArtist, .rating
+        .track, .album, .artist, .genre, .year, .decade, .format, .quality, .albumArtist, .rating
     ]
 
     /// One column wider, or `self` if already three. Track goes at the end;

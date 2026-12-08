@@ -19,6 +19,10 @@ extension LibraryViewModel {
             return false
         case .ok(let newName):
             guard newName != oldName else { return true }
+            if let reason = smartCrateNameClash(newName) {
+                appAlert = .error(title: "Can’t Rename Crate", message: reason)
+                return false
+            }
             let dir = cratesDirectoryURL
             // Crates live as `.cdcrate` membership files since the TrackStore
             // migration — renaming the old `.cdlib` name made every rename fail.

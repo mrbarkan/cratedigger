@@ -15,6 +15,7 @@ public enum BrowserFacet: String, Codable, CaseIterable, Sendable {
     case year
     case decade
     case format
+    case quality
     case rating
     case track
 
@@ -28,6 +29,7 @@ public enum BrowserFacet: String, Codable, CaseIterable, Sendable {
         case .year:        return "Year"
         case .decade:      return "Decade"
         case .format:      return "Format"
+        case .quality:     return "Quality"
         case .rating:      return "Rating"
         case .track:       return "Track"
         }
@@ -64,12 +66,25 @@ public enum BrowserFacet: String, Codable, CaseIterable, Sendable {
         case .format:
             let name = track.formatName.flatMap(Self.nonBlank) ?? track.fileURL.pathExtension.uppercased()
             return Self.text(Self.nonBlank(name), missing: "Unknown Format")
+        case .quality:
+            let quality = AudioQuality.of(track)
+            return FacetValue(id: quality.rawValue, title: quality.title)
         case .rating:
             let stars = context.rating(of: track)
             guard stars > 0 else { return FacetValue(id: "0", title: "Unrated") }
             let filled = String(repeating: "★", count: min(stars, 5))
             let empty = String(repeating: "☆", count: max(0, 5 - stars))
             return FacetValue(id: String(stars), title: filled + empty)
+        }
+    }
+
+    /// Where a row sits when its column is sorted by name, for a facet whose
+    /// rows have an order of their own: Quality lists best first, not
+    /// alphabetically. Nil for every facet that sorts by its title.
+    public func naturalRank(ofValueID id: String) -> Int? {
+        switch self {
+        case .quality: return AudioQuality(rawValue: id)?.rank
+        default:       return nil
         }
     }
 

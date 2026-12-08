@@ -334,7 +334,7 @@ struct ArtistPageView: View {
 
     private var scopeTitle: String {
         switch model.artistSummaryScope {
-        case .localCrate(let crate): return "In \(crate)"
+        case .localCrate(let crate), .smartCrate(let crate): return "In \(crate)"
         case .prepCrate: return "In the Prep Crate"
         default: return "In your library"
         }

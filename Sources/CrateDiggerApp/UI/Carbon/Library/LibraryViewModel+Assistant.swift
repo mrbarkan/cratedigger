@@ -30,7 +30,8 @@ extension LibraryViewModel: LibraryAssistantHost {
             prepCrate: prepCrateTracks,
             stats: currentListeningStore().allStats,
             playlists: playlists,
-            streams: streams)
+            streams: streams,
+            reservedCrateNames: smartCratesModel.takenNames)
     }
 
     func assistantWriteRefusal() -> String? {
@@ -52,6 +53,11 @@ extension LibraryViewModel: LibraryAssistantHost {
         // The paths came from the library, so every track is already in the
         // store: no store write, just each crate's membership.
         let store = currentTrackStore()
+        // The tool refuses this before a plan is made; this is for a plan made
+        // before a smart crate took the name.
+        for (name, _) in memberships where !availableCrates.contains(name) {
+            if let clash = smartCrateNameClash(name) { throw AssistantHostError(clash) }
+        }
         for (name, paths) in memberships {
             guard saveCrateTracks(store.tracks(paths: paths), name: name, persistStore: false) else {
                 throw AssistantHostError("CrateDigger couldn't save the crate \"\(name)\".")

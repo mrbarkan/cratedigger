@@ -31,6 +31,8 @@ public struct ProbedStreamMetadata: Codable, Hashable, Sendable {
     public let codecType: String?
     public let codecName: String?
     public let sampleRateHz: Int?
+    /// Bits per sample, nil when the codec has none (every lossy one).
+    public let bitDepth: Int?
     public let bitRateBps: Int?
     public let durationSeconds: Double?
     public let tags: [String: String]
@@ -41,6 +43,7 @@ public struct ProbedStreamMetadata: Codable, Hashable, Sendable {
         codecType: String?,
         codecName: String? = nil,
         sampleRateHz: Int? = nil,
+        bitDepth: Int? = nil,
         bitRateBps: Int? = nil,
         durationSeconds: Double? = nil,
         tags: [String: String],
@@ -50,6 +53,7 @@ public struct ProbedStreamMetadata: Codable, Hashable, Sendable {
         self.codecType = codecType
         self.codecName = codecName
         self.sampleRateHz = sampleRateHz
+        self.bitDepth = bitDepth
         self.bitRateBps = bitRateBps
         self.durationSeconds = durationSeconds
         self.tags = tags
@@ -123,11 +127,27 @@ public final class MetadataProbeService: MetadataProbing, @unchecked Sendable {
         self.ffprobeExecutableURL = resolvedTool.url
     }
 
+    /// The arguments that ask ffprobe for the first audio stream's bit depth
+    /// and nothing else: no tags, no format block, no cover streams.
+    static func bitDepthArguments(for url: URL) -> [String] {
+        ["-v", "error", "-select_streams", "a:0",
+         "-show_entries", "stream=codec_type,bits_per_raw_sample,bits_per_sample",
+         "-of", "json", url.path]
+    }
+
+    /// The bit depth of the file's audio, and only that: nil for a codec that
+    /// has none. For filling in a track scanned before the depth was read,
+    /// where a whole `probe` would read tags nobody will use.
+    public func bitDepth(of url: URL) throws -> Int? {
+        try run(arguments: Self.bitDepthArguments(for: url)).primaryAudioStream?.bitDepth
+    }
+
     public func probe(url: URL) throws -> ProbedMetadata {
-        let output = try commandRunner.run(
-            executableURL: ffprobeExecutableURL,
-            arguments: ["-v", "error", "-show_format", "-show_streams", "-of", "json", url.path]
-        )
+        try run(arguments: ["-v", "error", "-show_format", "-show_streams", "-of", "json", url.path])
+    }
+
+    private func run(arguments: [String]) throws -> ProbedMetadata {
+        let output = try commandRunner.run(executableURL: ffprobeExecutableURL, arguments: arguments)
 
         guard output.terminationStatus == 0 else {
             let message = output.standardError.isEmpty ? output.standardOutput : output.standardError
@@ -152,6 +172,7 @@ public final class MetadataProbeService: MetadataProbing, @unchecked Sendable {
                         codecType: $0.codecType,
                         codecName: $0.codecName,
                         sampleRateHz: $0.sampleRate.flatMap(Self.parseInt),
+                        bitDepth: Self.bitDepth(raw: $0.bitsPerRawSample?.value, coded: $0.bitsPerSample?.value),
                         bitRateBps: $0.bitRate.flatMap(Self.parseInt),
                         durationSeconds: $0.duration.flatMap(Self.parseDouble),
                         tags: $0.tags ?? [:],
@@ -172,6 +193,15 @@ public final class MetadataProbeService: MetadataProbing, @unchecked Sendable {
             return nil
         }
         return parsed
+    }
+
+    /// A stream's bit depth: `bits_per_raw_sample` (what FLAC and ALAC
+    /// report), else `bits_per_sample` (what PCM reports). Lossy codecs give
+    /// 0 or nothing for both, and that is nil here, never 0.
+    static func bitDepth(raw: Int?, coded: Int?) -> Int? {
+        if let raw, raw > 0 { return raw }
+        if let coded, coded > 0 { return coded }
+        return nil
     }
 
     private static func parseInt(_ value: String) -> Int? {
@@ -207,6 +237,8 @@ private struct FFprobeStream: Decodable {
     let codecType: String?
     let codecName: String?
     let sampleRate: String?
+    let bitsPerRawSample: LenientInt?
+    let bitsPerSample: LenientInt?
     let bitRate: String?
     let duration: String?
     let tags: [String: String]?
@@ -217,9 +249,29 @@ private struct FFprobeStream: Decodable {
         case codecType = "codec_type"
         case codecName = "codec_name"
         case sampleRate = "sample_rate"
+        case bitsPerRawSample = "bits_per_raw_sample"
+        case bitsPerSample = "bits_per_sample"
         case bitRate = "bit_rate"
         case duration
         case tags
         case disposition
+    }
+}
+
+/// ffprobe writes `bits_per_sample` as a number and `bits_per_raw_sample` as
+/// a string ("24", or "N/A"). Either shape decodes; anything that is not a
+/// whole number reads as no value rather than failing the whole probe.
+private struct LenientInt: Decodable {
+    let value: Int?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Int.self) {
+            value = number
+        } else if let text = try? container.decode(String.self) {
+            value = Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        } else {
+            value = nil
+        }
     }
 }

@@ -259,6 +259,8 @@ extension LibraryViewModel {
                     self?.recomputeMissingFiles()
                     self?.refreshCDs()
                     self?.refreshDevices()
+                    // Files on a drive that just mounted can be asked now.
+                    self?.wakeBitDepthBackfill()
                 }
             }
         }

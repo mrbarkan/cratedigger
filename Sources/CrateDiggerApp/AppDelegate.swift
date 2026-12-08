@@ -95,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.model.clearWidgetFeed()
         // Background artist lookups not yet written, before the copy below.
         mainWindowController?.model.flushArtistLookupSavesNow()
+        // Bit depths found and not yet written. Stops the backfill; quit
+        // never waits on a probe.
+        mainWindowController?.model.finishBitDepthBackfillNow()
         // A library kept on an external drive leaves a fresh copy of its index
         // on this Mac, so it can still be browsed next launch without the drive.
         mainWindowController?.model.refreshLibraryIndexCopyNow()
@@ -360,6 +363,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.importSACDISO()
     }
 
+    @objc private func newSmartCrate(_ sender: Any?) {
+        mainWindowController?.newSmartCrate()
+    }
+
     @objc private func importLibraryFile(_ sender: Any?) {
         mainWindowController?.importLibraryFile()
     }
@@ -404,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(queuePlayNext(_:)):           return .playNextSelection
         case #selector(queuePlayLast(_:)):           return .playLastSelection
         case #selector(setRating(_:)):               return .rate
+        case #selector(newSmartCrate(_:)):           return .newSmartCrate
         default:                                     return nil
         }
     }
@@ -534,6 +542,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// sheet at +4 s with fabricated rows (`DeviceReviewSheetController.debugSample`);
     /// `answered` opens it with every row answered and the albums left alone shown.
     /// Works without a snapshot path; check it by window capture.
+    /// CRATEDIGGER_SMART_CRATES=1 seeds a made-up library and three smart
+    /// crates into CRATEDIGGER_CRATES_DIR and selects the first; `edit` also
+    /// opens the editor (`debugSeedSmartCrates`). CRATEDIGGER_VIEW gives the
+    /// browser its columns (`quality,album,track`).
     /// CRATEDIGGER_ARTIST_PICTURES=1 presents the Artist Pictures sheet at
     /// +4 s with twelve made-up artists, one or more in every state
     /// (`ArtistPicturesSheetModel.debugSample`): no device, no network.
@@ -573,6 +585,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 guard let model = self?.mainWindowController?.model else { return }
                 NSApp.activate(ignoringOtherApps: true)
                 Task { @MainActor in await model.debugSeedArtistPage(name) }
+            }
+        }
+        // Smart crates, on a made-up library seeded into the scratch crates
+        // folder (refused without CRATEDIGGER_CRATES_DIR): three of them, the
+        // first selected; "edit" also opens the editor on it and
+        // "edit:<name>" on that one. Refused from a binary still named
+        // CrateDiggerApp, which would write the real preferences.
+        if let raw = env["CRATEDIGGER_SMART_CRATES"], !raw.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                guard let model = self?.mainWindowController?.model else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                Task { @MainActor in await model.debugSeedSmartCrates(raw) }
             }
         }
         // The Artist Pictures sheet with twelve made-up artists covering every
@@ -846,8 +870,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         }
         // Dev-only: land on a source the UI can't otherwise be pointed at from
-        // the command line, so a snapshot can show it. "playlist:<name>" or
-        // "crate:<name>" — everything else is reachable by launching and
+        // the command line, so a snapshot can show it. "playlist:<name>",
+        // "crate:<name>" or "smart:<name>" — everything else is reachable by launching and
         // clicking. Runs before CRATEDIGGER_SEARCH, which would otherwise be
         // cleared by the source switch.
         if let raw = env["CRATEDIGGER_SOURCE"] {
@@ -857,6 +881,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     model.selectSource(.playlist(name: String(raw.dropFirst("playlist:".count))))
                 } else if raw.hasPrefix("crate:") {
                     model.selectSource(.localCrate(name: String(raw.dropFirst("crate:".count))))
+                } else if raw.hasPrefix("smart:") {
+                    model.selectSource(.smartCrate(name: String(raw.dropFirst("smart:".count))))
                 }
             }
         }
@@ -1796,6 +1822,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return (mainWindowController?.hasNowPlayingTrack ?? false) || NowPlayingFullScreenPresenter.isShowing
         case #selector(openRecentItem(_:)):
             return menuItem.tag < recentFolderURLs.count
+        case #selector(newSmartCrate(_:)):
+            // Its rule file is written into the library folder: off while
+            // that is unplugged or was never chosen.
+            return mainWindowController?.canEditSmartCrates ?? false
         default:
             return true
         }
@@ -1869,6 +1899,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         rebuildRecentFoldersCache()
         rebuildOpenRecentMenu()
         fileMenu.addItem(openRecentItem)
+        fileMenu.addItem(.separator())
+
+        let smartCrateItem = makeItem(title: "New Smart Crate…", action: #selector(newSmartCrate(_:)), key: "n")
+        smartCrateItem.keyEquivalentModifierMask = [.command, .option]
+        fileMenu.addItem(smartCrateItem)
         fileMenu.addItem(.separator())
 
         fileMenu.addItem(makeItem(title: "Import SACD ISO…", action: #selector(importSACDISO(_:))))

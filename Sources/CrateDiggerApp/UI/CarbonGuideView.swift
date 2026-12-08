@@ -45,7 +45,7 @@ private struct GuideContent: View {
                     section("FINDING THINGS", accent: theme.sun) {
                         bullet("Find (⌘F) searches artist, album, title, file path and format at once. Every word has to match something, so \"mil blue\" finds Kind of Blue.")
                         bullet("While a search runs, each crate in Sources shows its match count, and clicking one keeps the query. CRATE / ALL widens the search to everything.")
-                        bullet("Click a browser column's header to change what it shows: Artist, Album Artist, Album, Genre, Year, Decade, Format, Rating or Track. The layout key sets how many columns there are, and every crate remembers its own arrangement.")
+                        bullet("Click a browser column's header to change what it shows: Artist, Album Artist, Album, Genre, Year, Decade, Format, Quality, Rating or Track. The layout key sets how many columns there are, and every crate remembers its own arrangement.")
                         bullet("Escape clears the search. The magnifier in the browser header puts the field away.")
                     }
 

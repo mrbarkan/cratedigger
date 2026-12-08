@@ -92,6 +92,7 @@ private struct BrowserEmptyState: View {
             case .noLibrary:            noLibrary
             case .prepCrate:            prepCrateGuide
             case .emptyCrate(let name): emptyCrate(name)
+            case .emptySmartCrate(let name): emptySmartCrate(name)
             }
         }
         .padding(28)
@@ -108,6 +109,7 @@ private struct BrowserEmptyState: View {
         switch model.currentSource {
         case .localAll:              source = .localAll
         case .localCrate(let name):  source = .localCrate(name: name)
+        case .smartCrate(let name):  source = .smartCrate(name: name)
         case .prepCrate:             source = .prepCrate
         default:                     source = .other
         }
@@ -217,6 +219,41 @@ private struct BrowserEmptyState: View {
             .foregroundStyle(theme.ink3)
             .multilineTextAlignment(.center)
             .frame(maxWidth: 380)
+    }
+}
+
+extension BrowserEmptyState {
+    /// Nothing to add here: what a smart crate holds is decided by its rules,
+    /// so the way out is the editor.
+    @ViewBuilder
+    fileprivate func emptySmartCrate(_ name: String) -> some View {
+        Image(systemName: "gearshape.2")
+            .font(.system(size: 38, weight: .light))
+            .foregroundStyle(theme.ink3)
+        if model.isSmartCrateEvaluated(name) {
+            smartCrateMatchesNothing(name)
+        } else {
+            // Selected before its first count landed (a moment, at launch).
+            Text("Checking your library…")
+                .font(CarbonFont.mono(11))
+                .foregroundStyle(theme.ink3)
+        }
+    }
+
+    @ViewBuilder
+    private func smartCrateMatchesNothing(_ name: String) -> some View {
+        Text("No records match this crate\u{2019}s rules.")
+            .font(CarbonFont.sans(18, weight: .heavy))
+            .foregroundStyle(theme.ink)
+        Text("\u{201C}\(name)\u{201D} is a smart crate: it holds whatever in your library fits its rules, and nothing fits them now.")
+            .font(CarbonFont.mono(11))
+            .foregroundStyle(theme.ink3)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 380)
+        KeyButton(style: .normal, action: { model.editSmartCrate(named: name) }) {
+            Text("EDIT RULES…").padding(.horizontal, 14)
+        }
+        .frame(width: 160, height: 30)
     }
 }
 
@@ -583,7 +620,7 @@ private struct TrackPane: View {
     }
 }
 
-/// A column of plain value rows — genre, year, decade, format, album artist,
+/// A column of plain value rows — genre, year, decade, format, quality, album artist,
 /// rating. One row per distinct value among the tracks surviving the columns
 /// to its left, with how many of them sit under it.
 private struct FacetPane: View {

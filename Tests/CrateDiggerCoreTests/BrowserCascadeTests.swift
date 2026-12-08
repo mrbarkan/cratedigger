@@ -194,6 +194,109 @@ final class BrowserCascadeTests: XCTestCase {
                        ["Blue in Green", "Human Behaviour", "So What", "Venus as a Boy"])
     }
 
+    // MARK: - Quality
+
+    private static func graded(_ title: String, album: String, format: String, kbps: Int? = nil,
+                               rate: Int? = nil, depth: Int? = nil) -> LoadedTrack {
+        LoadedTrack(
+            track: AudioTrack(fileURL: URL(fileURLWithPath: "/Music/Various/\(album)/\(title).bin"),
+                              title: title, artist: "Various", album: album, formatName: format,
+                              bitrateKbps: kbps, sampleRateHz: rate, bitDepth: depth),
+            metadata: ConversionMetadata()
+        )
+    }
+
+    /// Two albums: one all hi-res, one mixed (a CD-quality FLAC, MP3s at
+    /// three bitrates and a file nothing is known about).
+    private struct QualityLibrary {
+        let studio = BrowserCascadeTests.graded("Studio", album: "Masters", format: "FLAC", rate: 96_000, depth: 24)
+        let studio2 = BrowserCascadeTests.graded("Studio 2", album: "Masters", format: "FLAC", rate: 96_000, depth: 24)
+        let cd = BrowserCascadeTests.graded("CD", album: "Mixed", format: "FLAC", rate: 44_100, depth: 16)
+        let high = BrowserCascadeTests.graded("High", album: "Mixed", format: "MP3", kbps: 320)
+        let high2 = BrowserCascadeTests.graded("High 2", album: "Mixed", format: "MP3", kbps: 256)
+        let high3 = BrowserCascadeTests.graded("High 3", album: "Mixed", format: "AAC", kbps: 256)
+        let standard = BrowserCascadeTests.graded("Standard", album: "Mixed", format: "MP3", kbps: 192)
+        let low = BrowserCascadeTests.graded("Low", album: "Mixed", format: "MP3", kbps: 96)
+        let mystery = BrowserCascadeTests.graded("Mystery", album: "Mixed", format: "MP3")
+
+        var index: LibraryIndex {
+            let masters = Album(id: "va::masters", artistID: "va", artistName: "Various", title: "Masters",
+                                year: 2001, artworkHash: nil, tracks: [studio, studio2])
+            let mixed = Album(id: "va::mixed", artistID: "va", artistName: "Various", title: "Mixed",
+                              year: 2002, artworkHash: nil, tracks: [mystery, low, standard, high, high2, high3, cd])
+            return LibraryIndex(artists: [Artist(id: "va", name: "Various", albums: [masters, mixed])],
+                                allTracks: masters.tracks + mixed.tracks, albumCount: 2, totalSizeBytes: 0)
+        }
+
+        func columns(_ view: BrowserView, anchors: [String?] = [], sorts: BrowserSorts = .defaults) -> [ColumnContent] {
+            let index = self.index
+            return BrowserCascade.columns(view: view, in: index, selection: BrowserSelection(anchors: anchors),
+                                          sorts: sorts, context: FacetContext(index: index))
+        }
+    }
+
+    func testTheQualityColumnListsBestFirstNotAlphabetically() {
+        let cols = QualityLibrary().columns(BrowserView([.quality, .track]))
+        guard case .values(let tiers) = cols[0] else { return XCTFail("expected values") }
+        XCTAssertEqual(tiers.map { "\($0.title) \($0.count)" },
+                       ["Hi-Res Lossless 2", "Lossless 1", "Lossy · High 3", "Lossy · Standard 1", "Lossy · Low 1",
+                        "Unknown Quality 1"])
+        XCTAssertEqual(cols[0].ids, ["hiRes", "lossless", "lossyHigh", "lossyStandard", "lossyLow", "unknown"])
+    }
+
+    func testTheQualityColumnDescendingIsWorstFirst() {
+        var sorts = BrowserSorts.defaults
+        sorts.value = BrowserSort(field: .title, ascending: false)
+        XCTAssertEqual(QualityLibrary().columns(BrowserView([.quality, .track]), sorts: sorts)[0].ids,
+                       ["unknown", "lossyLow", "lossyStandard", "lossyHigh", "lossless", "hiRes"])
+    }
+
+    /// By count still works; tiers with the same count fall back to best first.
+    func testTheQualityColumnCanSortByCount() {
+        var sorts = BrowserSorts.defaults
+        sorts.value = BrowserSort(field: .count, ascending: false)
+        XCTAssertEqual(QualityLibrary().columns(BrowserView([.quality, .track]), sorts: sorts)[0].ids,
+                       ["lossyHigh", "hiRes", "unknown", "lossyLow", "lossyStandard", "lossless"])
+        sorts.value = BrowserSort(field: .count, ascending: true)
+        XCTAssertEqual(QualityLibrary().columns(BrowserView([.quality, .track]), sorts: sorts)[0].ids,
+                       ["lossless", "lossyStandard", "lossyLow", "unknown", "hiRes", "lossyHigh"])
+    }
+
+    func testQualityAlbumTrackShowsOnlyThatTiersTracks() {
+        let library = QualityLibrary()
+        let view = BrowserView([.quality, .album, .track])
+
+        let high = library.columns(view, anchors: ["lossyHigh", "va::mixed", nil])
+        XCTAssertEqual(titles(high[1]), ["Mixed"])
+        XCTAssertEqual(titles(high[2]).sorted(), ["High", "High 2", "High 3"])
+
+        let hiRes = library.columns(view, anchors: ["hiRes", nil, nil])
+        XCTAssertEqual(titles(hiRes[1]), ["Masters"])
+        XCTAssertEqual(titles(hiRes[2]).sorted(), ["Studio", "Studio 2"])
+    }
+
+    func testAMixedAlbumAppearsUnderEachTierItHasTracksIn() {
+        let library = QualityLibrary()
+        let view = BrowserView([.quality, .album, .track])
+        for (tier, expected) in [("lossless", ["CD"]), ("lossyHigh", ["High", "High 2", "High 3"]),
+                                 ("lossyStandard", ["Standard"]), ("lossyLow", ["Low"]), ("unknown", ["Mystery"])] {
+            let cols = library.columns(view, anchors: [tier, "va::mixed", nil])
+            XCTAssertEqual(titles(cols[1]), ["Mixed"], tier)
+            XCTAssertEqual(titles(cols[2]).sorted(), expected, tier)
+        }
+        XCTAssertEqual(titles(library.columns(view, anchors: ["hiRes", nil, nil])[1]), ["Masters"],
+                       "no hi-res track, so not under Hi-Res")
+    }
+
+    func testAQualityLeafIsItsTracks() {
+        let library = QualityLibrary()
+        let index = library.index
+        let picked = BrowserCascade.selectedTracks(view: BrowserView([.album, .quality]), in: index,
+                                                   selection: BrowserSelection(anchors: ["va::mixed", "lossyHigh"]),
+                                                   context: FacetContext(index: index))
+        XCTAssertEqual(picked.map(\.track.title).sorted(), ["High", "High 2", "High 3"])
+    }
+
     // MARK: - Ids
 
     func testContentIDsFollowDisplayOrder() {

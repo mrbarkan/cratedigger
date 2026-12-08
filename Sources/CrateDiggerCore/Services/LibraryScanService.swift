@@ -313,6 +313,13 @@ public final class LibraryScanService {
             ?? fileURL.pathExtension.uppercased()
         let inferredBitRateKbps = preferredBitRateKbps(from: probedMetadata)
         let inferredSampleRateHz = preferredSampleRate(from: probedMetadata)
+        // ffprobe knows the depth of every codec that has one. Without it
+        // (no ffprobe installed, or the probe failed) AVFoundation's format
+        // description is the only source, and it is only asked then.
+        var inferredBitDepth = preferredBitDepth(from: probedMetadata)
+        if probedMetadata == nil {
+            inferredBitDepth = await Self.avFoundationBitDepth(of: asset)
+        }
 
         let track = AudioTrack(
             fileURL: fileURL,
@@ -323,6 +330,7 @@ public final class LibraryScanService {
             formatName: inferredFormatName,
             bitrateKbps: inferredBitRateKbps,
             sampleRateHz: inferredSampleRateHz,
+            bitDepth: inferredBitDepth,
             year: metadata.year,
             trackNumber: metadata.trackNumber,
             trackTotal: metadata.trackTotal,
@@ -567,6 +575,31 @@ public final class LibraryScanService {
             return nil
         }
         return sample
+    }
+
+    private func preferredBitDepth(from metadata: ProbedMetadata?) -> Int? {
+        guard let depth = metadata?.primaryAudioStream?.bitDepth, depth > 0 else {
+            return nil
+        }
+        return depth
+    }
+
+    /// What AVFoundation's format description says the depth is. Also the
+    /// bit depth backfill's fallback (`BitDepthProbe`), so a scan and a
+    /// backfill of one file agree.
+    static func avFoundationBitDepth(of asset: AVAsset) async -> Int? {
+        guard let audio = try? await asset.loadTracks(withMediaType: .audio).first,
+              let description = try? await audio.load(.formatDescriptions).first,
+              let format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else {
+            return nil
+        }
+        return Self.bitDepth(bitsPerChannel: format.mBitsPerChannel)
+    }
+
+    /// `mBitsPerChannel` is the depth for PCM and 0 for every compressed
+    /// format, lossy or not. Zero is "not known", never a depth.
+    static func bitDepth(bitsPerChannel: UInt32) -> Int? {
+        bitsPerChannel > 0 ? Int(bitsPerChannel) : nil
     }
 
     private func normalizedString(_ value: String?) -> String? {

@@ -109,6 +109,38 @@ final class BrowserFacetTests: XCTestCase {
         XCTAssertEqual(BrowserFacet.rating.value(of: unrated, context: ctx), FacetValue(id: "0", title: "Unrated"))
     }
 
+    func testQualityIsTheTiersRawValueAndTitle() {
+        func quality(_ format: String, kbps: Int? = nil, rate: Int? = nil, depth: Int? = nil) -> FacetValue {
+            let loaded = LoadedTrack(
+                track: AudioTrack(fileURL: URL(fileURLWithPath: "/Music/t.bin"), title: "T", formatName: format,
+                                  bitrateKbps: kbps, sampleRateHz: rate, bitDepth: depth),
+                metadata: ConversionMetadata())
+            return BrowserFacet.quality.value(of: loaded, context: context(for: [loaded]))
+        }
+        XCTAssertEqual(quality("FLAC", rate: 96_000, depth: 24), FacetValue(id: "hiRes", title: "Hi-Res Lossless"))
+        XCTAssertEqual(quality("FLAC", rate: 44_100, depth: 16), FacetValue(id: "lossless", title: "Lossless"))
+        XCTAssertEqual(quality("MP3", kbps: 320), FacetValue(id: "lossyHigh", title: "Lossy · High"))
+        XCTAssertEqual(quality("MP3", kbps: 192), FacetValue(id: "lossyStandard", title: "Lossy · Standard"))
+        XCTAssertEqual(quality("MP3", kbps: 128), FacetValue(id: "lossyLow", title: "Lossy · Low"))
+        XCTAssertEqual(quality("MP3"), FacetValue(id: "unknown", title: "Unknown Quality"))
+    }
+
+    func testOnlyQualityHasANaturalOrder() {
+        XCTAssertEqual(AudioQuality.allCases.map { BrowserFacet.quality.naturalRank(ofValueID: $0.rawValue) },
+                       [0, 1, 2, 3, 4, 5])
+        XCTAssertNil(BrowserFacet.quality.naturalRank(ofValueID: "nonsense"))
+        for facet in BrowserFacet.allCases where facet != .quality {
+            XCTAssertNil(facet.naturalRank(ofValueID: "hiRes"), "\(facet) sorts by title")
+        }
+    }
+
+    func testQualitySitsAfterFormat() {
+        let all = BrowserFacet.allCases
+        XCTAssertEqual(all.firstIndex(of: .quality), all.firstIndex(of: .format).map { $0 + 1 })
+        XCTAssertEqual(BrowserFacet.quality.title, "Quality")
+        XCTAssertEqual(BrowserFacet(rawValue: "quality"), .quality)
+    }
+
     func testEveryFacetHasATitle() {
         for facet in BrowserFacet.allCases {
             XCTAssertFalse(facet.title.isEmpty, "\(facet) has no column title")

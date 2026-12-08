@@ -280,15 +280,21 @@ public enum BrowserCascade {
             byKey[value.id]?.count += 1
         }
         var rows = order.compactMap { byKey[$0] }
+        // By name, except for a facet whose rows have their own order
+        // (Quality: best first), which is what "ascending" means there.
+        func nameOrdered(_ a: FacetValue, _ b: FacetValue) -> Bool {
+            if let rankA = facet.naturalRank(ofValueID: a.id), let rankB = facet.naturalRank(ofValueID: b.id) {
+                return rankA < rankB
+            }
+            return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }
         rows.sort { a, b in
             let ordered: Bool
             switch sort.field {
             case .title:
-                ordered = a.title.localizedStandardCompare(b.title) == .orderedAscending
+                ordered = nameOrdered(a, b)
             case .count:
-                ordered = a.count != b.count
-                    ? a.count < b.count
-                    : a.title.localizedStandardCompare(b.title) == .orderedAscending
+                ordered = a.count != b.count ? a.count < b.count : nameOrdered(a, b)
             }
             return sort.ascending ? ordered : !ordered
         }
