@@ -171,7 +171,12 @@ any branch except `main`, which it refuses, and stages it in
   holds the 2.3 DMGs and they belong in `old_updates/`.
 - **2.4.0 beta 3 (build 124) shipped from `v2.4` on 2026-12-07**: the Quality
   column, smart crates, the bit depth backfill and the HIFI STEREO and SOUL
-  PLAYER themes. The next press on `v2.4` is 2.4.0 beta 4.
+  PLAYER themes.
+- **2.4.0 beta 4 (build 125) shipped from `v2.4` on 2026-12-08**: SOUL PLAYER
+  and HIFI STEREO's light looks in grey, nothing else. The next press on
+  `v2.4` is 2.4.0 beta 5. Like every 2.4 beta so far it shipped without
+  deltas: all share the name `CrateDigger-2.4.0.dmg`, so each press replaces
+  the one DMG staged in `dist/updates-beta/`.
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
   drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
   mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last
