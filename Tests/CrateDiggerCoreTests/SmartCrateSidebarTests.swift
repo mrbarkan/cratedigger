@@ -98,26 +98,77 @@ final class SmartCrateSidebarTests: XCTestCase {
 
     func testNumberTextReadsWhatAPersonTypes() {
         XCTAssertEqual(RuleNumberText.value(from: "320", field: .bitrate), 320)
-        XCTAssertEqual(RuleNumberText.value(from: " 44100 ", field: .sampleRate), 44_100)
         XCTAssertEqual(RuleNumberText.value(from: "4:30", field: .duration), 270)
         XCTAssertEqual(RuleNumberText.value(from: "270", field: .duration), 270)
         XCTAssertEqual(RuleNumberText.value(from: "9", field: .rating), 5, "held to five stars")
         XCTAssertEqual(RuleNumberText.value(from: "0", field: .rating), 1)
-        XCTAssertEqual(RuleNumberText.value(from: "2,5", field: .bitrate), 2.5)
         XCTAssertNil(RuleNumberText.value(from: "", field: .bitrate))
         XCTAssertNil(RuleNumberText.value(from: "fast", field: .bitrate))
         XCTAssertNil(RuleNumberText.value(from: "-3", field: .playCount))
         XCTAssertNil(RuleNumberText.value(from: "4:xx", field: .duration))
     }
 
+    /// Every number here is whole, so a comma or a point is a thousands
+    /// separator and never a decimal point.
+    func testSeparatorsAreGroupingNeverADecimalPoint() {
+        XCTAssertEqual(RuleNumberText.value(from: "1,000", field: .bitrate), 1000)
+        XCTAssertEqual(RuleNumberText.value(from: "1.000", field: .bitrate), 1000)
+        XCTAssertEqual(RuleNumberText.value(from: "1 000", field: .playCount), 1000)
+        XCTAssertEqual(RuleNumberText.value(from: "1\u{2009}000", field: .playCount), 1000, "a thin space")
+        XCTAssertEqual(RuleNumberText.value(from: "1\u{202F}000", field: .playCount), 1000)
+        XCTAssertEqual(RuleNumberText.value(from: "12,345,678", field: .playCount), 12_345_678)
+        XCTAssertNil(RuleNumberText.value(from: "2,5", field: .bitrate), "not a whole number, and not 25")
+        XCTAssertNil(RuleNumberText.value(from: "320.0", field: .bitrate))
+        XCTAssertNil(RuleNumberText.value(from: "1,00", field: .bitrate))
+        XCTAssertNil(RuleNumberText.value(from: ",", field: .bitrate))
+        XCTAssertNil(RuleNumberText.value(from: "1,,000", field: .bitrate))
+    }
+
+    func testASampleRateUnderAThousandIsKilohertz() {
+        XCTAssertEqual(RuleNumberText.value(from: "44100", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: " 44100 ", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "44,100", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "44.100", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "44.1", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "44,1", field: .sampleRate), 44_100)
+        XCTAssertEqual(RuleNumberText.value(from: "96", field: .sampleRate), 96_000)
+        XCTAssertEqual(RuleNumberText.value(from: "88.2", field: .sampleRate), 88_200)
+        XCTAssertEqual(RuleNumberText.value(from: "192,000", field: .sampleRate), 192_000)
+        XCTAssertEqual(RuleNumberText.value(from: "2,822,400", field: .sampleRate), 2_822_400)
+        XCTAssertEqual(RuleNumberText.value(from: "999", field: .sampleRate), 999_000)
+        XCTAssertEqual(RuleNumberText.value(from: "1000", field: .sampleRate), 1000)
+        XCTAssertEqual(RuleNumberText.value(from: "0", field: .sampleRate), 0)
+        XCTAssertNil(RuleNumberText.value(from: "44.1k", field: .sampleRate))
+        // Only a sample rate: 96 kbps is 96.
+        XCTAssertEqual(RuleNumberText.value(from: "96", field: .bitrate), 96)
+    }
+
+    func testACountIsAWholeNumberOfOneOrMore() {
+        XCTAssertEqual(RuleNumberText.count(from: "50"), 50)
+        XCTAssertEqual(RuleNumberText.count(from: " 1,000 "), 1000)
+        XCTAssertNil(RuleNumberText.count(from: "0"))
+        XCTAssertNil(RuleNumberText.count(from: "abc"))
+        XCTAssertNil(RuleNumberText.count(from: ""))
+        XCTAssertNil(RuleNumberText.count(from: "2.5"))
+    }
+
+    /// What the box shows once a value is stored: the number as kept, so
+    /// "44.1" becomes "44100" and a rating of "0" becomes "1".
     func testNumberTextShowsWhatIsStored() {
         XCTAssertEqual(RuleNumberText.text(for: 320, field: .bitrate), "320")
-        XCTAssertEqual(RuleNumberText.text(for: 2.5, field: .bitrate), "2.5")
+        XCTAssertEqual(RuleNumberText.text(for: 44_100, field: .sampleRate), "44100")
         XCTAssertEqual(RuleNumberText.text(for: 270, field: .duration), "4:30")
         XCTAssertEqual(RuleNumberText.text(for: .nan, field: .bitrate), "")
         XCTAssertEqual(RuleNumberText.unit(for: .duration), "min:sec")
         XCTAssertEqual(RuleNumberText.unit(for: .bitrate), "kbps")
         XCTAssertNil(RuleNumberText.unit(for: .year))
+        XCTAssertEqual(RuleNumberText.placeholder(for: .sampleRate), "44100 or 44.1")
+        XCTAssertEqual(RuleNumberText.placeholder(for: .bitrate), "")
+        for (typed, field) in [("44.1", RuleField.sampleRate), ("0", .rating), ("1,000", .playCount), ("4:30", .duration)] {
+            let stored = RuleNumberText.value(from: typed, field: field)!
+            let shown = RuleNumberText.text(for: stored, field: field)
+            XCTAssertEqual(RuleNumberText.value(from: shown, field: field), stored, "\(typed) shows as \(shown)")
+        }
     }
 
     /// What is saved and counted leaves the unfinished rows out, so an empty

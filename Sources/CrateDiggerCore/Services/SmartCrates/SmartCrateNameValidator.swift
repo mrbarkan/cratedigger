@@ -23,6 +23,12 @@ public enum SmartCrateNameValidator {
         let shape = CrateNameValidator.validate(proposed, existing: [])
         guard case .ok(let name) = shape else { return shape }
 
+        // Its own name first: a smart crate edited under the name it already
+        // has stays saveable even if an ordinary crate has since taken that
+        // name (another Mac on the same folder), or its rules could never be
+        // changed again.
+        if let currentName, collides(name, with: [currentName]) { return .ok(name) }
+
         if collides(name, with: crates) {
             return .invalid(reason: "A crate named “\(name)” already exists.")
         }

@@ -83,7 +83,19 @@ private struct SmartCrateEditorView: View {
     @State private var summary: SmartCrateSummary?
     @State private var formats: [RuleChoice] = []
     @State private var saveFailure: String?
-    @FocusState private var nameFocused: Bool
+    /// The name the crate's file has now. It starts as the one the editor was
+    /// opened on and follows a rename that went through before a failed
+    /// write, so the next Save starts from where the file really is.
+    @State private var storedName: String?
+    @FocusState private var focus: Box?
+
+    /// The boxes that take typing. A number box shows what was typed while it
+    /// has the focus and what was stored once it loses it.
+    private enum Box: Hashable {
+        case name
+        case number(UUID)
+        case limit
+    }
 
     private static let sheetWidth: CGFloat = 660
     private static let keyWidth: CGFloat = 64
@@ -102,6 +114,7 @@ private struct SmartCrateEditorView: View {
         _limitOn = State(initialValue: crate.limit != nil)
         _limit = State(initialValue: limit)
         _limitText = State(initialValue: String(limit.count))
+        _storedName = State(initialValue: original?.name)
     }
 
     /// The crate as the controls stand, unfinished rules included.
@@ -118,7 +131,7 @@ private struct SmartCrateEditorView: View {
     }
 
     private var nameCheck: CrateNameValidation {
-        model.validateSmartCrateName(name, currentName: original?.name)
+        model.validateSmartCrateName(name, currentName: storedName)
     }
 
     private var canSave: Bool {
@@ -161,7 +174,8 @@ private struct SmartCrateEditorView: View {
         .padding(20)
         .frame(width: Self.sheetWidth)
         .background(theme.chassis)
-        .onAppear { if original == nil { nameFocused = true } }
+        .onAppear { if original == nil { focus = .name } }
+        .onChange(of: focus) { _ in settleBoxes() }
         .task { formats = await model.smartCrateFormatChoices() }
         // Counted as the rules change, after a pause in the typing, off the
         // main actor. A newer edit cancels the count of an older one.
@@ -198,7 +212,7 @@ private struct SmartCrateEditorView: View {
                 TextField("Hi-Res albums, Not played this year…", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .font(CarbonFont.sans(13))
-                    .focused($nameFocused)
+                    .focused($focus, equals: .name)
             }
             // Nothing typed yet is not a mistake to point at.
             if !name.isEmpty, case .invalid(let reason) = nameCheck {
@@ -310,7 +324,7 @@ private struct SmartCrateEditorView: View {
                 .font(CarbonFont.sans(12.5))
         case .number:
             HStack(spacing: 6) {
-                TextField("", text: Binding(
+                TextField(RuleNumberText.placeholder(for: rule.field), text: Binding(
                     get: { row.wrappedValue.numberText },
                     set: { text in
                         row.wrappedValue.numberText = text
@@ -321,7 +335,9 @@ private struct SmartCrateEditorView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(CarbonFont.mono(12))
                     .multilineTextAlignment(.trailing)
-                    .frame(width: 90)
+                    .frame(width: 120)
+                    .focused($focus, equals: .number(row.wrappedValue.id))
+                    .onSubmit { settleBoxes(all: true) }
                 if let unit = RuleNumberText.unit(for: rule.field) { unitLabel(unit) }
             }
         case .date:
@@ -386,12 +402,14 @@ private struct SmartCrateEditorView: View {
                     get: { limitText },
                     set: { text in
                         limitText = text
-                        if let count = Int(text.trimmingCharacters(in: .whitespaces)), count >= 1 { limit.count = count }
+                        if let count = RuleNumberText.count(from: text) { limit.count = count }
                     }))
                     .textFieldStyle(.roundedBorder)
                     .font(CarbonFont.mono(12))
                     .multilineTextAlignment(.trailing)
                     .frame(width: 60)
+                    .focused($focus, equals: .limit)
+                    .onSubmit { settleBoxes(all: true) }
                 unitLabel(scope == .albums ? "albums by" : "tracks by")
                 Picker("", selection: $limit.by) {
                     ForEach(RuleField.limitFields, id: \.self) { field in
@@ -442,11 +460,27 @@ private struct SmartCrateEditorView: View {
 
     private func save() {
         guard canSave else { return }
-        if let reason = model.saveSmartCrate(draft.finished, replacing: original?.name) {
-            saveFailure = reason
-        } else {
+        switch model.saveSmartCrate(draft.finished, replacing: storedName) {
+        case .saved:
             onClose()
+        case .failed(let reason, let storedAs):
+            saveFailure = reason
+            storedName = storedAs
         }
+    }
+
+    /// Every number box that does not have the focus (or every one, on
+    /// Return) shows the value it stored: "44.1" becomes "44100", a rating of
+    /// "0" becomes "1", and a limit of "abc" goes back to the count it kept.
+    /// A box whose text is not a number yet is left as typed: that rule is
+    /// unfinished, and the count line says so.
+    private func settleBoxes(all: Bool = false) {
+        for index in rows.indices where all || focus != .number(rows[index].id) {
+            guard case .number(let value) = rows[index].rule.value, value.isFinite else { continue }
+            let shown = RuleNumberText.text(for: value, field: rows[index].rule.field)
+            if rows[index].numberText != shown { rows[index].numberText = shown }
+        }
+        if all || focus != .limit, limitText != String(limit.count) { limitText = String(limit.count) }
     }
 
     // MARK: Pieces

@@ -10,9 +10,14 @@ public struct AssistantLibraryInput: Sendable {
     public var stats: [String: ListeningStats]
     public var playlists: [Playlist]
     public var streams: [StreamSource]
+    /// Names in the crate list that are not crates the assistant can file
+    /// into: the smart crates. A new crate may not take one.
+    public var reservedCrateNames: [String]
 
     public init(crates: [(name: String, tracks: [LoadedTrack])], prepCrate: [LoadedTrack] = [],
-                stats: [String: ListeningStats] = [:], playlists: [Playlist] = [], streams: [StreamSource] = []) {
+                stats: [String: ListeningStats] = [:], playlists: [Playlist] = [], streams: [StreamSource] = [],
+                reservedCrateNames: [String] = []) {
+        self.reservedCrateNames = reservedCrateNames
         self.crates = crates
         self.prepCrate = prepCrate
         self.stats = stats
@@ -53,6 +58,8 @@ public struct AssistantLibrary: Sendable {
     /// is not in here: it is not a crate the assistant may write.
     public private(set) var crates: [String: [String]]
     public private(set) var crateNames: [String]
+    /// Smart crate names: taken, and not crates to file into.
+    public private(set) var reservedCrateNames: [String] = []
     public private(set) var prepCratePaths: [String]
     public private(set) var playlists: [Playlist]
     public private(set) var streams: [StreamSource]
@@ -108,10 +115,12 @@ public struct AssistantLibrary: Sendable {
         for (index, track) in tracks.enumerated() where indexByID[track.id] == nil {
             indexByID[track.id] = index
         }
-        return AssistantLibrary(
+        var library = AssistantLibrary(
             tracks: tracks, crates: crates, crateNames: input.crates.map(\.name),
             prepCratePaths: prep, playlists: input.playlists, streams: input.streams,
             indexByID: indexByID, indexByPath: indexByPath)
+        library.reservedCrateNames = input.reservedCrateNames
+        return library
     }
 
     public func track(id: UUID) -> AssistantTrack? { indexByID[id].map { tracks[$0] } }

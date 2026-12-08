@@ -49,5 +49,18 @@ final class SmartCrateNameValidatorTests: XCTestCase {
         XCTAssertFalse(SmartCrateNameValidator.collides("Jazz", with: ["Jazz 2"]))
         XCTAssertFalse(SmartCrateNameValidator.collides("Jazz", with: []))
     }
+
+    /// A smart crate keeps its own name through an edit even when an ordinary
+    /// crate has taken it since. Any other crate's name is still refused.
+    func testItsOwnNameStaysUsableWhenACrateHasTakenIt() {
+        XCTAssertEqual(SmartCrateNameValidator.validate("Jazz", crates: ["Jazz", "Rock"], smartCrates: ["Jazz"],
+                                                        currentName: "Jazz"), .ok("Jazz"))
+        XCTAssertEqual(SmartCrateNameValidator.validate(" jazz ", crates: ["Jazz"], smartCrates: ["Jazz"],
+                                                        currentName: "Jazz"), .ok("jazz"))
+        XCTAssertFalse(SmartCrateNameValidator.validate("Rock", crates: ["Jazz", "Rock"], smartCrates: ["Jazz"],
+                                                        currentName: "Jazz").isValid)
+        XCTAssertFalse(SmartCrateNameValidator.validate("Jazz", crates: ["Jazz"], smartCrates: []).isValid,
+                       "a new smart crate gets no exemption")
+    }
 }
 #endif

@@ -38,7 +38,8 @@ public struct SmartCrateStore: Sendable {
     }
 
     public enum StoreError: Error, Equatable {
-        /// A rename's new name already belongs to another smart crate file.
+        /// The name already belongs to another smart crate file: a rename's
+        /// new name, or a new crate's.
         case nameTaken(String)
     }
 
@@ -80,8 +81,16 @@ public struct SmartCrateStore: Sendable {
     /// Keys sorted and the JSON pretty-printed, so the file stays hand-editable
     /// and diffs cleanly. Written whole to a temporary file and moved into
     /// place.
-    public func save(_ crate: SmartCrate) throws {
+    ///
+    /// `asNew` is for a crate that has no file yet: it throws
+    /// `StoreError.nameTaken` when a file of that name is there at save time,
+    /// where a plain save would replace it. The list the name was checked
+    /// against can be stale, on a folder two Macs share.
+    public func save(_ crate: SmartCrate, asNew: Bool = false) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if asNew, FileManager.default.fileExists(atPath: url(for: crate.name).path) {
+            throw StoreError.nameTaken(crate.name)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

@@ -333,6 +333,11 @@ public final class LibraryAssistant {
             } else if let pending = targetOrder.first(where: { $0.lowercased() == rawName.lowercased() }) {
                 name = pending
             } else {
+                // A smart crate's name is as taken as a crate's, and it is
+                // not a crate tracks can be filed into.
+                if SmartCrateNameValidator.collides(rawName, with: library.reservedCrateNames) {
+                    throw AssistantToolError("Can't make a crate called \"\(rawName)\": a smart crate already has that name, and a smart crate fills itself from its rules. Pick another name.")
+                }
                 switch CrateNameValidator.validate(rawName, existing: library.crateNames + targetOrder) {
                 case .invalid(let reason): throw AssistantToolError("Can't make a crate called \"\(rawName)\": \(reason)")
                 case .ok(let safe): name = safe

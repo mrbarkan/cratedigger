@@ -26,6 +26,7 @@ final class LibraryAssistantTests: XCTestCase {
         var restoredTags: [UUID: AssistantTagWrite] = [:]
         var journalChanges = 0
         var writeCalls = 0
+        var smartCrates: [String] = []
 
         func add(_ track: LoadedTrack, to crate: String) {
             let path = TrackStore.key(for: track.track.fileURL)
@@ -37,7 +38,8 @@ final class LibraryAssistantTests: XCTestCase {
         func assistantLibraryInput() -> AssistantLibraryInput {
             AssistantLibraryInput(
                 crates: crateOrder.map { name in (name, crates[name]!.compactMap { tracksByPath[$0] }) },
-                prepCrate: prep, stats: stats, playlists: playlists, streams: streams)
+                prepCrate: prep, stats: stats, playlists: playlists, streams: streams,
+                reservedCrateNames: smartCrates)
         }
         func assistantWriteRefusal() -> String? { refusal }
         func assistantLibraryFolder() -> String { folder }
@@ -304,6 +306,15 @@ final class LibraryAssistantTests: XCTestCase {
     func testFilingRefusesABadCrateName() async {
         let result = await run(.fileIntoCrates, ["summary": "x", "assignments": [["crate": "AC/DC", "track_ids": [id(miles1)]]]])
         XCTAssertTrue(result.isError)
+        XCTAssertEqual(host.writeCalls, 0)
+    }
+
+    /// A smart crate's name is taken, and it is not a crate to file into.
+    func testFilingRefusesASmartCratesName() async {
+        host.smartCrates = ["Hi-Res"]
+        let result = await run(.fileIntoCrates, ["summary": "x", "assignments": [["crate": "hi-res", "track_ids": [id(miles1)]]]])
+        XCTAssertTrue(result.isError)
+        XCTAssertTrue(result.text.contains("smart crate"), result.text)
         XCTAssertEqual(host.writeCalls, 0)
     }
 

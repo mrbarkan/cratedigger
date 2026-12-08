@@ -36,6 +36,7 @@ extension LibraryViewModel {
         var name = base
         var n = 2
         while availableCrates.contains(name)
+            || smartCrateNameClash(name) != nil
             || FileManager.default.fileExists(atPath: cratesDirectoryURL.appendingPathComponent("\(name).cdcrate").path) {
             name = "\(base) (\(n))"
             n += 1

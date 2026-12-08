@@ -1139,14 +1139,17 @@ final class LibraryViewModel: ObservableObject {
     /// one of them has its folded text in `searchHaystacks` already.
     private func recomputeCrateMatchCounts() {
         let filter = browser.filter
-        refreshSmartCrateMatchCounts()
         guard filter.isActive else {
             crateMatchCounts = nil
             allRecordsMatchCount = nil
+            updateSmartCrateMatchCounts(matching: nil)
             return
         }
         var counts: [String: Int] = [:]
         var matchedPaths: Set<String> = []
+        // Every local track is in some crate, so this is the whole library's
+        // answer; the smart crates count from it and match nothing again.
+        var matchedIDs: Set<UUID> = []
         for name in availableCrates {
             var hits = 0
             for loaded in loadCrateTracks(name: name)
@@ -1155,18 +1158,13 @@ final class LibraryViewModel: ObservableObject {
                 // Deduplicated the way All Records itself is: one record in
                 // three crates is one record, not three.
                 matchedPaths.insert(loaded.track.fileURL.standardizedFileURL.path)
+                matchedIDs.insert(loaded.track.id)
             }
             counts[name] = hits
         }
         crateMatchCounts = counts
         allRecordsMatchCount = matchedPaths.count
-    }
-
-    /// The smart crates' match counts for the live query, from the same
-    /// folded text as the crates' own. Also called when a smart crate's
-    /// members change under a query that has not.
-    func refreshSmartCrateMatchCounts() {
-        updateSmartCrateMatchCounts(filter: browser.filter, haystacks: searchHaystacks)
+        updateSmartCrateMatchCounts(matching: matchedIDs)
     }
 
     func refreshCrateCounts() {

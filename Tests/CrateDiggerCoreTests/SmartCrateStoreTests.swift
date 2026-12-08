@@ -185,6 +185,22 @@ final class SmartCrateStoreTests: XCTestCase {
         }
     }
 
+    /// A new crate never replaces a file that turned up since its name was
+    /// checked; an edit of an existing crate still saves over its own file.
+    func testANewCrateRefusesANameAlreadyOnDisk() throws {
+        try withStore { store, _ in
+            var theirs = crate("Shared")
+            theirs.match = .any
+            try store.save(theirs, asNew: true)
+            XCTAssertThrowsError(try store.save(crate("Shared"), asNew: true)) { error in
+                XCTAssertEqual(error as? SmartCrateStore.StoreError, .nameTaken("Shared"))
+            }
+            XCTAssertEqual(store.load(name: "Shared")?.match, .any, "the file there is untouched")
+            XCTAssertNoThrow(try store.save(crate("Shared")))
+            XCTAssertEqual(store.load(name: "Shared")?.match, .all)
+        }
+    }
+
     func testRenameRefusesATakenNameAndAMissingCrate() throws {
         try withStore { store, _ in
             try store.save(crate("Jazz"))

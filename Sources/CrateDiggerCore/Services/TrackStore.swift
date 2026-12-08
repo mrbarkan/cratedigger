@@ -32,6 +32,16 @@ public final class TrackStore {
     /// outright rather than doing faster.
     private var isDirty = false
 
+    /// Counts the changes made to the tracks in memory since the store was
+    /// opened. A reader that keeps something derived from the tracks compares
+    /// this, where comparing the tracks themselves would cost the library.
+    public private(set) var revision = 0
+
+    /// This store and no other, for a reader telling two stores apart (the
+    /// folder changed, the drive came back). Not an object address, which a
+    /// later store can be given again.
+    public let identity = UUID()
+
     /// Set when `load()` found a file it could not decode. See `unreadableStore`.
     private var isUnreadable = false
 
@@ -108,11 +118,13 @@ public final class TrackStore {
         guard byPath[key] != track else { return }
         byPath[key] = track
         isDirty = true
+        revision += 1
     }
 
     public func remove(path: String) {
         guard byPath.removeValue(forKey: path) != nil else { return }
         isDirty = true
+        revision += 1
     }
 
     public var count: Int { byPath.count }

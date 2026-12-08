@@ -9,6 +9,35 @@ struct SmartCrateEditRequest: Equatable, Identifiable {
     var original: SmartCrate?
 }
 
+/// Which library a list of tracks is: the track store it came from, how many
+/// times that store has changed, and who is in the list in what order. A tag
+/// edit moves the store's revision; a crate gaining or losing a track moves
+/// the members.
+struct LibrarySignature: Equatable {
+    let store: UUID
+    let revision: Int
+    let count: Int
+    let members: Int
+
+    init(store: TrackStore, tracks: [LoadedTrack]) {
+        self.store = store.identity
+        revision = store.revision
+        count = tracks.count
+        var hasher = Hasher()
+        for loaded in tracks { hasher.combine(loaded.track.id) }
+        members = hasher.finalize()
+    }
+}
+
+/// What saving the editor's crate came to.
+enum SmartCrateSaveResult: Equatable {
+    case saved
+    /// `storedAs` is the name the crate's file has now: the new one when the
+    /// rename went through and the write after it did not, so a retry starts
+    /// from where the file really is.
+    case failed(reason: String, storedAs: String?)
+}
+
 /// Smart crates as the sidebar shows them, apart from `LibraryViewModel`'s
 /// published state: only the sidebar observes this, so a count that lands
 /// after a play redraws the sidebar and not the browser's lists.
@@ -28,12 +57,18 @@ final class SmartCratesModel: ObservableObject {
     @Published fileprivate(set) var unreadableNames: [String] = []
 
     /// Every name a rule file holds, readable or not.
-    fileprivate var takenNames: [String] = []
+    fileprivate(set) var takenNames: [String] = []
 
     // MARK: Evaluation state
 
     /// The tracks the rules are asked of: what All Records shows.
     fileprivate var library: [LoadedTrack] = []
+    /// What `library` was built from, so "did it change" is a comparison of
+    /// four integers and not of every track.
+    private var librarySignature: LibrarySignature?
+    /// The track IDs matching the live search, nil when nothing is typed. The
+    /// crates' own match count works these out; smart crates only look up.
+    fileprivate var searchMatches: Set<UUID>?
     /// Moves on whenever `library` changes; a result for an older one is dropped.
     fileprivate var generation = 0
     /// The album grouping and cover lookup for `library`, kept between runs.
@@ -50,8 +85,9 @@ final class SmartCratesModel: ObservableObject {
     fileprivate var evaluation: Task<Void, Never>?
     private var tracksByID: (generation: Int, value: [UUID: LoadedTrack])?
 
-    fileprivate func setLibrary(_ tracks: [LoadedTrack]) -> Bool {
-        guard tracks != library else { return false }
+    fileprivate func setLibrary(_ tracks: [LoadedTrack], signature: LibrarySignature) -> Bool {
+        guard signature != librarySignature else { return false }
+        librarySignature = signature
         library = tracks
         generation += 1
         return true
@@ -93,7 +129,8 @@ extension LibraryViewModel {
     /// playing out of it. The sidebar keeps that row in sight when its
     /// section is folded, as it does a crate's.
     var playingSmartCrateName: String? {
-        guard nowPlayingTrack != nil, case let .smartCrate(name) = playingSource else { return nil }
+        guard nowPlayingTrack != nil, case let .smartCrate(name) = playingSource,
+              smartCrate(named: name) != nil else { return nil }
         return name
     }
 
@@ -103,11 +140,14 @@ extension LibraryViewModel {
         smartCratesModel.memberIDs[name] != nil
     }
 
-    /// Whether smart crates can be made and changed: the library has a folder
-    /// and it is in reach.
+    /// Whether smart crates can be made and changed: everywhere a crate can
+    /// be, which is any library but a disconnected one. With no folder chosen
+    /// they live in the Application Support fallback, beside the crates. The
+    /// same rule as `refuseWhileLibraryDisconnected`, which every writer here
+    /// starts with.
     var canEditSmartCrates: Bool {
-        if case .available = libraryLocation { return true }
-        return false
+        if case .disconnected = libraryLocation { return false }
+        return true
     }
 
     private var smartCrateStore: SmartCrateStore {
@@ -170,33 +210,42 @@ extension LibraryViewModel {
     // MARK: - Writing
 
     /// Save the editor's crate. `original` is the name it was opened with,
-    /// nil for a new one; a changed name renames the file first. Returns why
-    /// it could not be saved, nil when it was.
+    /// nil for a new one; a changed name renames the file first.
     @discardableResult
-    func saveSmartCrate(_ crate: SmartCrate, replacing original: String?) -> String? {
-        guard !refuseWhileLibraryDisconnected() else { return "The library is disconnected." }
+    func saveSmartCrate(_ crate: SmartCrate, replacing original: String?) -> SmartCrateSaveResult {
+        guard !refuseWhileLibraryDisconnected() else {
+            return .failed(reason: "The library is disconnected.", storedAs: original)
+        }
         var crate = crate
         switch validateSmartCrateName(crate.name, currentName: original) {
-        case .invalid(let reason): return reason
+        case .invalid(let reason): return .failed(reason: reason, storedAs: original)
         case .ok(let name): crate.name = name
         }
         let store = smartCrateStore
+        var storedAs = original
         do {
             if let original, original != crate.name {
                 try store.rename(from: original, to: crate.name)
+                storedAs = crate.name
                 smartCrateRenamed(from: original, to: crate.name)
             }
-            try store.save(crate)
+            // A new crate never replaces a file that appeared since the list
+            // was read (another Mac on the same folder).
+            try store.save(crate, asNew: original == nil)
         } catch {
             AppLog.library.error("Failed to save a smart crate: \(Self.logCase(error), privacy: .public)")
             refreshSmartCrates()
-            return "Could not save “\(crate.name)”: \(error.localizedDescription)"
+            if case SmartCrateStore.StoreError.nameTaken(let name) = error {
+                return .failed(reason: "A smart crate named “\(name)” already exists.", storedAs: storedAs)
+            }
+            return .failed(reason: "Could not save “\(crate.name)”: \(error.localizedDescription)",
+                           storedAs: storedAs)
         }
         refreshSmartCrates()
         // A new crate is what the owner wants to see next; an edited one is
         // re-shown where it is on screen, when the evaluation lands.
         if original == nil { selectSource(.smartCrate(name: crate.name)) }
-        return nil
+        return .saved
     }
 
     /// Rename from the sidebar. Returns false, with an alert, when the name is
@@ -300,7 +349,8 @@ extension LibraryViewModel {
     /// `refreshCrateCounts` built the list All Records shows; that list is
     /// what the rules are asked of.
     func smartCrateLibraryRefreshed(_ library: [LoadedTrack]) {
-        guard smartCratesModel.setLibrary(library) else { return }
+        let signature = LibrarySignature(store: currentTrackStore(), tracks: library)
+        guard smartCratesModel.setLibrary(library, signature: signature) else { return }
         // A scan or a batch edit refreshes more than once: let it settle.
         scheduleSmartCrateEvaluation(after: .milliseconds(250))
     }
@@ -361,22 +411,27 @@ extension LibraryViewModel {
 
     // MARK: - Search
 
+    /// The live query's matches changed (every keystroke): `matches` is the
+    /// IDs of the local library's matching tracks, which the crates' own
+    /// count has just worked out, or nil when nothing is typed.
+    func updateSmartCrateMatchCounts(matching matches: Set<UUID>?) {
+        smartCratesModel.searchMatches = matches
+        refreshSmartCrateMatchCounts()
+    }
+
     /// How many of each smart crate's tracks match the live query, for the
-    /// sidebar. Called on every keystroke with the crates' own folded text.
-    func updateSmartCrateMatchCounts(filter: BrowserFilter, haystacks: [UUID: String]?) {
+    /// sidebar. A set lookup per member: no track is matched against the
+    /// query here, that was done once for the whole library. Also called when
+    /// a smart crate's members change under a query that has not.
+    func refreshSmartCrateMatchCounts() {
         let model = smartCratesModel
-        guard filter.isActive, !model.crates.isEmpty else {
+        guard let matches = model.searchMatches, !model.crates.isEmpty else {
             if model.matchCounts != nil { model.matchCounts = nil }
             return
         }
         var counts: [String: Int] = [:]
         for crate in model.crates {
-            var hits = 0
-            for id in model.memberIDs[crate.name] ?? [] {
-                guard let loaded = model.track(for: id) else { continue }
-                if filter.matches(loaded, haystack: haystacks?[id]) { hits += 1 }
-            }
-            counts[crate.name] = hits
+            counts[crate.name] = (model.memberIDs[crate.name] ?? []).reduce(0) { $0 + (matches.contains($1) ? 1 : 0) }
         }
         if counts != model.matchCounts { model.matchCounts = counts }
     }
