@@ -46,6 +46,7 @@ struct CarbonRootView: View {
         // it sits in the actual titlebar strip, mirroring the traffic lights.
         .environmentObject(model)
         .environmentObject(model.artistProfilesModel)
+        .environmentObject(model.smartCratesModel)
         .carbonThemed(mode: mode)
         // Whole-window Finder drop → straight into the Prep Crate, with a HUD
         // naming the destination while the drag hovers (and calling out

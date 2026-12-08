@@ -4,6 +4,9 @@ import SwiftUI
 struct SourcesSidebar: View {
     @Environment(\.carbon) private var theme
     @EnvironmentObject private var model: LibraryViewModel
+    /// Smart crates and their counts. Its own object, so a count landing
+    /// after a play redraws this sidebar and nothing else.
+    @EnvironmentObject private var smartCrates: SmartCratesModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showingPlaylistSheet = false
@@ -54,12 +57,19 @@ struct SourcesSidebar: View {
                     HStack {
                         sectionHeader("Local Library", trailing: "")
                         Spacer()
-                        Button(action: { showingCrateSheet = true }) {
+                        // A crate you fill, or one that fills itself from rules.
+                        Menu {
+                            Button("New Crate…") { showingCrateSheet = true }
+                            Button("New Smart Crate…") { model.newSmartCrate() }
+                                .disabled(!model.canEditSmartCrates)
+                        } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(theme.ink2)
                         }
-                        .buttonStyle(.carbonHover)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
                         .padding(.trailing, 12)
                         .padding(.top, 10)
                     }
@@ -78,7 +88,11 @@ struct SourcesSidebar: View {
                     // Outside sectionRows on purpose: collapsing Local Library
                     // folds the crates away *except* the one you're listening
                     // to, so the record playing never disappears from the list.
-                    ForEach(visibleCrates, id: \.self) { crateName in
+                    ForEach(visibleCrateEntries) { entry in
+                        if case .smart(let name) = entry {
+                            smartCrateRow(name)
+                        } else {
+                        let crateName = entry.name
                         HStack {
                             crateLabel(crateName)
                         }
@@ -129,6 +143,7 @@ struct SourcesSidebar: View {
                             } else if targetedCrate == crateName {
                                 targetedCrate = nil
                             }
+                        }
                         }
                     }
 
@@ -400,6 +415,12 @@ struct SourcesSidebar: View {
             TextField("Crate Name", text: $newCrateName)
                 .textFieldStyle(.roundedBorder)
             nameProblem(newCrateName, existing: model.availableCrates)
+            if let clash = smartCrateClash {
+                Text(clash)
+                    .font(.caption)
+                    .foregroundStyle(theme.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack {
                 Button("Cancel") {
                     showingCrateSheet = false
@@ -414,20 +435,34 @@ struct SourcesSidebar: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(!CrateNameValidator.validate(newCrateName, existing: model.availableCrates).isValid)
+                .disabled(!CrateNameValidator.validate(newCrateName, existing: model.availableCrates).isValid
+                          || smartCrateClash != nil)
             }
         }
         .padding(20)
         .frame(width: 300)
     }
 
+    /// A crate may not take a smart crate's name: they share this list.
+    private var smartCrateClash: String? {
+        guard case .ok(let name) = CrateNameValidator.validate(newCrateName, existing: model.availableCrates)
+        else { return nil }
+        return model.smartCrateNameClash(name)
+    }
+
     private func isCollapsed(_ title: String) -> Bool { collapsedSections.contains(title) }
 
-    /// Every crate, or — when Local Library is collapsed — just the one the
-    /// current queue is playing from.
-    private var visibleCrates: [String] {
-        guard isCollapsed("Local Library") else { return model.availableCrates }
-        return model.playingCrateName.map { [$0] } ?? []
+    /// Every crate and smart crate as one list (`SmartCrateSidebar.entries`),
+    /// or, when Local Library is collapsed, just the one the current queue is
+    /// playing from.
+    private var visibleCrateEntries: [SidebarCrateEntry] {
+        guard isCollapsed("Local Library") else {
+            return SmartCrateSidebar.entries(crates: model.availableCrates,
+                                             smartCrates: smartCrates.crates.map(\.name))
+        }
+        if let crate = model.playingCrateName { return [.crate(crate)] }
+        if let smart = model.playingSmartCrateName { return [.smart(smart)] }
+        return []
     }
 
     /// A section's rows, hidden while its header is collapsed.
@@ -584,6 +619,31 @@ struct SourcesSidebar: View {
         }
     }
 
+    /// A smart crate: a gear where a crate has its box, and no drop target,
+    /// since what it holds is decided by its rules.
+    @ViewBuilder
+    private func smartCrateRow(_ name: String) -> some View {
+        if editTarget == .smartCrate(name) {
+            renameField { commitRename(.smartCrate(name)) }
+        } else {
+            let matches = smartCrates.matchCounts?[name]
+            sidebarItem(
+                icon: Image(systemName: "gearshape"),
+                title: name,
+                // Not counted yet reads as unknown, never as empty.
+                count: (matches ?? smartCrates.summaries[name]?.tracks).map { "\($0)" } ?? "—",
+                selected: model.currentSource == .smartCrate(name: name),
+                matching: matches,
+                action: { model.selectSource(.smartCrate(name: name)) }
+            )
+            .contextMenu {
+                Button("Edit Rules…") { model.editSmartCrate(named: name) }
+                Button("Rename") { beginRename(.smartCrate(name), current: name) }
+                Button("Delete Smart Crate…", role: .destructive) { model.deleteSmartCrate(named: name) }
+            }
+        }
+    }
+
     @ViewBuilder
     private func playlistLabel(_ pl: Playlist) -> some View {
         if editTarget == .playlist(pl.name) {
@@ -639,6 +699,7 @@ struct SourcesSidebar: View {
         editTarget = nil
         switch target {
         case .crate(let old): _ = model.renameCrate(old, to: proposed)
+        case .smartCrate(let old): _ = model.renameSmartCrate(old, to: proposed)
         case .playlist(let old): _ = model.renamePlaylist(old, to: proposed)
         }
     }
@@ -651,5 +712,6 @@ struct SourcesSidebar: View {
 /// Which sidebar item is being renamed inline.
 private enum SidebarEditTarget: Equatable {
     case crate(String)
+    case smartCrate(String)
     case playlist(String)
 }
