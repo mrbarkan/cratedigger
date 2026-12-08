@@ -90,6 +90,18 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 EditArtistSheetController.present(name: name, model: model, from: host)
             }
+            // The smart crate editor (File ▸ New Smart Crate…, the sidebar's
+            // add menu, a smart crate's Edit Rules…): an AppKit sheet, from
+            // here so it opens in the compact player too. One-shot.
+            .onChange(of: model.smartCrateEditRequest) { request in
+                guard let request else { return }
+                model.smartCrateEditRequest = nil
+                guard let host = model.presentationHostViewController else {
+                    AppLog.library.error("The smart crate editor has no window to present from")
+                    return
+                }
+                SmartCrateEditorSheetController.present(original: request.original, model: model, from: host)
+            }
             // The artist photo viewer (the artist page's portrait). One-shot,
             // like the artwork viewer.
             .onChange(of: model.artistPhotoViewerRequest) { name in
