@@ -1,5 +1,5 @@
 {
-  "//" : "A hi-fi receiver from the silver years: a brushed aluminium faceplate between walnut cheeks, polished keys engraved in black, a cream tuning scale for the lists, a red needle for what is on, and amber lamps. By night it is the black-faced line that followed: satin black, warm white lettering, amber lamps and a teal fluorescent display.",
+  "//" : "A hi-fi receiver from the silver years: a brushed aluminium faceplate between walnut cheeks, polished keys engraved in black, a white tuning scale for the lists, a red needle for what is on, and amber lamps. By night it is the black-faced line that followed: satin black, warm white lettering, amber lamps and a teal fluorescent display.",
   "author" : "CrateDigger",
   "baseAppearance" : "light",
   "colors" : {
@@ -83,7 +83,7 @@
       "chassisLo" : "#A3A7A6",
       "cyan" : "#2E9E9A",
       "cyanGlow" : "#B9ECE8",
-      "hair" : "#D3CAB3",
+      "hair" : "#CACACA",
       "indigo" : "#4E6CC2",
       "ink" : "#1B1A17",
       "ink2" : "#2B2A26",
@@ -101,8 +101,8 @@
       "orange" : "#D2382C",
       "orangeHi" : "#EE6A5C",
       "orangeLo" : "#A52219",
-      "paper" : "#F3ECDA",
-      "paper2" : "#E7DFC9",
+      "paper" : "#ECECEC",
+      "paper2" : "#DFDFDF",
       "red" : "#B3261E",
       "selectionGlow" : "#F0A22A",
       "selectionLedCore" : "#FFC247",
