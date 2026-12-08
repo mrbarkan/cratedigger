@@ -7,6 +7,154 @@
             <pubDate>Sun, 22 Nov 2026 15:57:31 -0300</pubDate>
             <link>https://cratedigger.mrbarkan.com/</link>
             <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
+            <sparkle:version>125</sparkle:version>
+            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+Beta 4 of 2.4: a touch-up of the two new themes. SOUL PLAYER and HIFI STEREO
+trade their beige for grey by day. Beta 3 brought the Quality column, which
+shows what you hold in hi-res, lossless and lossy, smart crates that fill
+themselves from rules you write, and the two themes themselves. Beta 2 brought
+interface styles and beta 1 the Simple theme editor. Betas are offered only to people who
+turned on Receive beta updates.
+
+### Added
+
+- **Quality column.** The browser can now sort your library by sound
+  quality. Choose Quality in any column's menu, beside Format, and your
+  records fall into Hi-Res Lossless, Lossless, Lossy High, Lossy Standard
+  and Lossy Low, best first. Hi-Res means lossless above 48 kHz or above
+  16 bit, and any DSD. High is 256 kbps and up, Standard 160 to 255, Low
+  anything under. An album with mixed files shows under each tier it has
+  tracks in, which is a quick way to find a half upgraded album.
+- **Smart crates.** A smart crate is a crate that fills itself from rules
+  and stays up to date as you add, tag and play. Make one with File, New
+  Smart Crate, or the plus key above your crates. Rules can read the title,
+  artist, album, genre, year, format, quality, bitrate, sample rate, bit
+  depth, duration, play count, skip count, rating, last played, date added
+  and whether a record has artwork. Match all of your rules or any of them.
+  It sits among your crates with a gear beside its name, and you can play,
+  queue, convert and send what it holds like any other crate.
+- **Albums or tracks.** A smart crate can hold tracks or whole albums. Set
+  to albums, a rule such as "bitrate is at most 192" reads the album's
+  average, and a rule such as "format is MP3" needs most of the album's
+  tracks to agree. That makes "albums I hold in low quality" one rule.
+- **Keep only the first.** A smart crate can stop at a number: the 50 most
+  played tracks, the 25 albums added most recently, the 10 longest.
+- **Bit depth.** CrateDigger now reads the bit depth of your lossless files.
+  New scans record it at once. For records already in your library it is
+  filled in quietly in the background, starting about a minute and a half
+  after launch, so the Hi-Res tier grows by itself over the first run.
+- **HIFI STEREO and SOUL PLAYER.** Two new built-in themes. HIFI STEREO is
+  Flat Hardware in brushed metal. SOUL PLAYER is Soft Blocks.
+
+- **Interface styles.** Every theme now has a style, which decides how the
+  keys, panels, faders and the case itself are drawn and how a key answers a
+  press. There are four. Real Hardware is the console as it has always been.
+  Flat Hardware sits each key on its own darker base, with no sockets and
+  short shadows. Soft Blocks is flat colour with rounder corners, no outlines
+  and no shadows, and a key squashes slightly when pressed. Sticker gives
+  every part a thick outline and a hard shadow, like a die cut sticker, and a
+  pressed key drops onto its shadow. The display, the album art and the
+  layout stay the same in every style.
+- **Choose a style in either editor.** Simple has a STYLE row above
+  MATERIAL. Advanced has the same four keys at the top of Interface. The
+  whole console changes as you choose, and the theme browser names a theme's
+  style beside it when it is not Real Hardware.
+- **Funhouse.** A new built-in theme made for Sticker, after a sheet of
+  retro stickers: a sky blue case with mustard keys and hot pink for what is
+  on. In dark it becomes a deep blue sheet with the same mustard keys.
+- **Sticker Ink.** A new colour in the Advanced editor, beside Key Print,
+  for the outline and hard shadow of the Sticker style. Left alone, it
+  follows Primary Text on a light theme and Key Print on a dark one.
+- **Simple theme editor.** Press NEW in the theme browser or in the editor
+  to start a theme from the colours of the one you are using. Enter two to
+  six colours and CrateDigger decides which one paints the frame, the
+  panels, the text, the accent, the screen glass and the screen text, and
+  works out every other colour from them. Hover a colour to see what it
+  paints.
+- **Shuffle.** SHUFFLE tries another arrangement of the same colours. The
+  arrow keys step back and forward through your last 20 steps, colour
+  changes included. Pin a colour to a job to keep it there while you
+  shuffle.
+- **Readable whatever you pick.** Text, key labels, selected rows and the
+  display always keep enough contrast against what they sit on. CONTRAST
+  sets how much: Soft, Standard or High. A pale screen glass becomes a one
+  colour LCD, the way Llama '97's does.
+- **One palette, light and dark.** APPEARANCE builds a Light theme, a Dark
+  theme or Both from the same colours.
+- **Presets for the rest.** MATERIAL picks the shell's finish, ALBUM ART
+  picks the LCD look of the compact and mini players' art, and three rows of
+  font presets set the screen titles, the labels and readouts, and the
+  interface type.
+- **A preview that shows what goes where.** Simple draws the full window,
+  the mini player and the compact player in your colours, with the album art
+  run through the same LCD screen the players use. The app keeps your
+  current theme until you press APPLY.
+- **Preview in Advanced.** The full token editor is now called ADVANCED, and
+  its new PREVIEW key shows the mini player and the compact player while you
+  edit.
+- **Accent Key Print.** A new colour in the Advanced editor, under Buttons &
+  Knobs, for the labels printed on accent coloured keys, so they can differ
+  from the text of selected rows. The built-in themes look exactly as
+  before.
+
+### Changed
+
+- **SOUL PLAYER and HIFI STEREO, less beige.** By day SOUL PLAYER's case,
+  trays and lists are now light grey, and its meters glow in the green of
+  its keys. HIFI STEREO's lists are a clean grey white where they were
+  cream. The dark looks of both are unchanged.
+- **Built-in themes, polished.** The small keys of Carbon, Cobalt, Llama '97
+  dark and Pocket dark print in a colour of their own so they read better,
+  and lit keys on Carbon, Cobalt dark and Llama '97 print dark where white
+  was hard to read. Cobalt's case is now bead blasted metal. Llama '97 dark
+  takes the light skin's gold as its accent.
+- **Saved column layouts are safer.** A layout this version cannot read no
+  longer resets the others. If you go back to an earlier beta after saving
+  a layout with a Quality column, that earlier beta resets your saved
+  layouts.
+
+- **Llama '97 and Pocket wear Flat Hardware.** Both built-in themes change
+  shape with this update. Llama '97's light look is also recoloured after
+  the classic skin: a lavender grey case, pale grey keys, black lists in mint
+  green and yellow column headers. Its dark look keeps its colours. To get
+  the old shape back, make a copy of the theme in the editor and choose Real
+  Hardware. Carbon and Cobalt look exactly as before, and so does any theme
+  you made or installed.
+- **Key Print reaches every small key.** A theme that sets its own Key Print
+  now gets it on the VIEW, THEME and EQ labels, the small keys in the panel
+  headers and the mini player's keys, which used to borrow a text colour
+  meant for panels. A theme saved from Advanced after its secondary text
+  colour was changed may show those small labels in its earlier secondary
+  colour; set Key Print to choose.
+- **FLAT is for Real Hardware.** The other three styles draw their own
+  shadows, so the FLAT switch is dimmed while one of them is chosen and
+  comes back, as you left it, with Real Hardware.
+- **Moving between Simple and Advanced asks first.** A Simple theme can be
+  copied to Advanced or converted; a converted theme can't go back to
+  Simple. An Advanced theme, a built-in included, can be copied into Simple.
+- **The status lamp is a key.** The lamp at the top right that steps
+  through the display animations now sits in a small key that lights when
+  you point at it and goes down when pressed, so it reads as something you
+  can click.
+
+### Fixed
+
+- **Devices saved by a newer version are kept.** If a later version of
+  CrateDigger saved a kind of device this one doesn't know, this version
+  now keeps it, instead of losing every saved device the next time it saves
+  one.
+
+]]></description>
+            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0-beta.125/CrateDigger-2.4.0.dmg" length="76704798" type="application/octet-stream" sparkle:edSignature="lXrTrNCcrAL/T/UW8QM7mc8A9z+CQUG99rmBD4UAtN4sPyKmqmwNSSdW2QNNAL/ZozzjXCa2yGnEhykwe/gDDQ=="/>
+        </item>
+        <item>
+            <title>2.4.0</title>
+            <pubDate>Sun, 22 Nov 2026 15:57:31 -0300</pubDate>
+            <link>https://cratedigger.mrbarkan.com/</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
             <sparkle:version>124</sparkle:version>
             <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
@@ -249,75 +397,6 @@ beta updates.
 
 ]]></description>
             <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0-beta.123/CrateDigger-2.4.0.dmg" length="76263443" type="application/octet-stream" sparkle:edSignature="Ws8W2V99HxmByR5/HmZO5OtClg1FAKAR/4S+VWxUEZMRijV5kNFAYs99mTnMVtiieHnORUmzhZCjZXubLCoUAA=="/>
-        </item>
-        <item>
-            <title>2.4.0</title>
-            <pubDate>Sun, 22 Nov 2026 15:57:31 -0300</pubDate>
-            <link>https://cratedigger.mrbarkan.com/</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>122</sparkle:version>
-            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-Beta 1 of 2.4: the Theme Editor gets a Simple mode. Pick two to six colours
-and CrateDigger builds a whole theme from them, light and dark, with every
-label kept readable. Betas are offered only to people who turned on Receive
-beta updates.
-
-### Added
-
-- **Simple theme editor.** Press NEW in the theme browser or in the editor
-  to start a theme from the colours of the one you are using. Enter two to
-  six colours and CrateDigger decides which one paints the frame, the
-  panels, the text, the accent, the screen glass and the screen text, and
-  works out every other colour from them. Hover a colour to see what it
-  paints.
-- **Shuffle.** SHUFFLE tries another arrangement of the same colours. The
-  arrow keys step back and forward through your last 20 steps, colour
-  changes included. Pin a colour to a job to keep it there while you
-  shuffle.
-- **Readable whatever you pick.** Text, key labels, selected rows and the
-  display always keep enough contrast against what they sit on. CONTRAST
-  sets how much: Soft, Standard or High. A pale screen glass becomes a one
-  colour LCD, the way Llama '97's does.
-- **One palette, light and dark.** APPEARANCE builds a Light theme, a Dark
-  theme or Both from the same colours.
-- **Presets for the rest.** MATERIAL picks the shell's finish, ALBUM ART
-  picks the LCD look of the compact and mini players' art, and three rows of
-  font presets set the screen titles, the labels and readouts, and the
-  interface type.
-- **A preview that shows what goes where.** Simple draws the full window,
-  the mini player and the compact player in your colours, with the album art
-  run through the same LCD screen the players use. The app keeps your
-  current theme until you press APPLY.
-- **Preview in Advanced.** The full token editor is now called ADVANCED, and
-  its new PREVIEW key shows the mini player and the compact player while you
-  edit.
-- **Accent Key Print.** A new colour in the Advanced editor, under Buttons &
-  Knobs, for the labels printed on accent coloured keys, so they can differ
-  from the text of selected rows. The built-in themes look exactly as
-  before.
-
-### Changed
-
-- **Moving between Simple and Advanced asks first.** A Simple theme can be
-  copied to Advanced or converted; a converted theme can't go back to
-  Simple. An Advanced theme, a built-in included, can be copied into Simple.
-- **The status lamp is a key.** The lamp at the top right that steps
-  through the display animations now sits in a small key that lights when
-  you point at it and goes down when pressed, so it reads as something you
-  can click.
-
-### Fixed
-
-- **Devices saved by a newer version are kept.** If a later version of
-  CrateDigger saved a kind of device this one doesn't know, this version
-  now keeps it, instead of losing every saved device the next time it saves
-  one.
-
-]]></description>
-            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0-beta.122/CrateDigger-2.4.0.dmg" length="76091217" type="application/octet-stream" sparkle:edSignature="3lCXEjenH+r4qNHFblfQQSaTc1Cv75PtKa9MlahVOrA9UKStJMWAXlWoUrNIrOCcytaArN2/4WmKufNMyN+aAg=="/>
         </item>
     </channel>
 </rss>
