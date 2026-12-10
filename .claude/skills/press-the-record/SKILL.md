@@ -180,8 +180,14 @@ any branch except `main`, which it refuses, and stages it in
 - **2.4.0 RC 1 (build 126) shipped from `v2.4` on 2026-12-10**, with nothing
   new since beta 4 (`channel = "RC"`, tag `v2.4.0-rc.126`). The beta feed is
   a three-entry window, so the press dropped beta 3 (123) from it. The next
-  press on `v2.4` is the 2.4.0 GA promotion into `main`, or RC 2 if something
-  needs fixing first; a `feat` commit restarts the line as 2.4.1 beta 1.
+  press on `v2.4` was RC 2.
+- **2.4.0 RC 2 (build 127) shipped from `v2.4` on 2026-12-10** with the
+  library assistant's switch in Settings, Advanced, which adds CrateDigger to
+  Claude Desktop itself. The owner wanted it **unannounced**: no CHANGELOG
+  line, no release-notes mention, and the RC 2 intro says only "small
+  refinements". It was a `feat` after an RC, and the owner chose RC 2 over
+  2.4.1 beta 1 so it ships in 2.4.0. The next press on `v2.4` is the 2.4.0 GA
+  promotion into `main`; keep the assistant out of the GA notes too.
   At GA, 2.3.5 (Relocate Library) never shipped GA, so its CHANGELOG section
   rides along as "Also new in 2.4, from 2.3.5", as 2.3.3's did at 2.3.4.
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
