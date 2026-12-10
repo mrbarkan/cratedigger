@@ -4,10 +4,11 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.0 (126), 2026-12-10
+## 2.4.0 (127), 2026-12-10
 
-Release candidate 1 of 2.4: everything below, with nothing added since beta
-4. Unless something turns up, this is what ships as 2.4.0. Beta 4 traded the
+Release candidate 2 of 2.4: small refinements since release candidate 1,
+which added nothing to beta 4. Unless something turns up, this is what ships
+as 2.4.0. Beta 4 traded the
 beige of SOUL PLAYER and HIFI STEREO for grey by day. Beta 3 brought the
 Quality column, which shows what you hold in hi-res, lossless and lossy, smart
 crates that fill themselves from rules you write, and the two themes
