@@ -173,10 +173,17 @@ any branch except `main`, which it refuses, and stages it in
   column, smart crates, the bit depth backfill and the HIFI STEREO and SOUL
   PLAYER themes.
 - **2.4.0 beta 4 (build 125) shipped from `v2.4` on 2026-12-08**: SOUL PLAYER
-  and HIFI STEREO's light looks in grey, nothing else. The next press on
-  `v2.4` is 2.4.0 beta 5. Like every 2.4 beta so far it shipped without
-  deltas: all share the name `CrateDigger-2.4.0.dmg`, so each press replaces
-  the one DMG staged in `dist/updates-beta/`.
+  and HIFI STEREO's light looks in grey, nothing else. Like every 2.4 beta
+  so far it shipped without deltas: all share the name
+  `CrateDigger-2.4.0.dmg`, so each press replaces the one DMG staged in
+  `dist/updates-beta/`.
+- **2.4.0 RC 1 (build 126) shipped from `v2.4` on 2026-12-10**, with nothing
+  new since beta 4 (`channel = "RC"`, tag `v2.4.0-rc.126`). The beta feed is
+  a three-entry window, so the press dropped beta 3 (123) from it. The next
+  press on `v2.4` is the 2.4.0 GA promotion into `main`, or RC 2 if something
+  needs fixing first; a `feat` commit restarts the line as 2.4.1 beta 1.
+  At GA, 2.3.5 (Relocate Library) never shipped GA, so its CHANGELOG section
+  rides along as "Also new in 2.4, from 2.3.5", as 2.3.3's did at 2.3.4.
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
   drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
   mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last

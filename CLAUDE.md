@@ -34,7 +34,9 @@ every installed copy auto-updates from. Fixes for 2.3.x land on `main`.
 2026-11-22), the Simple theme editor's release. It opened the line from
 `v2.3`, where 2.3.5 beta 1 (build 121) was the last beta: `v2.3` now carries
 nothing new, and a 2.3.x fix lands on `main` as a stable patch. Merge `main`
-into `v2.4` before each beta. How the 2.3 line got here: 2.3.0 reached RC 1 (build 109) but never
+into `v2.4` before each beta. 2.4.0 reached RC 1 (build 126, 2026-12-10) after
+four betas; the next step there is the GA promotion into `main`, which must
+also say that 2.3.5's section (it never shipped GA) is new. How the 2.3 line got here: 2.3.0 reached RC 1 (build 109) but never
 shipped GA and became 2.3.1 (GA build 113, 2026-10-19); 2.3.2 (build 114) was
 a stable patch from `main` the same day; 2.3.3 stopped at RC 1 (build 116)
 when new features arrived and became 2.3.4 (betas 117 to 119, GA with no RC).
