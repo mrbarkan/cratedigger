@@ -14,8 +14,8 @@ struct AssistantHostError: LocalizedError {
 /// it asks for, done through the same funnels as the UI (`saveCrateTracks`,
 /// the playlist service, the stream store, `updateTracksMetadata`), so the
 /// disconnected-library guard, the crate caches and every repoint behave as
-/// they would for a click. Only ever wired up when the hidden assistant
-/// preference is on (`AssistantController`).
+/// they would for a click. Only ever served while the Settings switch is on
+/// (`AssistantController`).
 extension LibraryViewModel: LibraryAssistantHost {
 
     func startAssistantIfEnabled() {

@@ -89,6 +89,8 @@ public final class PreferencesStore {
         static let customYtDlpPath = "cratedigger.tools.ytdlpPath"
         static let discogsToken = "cratedigger.artwork.discogsToken"
         static let betaUpdates = "cratedigger.updates.betaChannel"
+        /// "labs" because it began as a Terminal-only switch; kept so it still reads.
+        static let assistantEnabled = "cratedigger.labs.llm"
         static let albumGroups = "cratedigger.library.albumGroups"
         static let selectedThemeID = "cratedigger.ui.selectedThemeID"
         static let hasAcknowledgedStreamDownloadNotice = "cratedigger.radio.downloadNoticeAcknowledged"
@@ -949,13 +951,14 @@ public final class PreferencesStore {
         set { defaults.set(newValue, forKey: Key.betaUpdates) }
     }
 
-    /// The library assistant (MCP), hidden until 2.4. There is no switch for
-    /// it in the app: it is turned on from Terminal with
-    /// `defaults write com.cratedigger.app cratedigger.labs.llm -bool YES`
-    /// and read once at launch. Off, the app opens no socket and shows no
-    /// trace of the feature.
-    public var assistantLabsEnabled: Bool {
-        defaults.bool(forKey: "cratedigger.labs.llm")
+    /// The library assistant (MCP). Off by default; switched in Settings ▸
+    /// Advanced since 2.4, and before that only from Terminal with
+    /// `defaults write com.cratedigger.app cratedigger.labs.llm -bool YES`.
+    /// The key is kept so a tester who used the Terminal switch stays on.
+    /// Off, the app opens no socket and shows no Edit-menu item.
+    public var assistantEnabled: Bool {
+        get { defaults.bool(forKey: Key.assistantEnabled) }
+        set { defaults.set(newValue, forKey: Key.assistantEnabled) }
     }
 
     public var discogsToken: String? {

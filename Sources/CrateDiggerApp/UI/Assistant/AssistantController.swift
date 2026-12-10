@@ -8,16 +8,16 @@ import Foundation
 /// Settings window and the Edit menu need it as much as the main window does,
 /// and neither of those holds the view model.
 ///
-/// Nothing here runs unless the hidden preference is on
-/// (`PreferencesStore.assistantLabsEnabled`): no socket, no menu item, no
-/// Settings section. The design is
+/// Nothing here runs unless the switch in Settings ▸ Advanced is on
+/// (`PreferencesStore.assistantEnabled`): no socket and no Edit-menu item.
+/// The switch takes effect at once, both ways. The design is
 /// `docs/superpowers/specs/2026-10-17-llm-library-assistant-design.md`.
 @MainActor
 final class AssistantController: ObservableObject {
     static let shared = AssistantController()
 
-    /// Read once: the feature appears or not for the whole run.
-    let isEnabled = PreferencesStore.shared.assistantLabsEnabled
+    /// Follows the Settings switch; change it through `setEnabled(_:)`.
+    @Published private(set) var isEnabled = PreferencesStore.shared.assistantEnabled
 
     @Published private(set) var isListening = false
     @Published private(set) var listenError: String?
@@ -27,12 +27,17 @@ final class AssistantController: ObservableObject {
 
     private(set) var assistant: LibraryAssistant?
     private var server: AssistantSocketServer?
+    /// The library, kept from launch even while the switch is off, so turning
+    /// it on in Settings can start serving without a relaunch.
+    private weak var host: LibraryAssistantHost?
 
     private init() {}
 
-    /// Starts serving the helper with `host` as the library. Does nothing
-    /// when the feature is off or already running.
+    /// Starts serving the helper with `host` as the library. Remembers the
+    /// host either way; does nothing more when the feature is off or already
+    /// running.
     func start(host: LibraryAssistantHost) {
+        self.host = host
         guard isEnabled, server == nil else { return }
         let assistant = LibraryAssistant(host: host, journal: AssistantJournal(fileURL: Self.journalURL))
         self.assistant = assistant
@@ -68,6 +73,40 @@ final class AssistantController: ObservableObject {
         server?.stop()
         server = nil
         isListening = false
+    }
+
+    /// The Settings switch. On starts serving the library at once; off closes
+    /// the socket, so Claude reads CrateDigger as closed. The undo history
+    /// stays on disk and comes back when it is turned on again.
+    ///
+    /// Turning it on also adds CrateDigger to Claude Desktop when it is on
+    /// this Mac, so all that is left is starting Claude Desktop again
+    /// (`AssistantSetup`). Returns why adding it failed, if it did.
+    @discardableResult
+    func setEnabled(_ enabled: Bool) -> String? {
+        guard enabled != isEnabled else { return nil }
+        PreferencesStore.shared.assistantEnabled = enabled
+        isEnabled = enabled
+        AppLog.library.notice("Library assistant turned \(enabled ? "on" : "off", privacy: .public) in Settings")
+        if enabled {
+            if let host { start(host: host) }
+            guard claudeDesktopURL != nil, helperExists, claudeDesktopStatus() != .installed else { return nil }
+            do {
+                try installInClaudeDesktop()
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        } else {
+            stop()
+            // An open tag review closes unapplied, as Discard would: applied
+            // with the assistant gone, its writes could never be undone.
+            (host as? LibraryViewModel)?.assistantTagProposal = nil
+            assistant = nil
+            listenError = nil
+            journalDidChange()
+            return nil
+        }
     }
 
     private func handle(_ call: AssistantCall) async -> MCPToolResult {
@@ -110,6 +149,62 @@ final class AssistantController: ObservableObject {
 
     func installInClaudeDesktop() throws {
         try ClaudeDesktopConfig.install(helperPath: helperURL.path)
+        entryWrittenAt = Date()
+    }
+
+    /// When this run last wrote CrateDigger's entry. Not the settings file's
+    /// date: Claude Desktop rewrites that file itself while running, which
+    /// would ask for restarts nothing needs.
+    private var entryWrittenAt: Date?
+
+    /// Claude Desktop's own identifier, as its `Info.plist` gives it.
+    private static let claudeDesktopBundleID = "com.anthropic.claudefordesktop"
+
+    var claudeDesktopURL: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.claudeDesktopBundleID)
+    }
+
+    private var runningClaudeDesktop: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: Self.claudeDesktopBundleID)
+            .first { !$0.isTerminated }
+    }
+
+    /// Where setup stands right now, for Settings to show the next step.
+    func setup() -> AssistantSetup {
+        AssistantSetup.step(
+            enabled: isEnabled,
+            helperExists: helperExists,
+            isListening: isListening,
+            listenError: listenError,
+            claudeDesktopInstalled: claudeDesktopURL != nil,
+            config: claudeDesktopStatus(),
+            claudeLaunchedAt: runningClaudeDesktop.map { $0.launchDate ?? .distantPast },
+            configWrittenAt: entryWrittenAt)
+    }
+
+    /// Quits Claude Desktop if it is running, waits up to ten seconds for it
+    /// to go, then opens it, so it loads CrateDigger. Returns why it couldn't,
+    /// written for the owner.
+    func relaunchClaudeDesktop() async -> String? {
+        guard let url = claudeDesktopURL else { return "Claude Desktop isn't installed." }
+        if let running = runningClaudeDesktop {
+            guard running.terminate() else {
+                return "Claude Desktop didn't quit. Quit it yourself and open it again."
+            }
+            for _ in 0..<50 where !running.isTerminated {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard running.isTerminated else {
+                return "Claude Desktop is still quitting. Open it again once it has closed."
+            }
+        }
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            return nil
+        } catch {
+            AppLog.library.error("Couldn't open Claude Desktop: \(error.localizedDescription, privacy: .public)")
+            return "Claude Desktop couldn't be opened. Open it from Applications."
+        }
     }
 
     /// The entry to paste into another MCP client's settings by hand.

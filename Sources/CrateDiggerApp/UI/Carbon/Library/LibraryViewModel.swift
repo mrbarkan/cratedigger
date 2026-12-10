@@ -1828,7 +1828,7 @@ final class LibraryViewModel: ObservableObject {
         restorePlaybackSnapshot()
         // After selectSource: the widget's idle covers come from All Records.
         startWidgetFeed()
-        // Hidden until 2.4; does nothing unless its preference is on.
+        // Remembers the library for the assistant; serves it only while its Settings switch is on.
         startAssistantIfEnabled()
         // Waits a minute before its first lookup, so launch is never slowed.
         startArtistLookupWorker()

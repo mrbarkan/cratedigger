@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var openRecentMenu: NSMenu?
     private var appearanceMenu: NSMenu?
     private var matrixAnimationMenu: NSMenu?
+    /// The Edit menu's assistant pair, shown only while Settings ▸ Advanced
+    /// has the library assistant on; `menuNeedsUpdate` follows the switch.
+    private var editMenu: NSMenu?
+    private var assistantMenuItems: [NSMenuItem] = []
     private var recentFolderURLs: [URL] = []
     private var spaceKeyMonitor: Any?
 
@@ -1714,6 +1718,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === appearanceMenu { rebuildAppearanceMenu() }
         if menu === matrixAnimationMenu { rebuildMatrixAnimationMenu() }
+        if menu === editMenu { updateAssistantMenuItems() }
+    }
+
+    private func updateAssistantMenuItems() {
+        let hidden = !MainActor.assumeIsolated { AssistantController.shared.isEnabled }
+        assistantMenuItems.forEach { $0.isHidden = hidden }
     }
 
     private func rebuildMatrixAnimationMenu() {
@@ -1941,13 +1951,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         editMenu.addItem(responderItem(title: "Select All", action: #selector(NSResponder.selectAll(_:)), key: "a"))
         editMenu.addItem(.separator())
         editMenu.addItem(makeItem(title: "Find", action: #selector(findInLibrary(_:)), key: "f"))
-        // The library assistant's undo (hidden until 2.4). Not ⌘Z: that is
-        // the responder chain's, for text fields. Titled per change in
-        // validateMenuItem. Needs no browser, so compact leaves it enabled.
-        if MainActor.assumeIsolated({ AssistantController.shared.isEnabled }) {
-            editMenu.addItem(.separator())
-            editMenu.addItem(makeItem(title: "Undo AI Change", action: #selector(undoAIChange(_:))))
-        }
+        // The library assistant's undo. Not ⌘Z: that is the responder
+        // chain's, for text fields. Titled per change in validateMenuItem.
+        // Needs no browser, so compact leaves it enabled. Always built, and
+        // hidden on open while the assistant is off (menuNeedsUpdate).
+        let assistantSeparator = NSMenuItem.separator()
+        let undoAIItem = makeItem(title: "Undo AI Change", action: #selector(undoAIChange(_:)))
+        assistantMenuItems = [assistantSeparator, undoAIItem]
+        assistantMenuItems.forEach(editMenu.addItem)
+        updateAssistantMenuItems()
+        editMenu.delegate = self
+        self.editMenu = editMenu
         editMenuItem.submenu = editMenu
 
         // MARK: View menu

@@ -143,7 +143,7 @@ private struct LibraryPresentations: ViewModifier {
             ) {
                 MetadataMatchSheetView().environmentObject(model)
             }
-            // The library assistant's tag proposals (hidden until 2.4). Closing
+            // The library assistant's tag proposals. Closing
             // the panel discards the proposal, the same as DISCARD.
             .carbonPanel(
                 isPresented: Binding(
