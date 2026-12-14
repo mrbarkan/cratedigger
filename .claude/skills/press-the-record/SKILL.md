@@ -190,6 +190,13 @@ any branch except `main`, which it refuses, and stages it in
   promotion into `main`; keep the assistant out of the GA notes too.
   At GA, 2.3.5 (Relocate Library) never shipped GA, so its CHANGELOG section
   rides along as "Also new in 2.4, from 2.3.5", as 2.3.3's did at 2.3.4.
+- **2.4.0 RC 3 (build 128) shipped from `v2.4` on 2026-12-14**: the
+  assistant now sees sample rate, bit depth, bitrate and quality tier. The
+  owner asked for RC, not 2.4.1 beta 1, and it stays unannounced like RC 2
+  ("small refinements"). The next press on `v2.4` is still the 2.4.0 GA
+  promotion. After it, 2.4.1 beta 1 on `v2.4` carries the assistant's
+  themes, album art and artist photos
+  (`docs/superpowers/specs/2026-12-14-assistant-2-4-1-design.md`).
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
   drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
   mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last
