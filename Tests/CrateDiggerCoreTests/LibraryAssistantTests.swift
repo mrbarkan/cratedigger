@@ -101,13 +101,15 @@ final class LibraryAssistantTests: XCTestCase {
         journalURL = FileManager.default.temporaryDirectory.appendingPathComponent("journal-\(UUID().uuidString).json")
         host = FakeHost()
         miles1 = Self.track("/Music/Miles Davis/Kind of Blue/01 So What.flac", title: "So What", artist: "Miles Davis",
-                            album: "Kind of Blue", year: 1959, genre: "Jazz", number: 1)
+                            album: "Kind of Blue", year: 1959, genre: "Jazz", number: 1, sampleRate: 96_000, bitDepth: 24)
         miles2 = Self.track("/Music/Miles Davis/Kind of Blue/02 Freddie Freeloader.flac", title: "Freddie Freeloader",
-                            artist: "Miles Davis", album: "Kind of Blue", year: 1959, genre: "Jazz", number: 2)
+                            artist: "Miles Davis", album: "Kind of Blue", year: 1959, genre: "Jazz", number: 2,
+                            sampleRate: 96_000, bitDepth: 24)
         bjork = Self.track("/Music/Björk/Homogenic/01 Hunter.m4a", title: "Hunter", artist: "Björk",
-                           album: "Homogenic", year: 1997, genre: "Electronic; Art Pop; Trip Hop", number: 1)
+                           album: "Homogenic", year: 1997, genre: "Electronic; Art Pop; Trip Hop", number: 1,
+                           bitDepth: 16, bitrate: 900)
         aphex = Self.track("/Music/Aphex Twin/SAW 85-92/01 Xtal.mp3", title: "Xtal", artist: "Aphex Twin",
-                           album: "Selected Ambient Works 85-92", year: 1992, genre: nil, number: 1)
+                           album: "Selected Ambient Works 85-92", year: 1992, genre: nil, number: 1, bitrate: 320)
         loose = Self.track("/Downloads/new/untitled.wav", title: "untitled", artist: "", album: "", year: nil, genre: nil, number: nil)
         for track in [miles1!, miles2!, bjork!, aphex!] { host.add(track, to: "Everything") }
         host.add(miles1, to: "Jazz Night")
@@ -124,11 +126,13 @@ final class LibraryAssistantTests: XCTestCase {
         try? FileManager.default.removeItem(at: journalURL)
     }
 
-    static func track(_ path: String, title: String, artist: String, album: String, year: Int?, genre: String?, number: Int?) -> LoadedTrack {
+    static func track(_ path: String, title: String, artist: String, album: String, year: Int?, genre: String?, number: Int?,
+                      sampleRate: Int? = 44_100, bitDepth: Int? = nil, bitrate: Int? = nil) -> LoadedTrack {
         let url = URL(fileURLWithPath: path)
         return LoadedTrack(
             track: AudioTrack(fileURL: url, title: title, artist: artist, album: album, durationSeconds: 301,
-                              formatName: url.pathExtension.uppercased(), year: year, trackNumber: number),
+                              formatName: url.pathExtension.uppercased(), bitrateKbps: bitrate,
+                              sampleRateHz: sampleRate, bitDepth: bitDepth, year: year, trackNumber: number),
             metadata: ConversionMetadata(title: title, artist: artist.isEmpty ? nil : artist,
                                          album: album.isEmpty ? nil : album, trackNumber: number,
                                          year: year, genre: genre, comment: "keep me"))
@@ -218,6 +222,74 @@ final class LibraryAssistantTests: XCTestCase {
         XCTAssertEqual(album["track_ids"], [id(miles1), id(miles2)])
         XCTAssertEqual(album["crates"], ["Everything", "Jazz Night"])
         XCTAssertEqual(album["plays"]?.intValue, 12)
+    }
+
+    func testOverviewBreaksTheLibraryDownByQualityAndSampleRate() async throws {
+        let overview = try json(await run(.libraryOverview))
+        XCTAssertEqual(overview["qualities"]?["hi_res"]?.intValue, 2)
+        XCTAssertEqual(overview["qualities"]?["lossless"]?.intValue, 1)
+        XCTAssertEqual(overview["qualities"]?["lossy_high"]?.intValue, 1)
+        XCTAssertEqual(overview["sample_rates_hz"]?["96000"]?.intValue, 2)
+        XCTAssertEqual(overview["sample_rates_hz"]?["44100"]?.intValue, 2)
+    }
+
+    func testTracksCarryWhatTheScanReadAboutTheirAudio() async throws {
+        let found = try json(await run(.searchTracks, ["query": "so what"]))
+        let hiRes = try XCTUnwrap(found["tracks"]?.arrayValue?.first)
+        XCTAssertEqual(hiRes["sample_rate_hz"]?.intValue, 96_000)
+        XCTAssertEqual(hiRes["bit_depth"]?.intValue, 24)
+        XCTAssertEqual(hiRes["quality"], "hi_res")
+        let other = try json(await run(.searchTracks, ["query": "xtal"]))
+        let lossy = try XCTUnwrap(other["tracks"]?.arrayValue?.first)
+        XCTAssertEqual(lossy["bitrate_kbps"]?.intValue, 320)
+        XCTAssertEqual(lossy["quality"], "lossy_high")
+        XCTAssertNil(lossy["bit_depth"])
+    }
+
+    func testSearchFiltersBySampleRateBitDepthAndQuality() async throws {
+        let kindOfBlue = [id(miles1), id(miles2)]
+        let fast = try json(await run(.searchTracks, ["min_sample_rate_hz": 48_001]))
+        XCTAssertEqual(fast["tracks"]?.arrayValue?.compactMap { $0["id"] }, kindOfBlue)
+        let deep = try json(await run(.searchTracks, ["min_bit_depth": 24]))
+        XCTAssertEqual(deep["tracks"]?.arrayValue?.compactMap { $0["id"] }, kindOfBlue)
+        let hiRes = try json(await run(.searchTracks, ["quality": "hi_res"]))
+        XCTAssertEqual(hiRes["tracks"]?.arrayValue?.compactMap { $0["id"] }, kindOfBlue)
+        let lossy = try json(await run(.searchTracks, ["quality": "lossy_high"]))
+        XCTAssertEqual(lossy["tracks"]?.arrayValue?.compactMap { $0["id"] }, [id(aphex)])
+        let unknownTier = await run(.searchTracks, ["quality": "great"])
+        XCTAssertTrue(unknownTier.isError)
+    }
+
+    func testTheSchemaNamesEveryQualityTierInOrder() {
+        XCTAssertEqual(AudioQuality.allCases.sorted { $0.rank < $1.rank }.map(LibraryAssistant.qualityName),
+                       AssistantTool.qualityNames)
+    }
+
+    func testAlbumsShowTheirSampleRatesAndFilterOnEveryTrack() async throws {
+        let fast = try json(await run(.listAlbums, ["min_sample_rate_hz": 48_001]))
+        XCTAssertEqual(fast["total"]?.intValue, 1)
+        let album = try XCTUnwrap(fast["albums"]?.arrayValue?.first)
+        XCTAssertEqual(album["title"], "Kind of Blue")
+        XCTAssertEqual(album["sample_rates_hz"], [96_000])
+        XCTAssertEqual(album["bit_depths"], [24])
+        XCTAssertEqual(album["qualities"], ["hi_res"])
+        let hiRes = try json(await run(.listAlbums, ["quality": "hi_res"]))
+        XCTAssertEqual(hiRes["total"]?.intValue, 1)
+
+        // One track at 44.1 kHz and the album no longer counts as above 48 kHz.
+        let path = TrackStore.key(for: miles2.track.fileURL)
+        var downsampled = miles2.track
+        downsampled.sampleRateHz = 44_100
+        downsampled.bitDepth = 16
+        host.tracksByPath[path] = LoadedTrack(track: downsampled, metadata: miles2.metadata)
+        let fastAfter = try json(await run(.listAlbums, ["min_sample_rate_hz": 48_001]))
+        XCTAssertEqual(fastAfter["total"]?.intValue, 0)
+        let hiResAfter = try json(await run(.listAlbums, ["quality": "hi_res"]))
+        XCTAssertEqual(hiResAfter["total"]?.intValue, 0)
+        let found = try json(await run(.listAlbums, ["query": "kind of blue"]))
+        let mixed = try XCTUnwrap(found["albums"]?.arrayValue?.first)
+        XCTAssertEqual(mixed["sample_rates_hz"], [44_100, 96_000])
+        XCTAssertEqual(mixed["qualities"], ["hi_res", "lossless"])
     }
 
     func testHistoryReadsTheWindowFromTheMonthlyCounts() async throws {

@@ -93,9 +93,13 @@ public final class LibraryAssistant {
         let albums = Set(inCrates.map(\.albumKey))
         var genres: [String: Int] = [:]
         var formats: [String: Int] = [:]
+        var qualities: [String: Int] = [:]
+        var sampleRates: [String: Int] = [:]
         for track in inCrates {
             if let genre = track.tags.genre { genres[genre, default: 0] += 1 }
             formats[track.format ?? "unknown", default: 0] += 1
+            qualities[Self.qualityName(track.quality), default: 0] += 1
+            sampleRates[track.sampleRateHz.map(String.init) ?? "unknown", default: 0] += 1
         }
         let years = inCrates.compactMap(\.tags.year).filter { $0 > 0 }
         var result: [String: JSONValue] = [
@@ -113,6 +117,8 @@ public final class LibraryAssistant {
                 ["genre": .string($0.key), "tracks": .number(Double($0.value))]
             }),
             "formats": .object(formats.mapValues { .number(Double($0)) }),
+            "qualities": .object(qualities.mapValues { .number(Double($0)) }),
+            "sample_rates_hz": .object(sampleRates.mapValues { .number(Double($0)) }),
             "tracks_without_genre": .number(Double(inCrates.filter { $0.tags.genre == nil }.count)),
             "tracks_without_year": .number(Double(inCrates.filter { ($0.tags.year ?? 0) <= 0 }.count)),
             "streams": .number(Double(library.streams.count)),
@@ -151,6 +157,9 @@ public final class LibraryAssistant {
         if let from = try arguments.int("year_from") { tracks = tracks.filter { ($0.tags.year ?? Int.min) >= from } }
         if let to = try arguments.int("year_to") { tracks = tracks.filter { ($0.tags.year ?? Int.max) <= to } }
         if let plays = try arguments.int("min_plays") { tracks = tracks.filter { $0.playCount >= plays } }
+        if let rate = try arguments.int("min_sample_rate_hz") { tracks = tracks.filter { ($0.sampleRateHz ?? 0) >= rate } }
+        if let depth = try arguments.int("min_bit_depth") { tracks = tracks.filter { ($0.bitDepth ?? 0) >= depth } }
+        if let quality = try Self.quality(arguments) { tracks = tracks.filter { $0.quality == quality } }
         if let missing = try arguments.choice("missing_tag", from: ["genre", "year", "artist", "album_artist", "album", "track_number"]) {
             tracks = tracks.filter { track in
                 switch missing {
@@ -189,6 +198,18 @@ public final class LibraryAssistant {
             return Album(key: key, tracks: members, genres: Self.ranked(genreCounts, limit: 10).map(\.key),
                          plays: members.reduce(0) { $0 + $1.playCount })
         }
+        // An album passes only when every track does: one 44.1 kHz track
+        // makes it not an album above 48 kHz. A rate the scan never read
+        // fails, rather than letting an unknown through.
+        if let rate = try arguments.int("min_sample_rate_hz") {
+            albums = albums.filter { $0.tracks.allSatisfy { ($0.sampleRateHz ?? 0) >= rate } }
+        }
+        if let depth = try arguments.int("min_bit_depth") {
+            albums = albums.filter { $0.tracks.allSatisfy { ($0.bitDepth ?? 0) >= depth } }
+        }
+        if let quality = try Self.quality(arguments) {
+            albums = albums.filter { $0.tracks.allSatisfy { $0.quality == quality } }
+        }
         if let query = arguments.string("query") {
             let tokens = Self.fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
             albums = albums.filter { album in
@@ -222,6 +243,12 @@ public final class LibraryAssistant {
                 if let year = Int(album.key.year), year > 0 { object["year"] = .number(Double(year)) }
                 if !album.genres.isEmpty { object["genres"] = .array(album.genres.map(JSONValue.string)) }
                 if album.plays > 0 { object["plays"] = .number(Double(album.plays)) }
+                let rates = Set(album.tracks.compactMap(\.sampleRateHz)).sorted()
+                if !rates.isEmpty { object["sample_rates_hz"] = .array(rates.map { .number(Double($0)) }) }
+                let depths = Set(album.tracks.compactMap(\.bitDepth)).sorted()
+                if !depths.isEmpty { object["bit_depths"] = .array(depths.map { .number(Double($0)) }) }
+                let qualities = Set(album.tracks.map(\.quality)).sorted { $0.rank < $1.rank }
+                object["qualities"] = .array(qualities.map { .string(Self.qualityName($0)) })
                 return .object(object)
             }),
         ]
@@ -684,6 +711,10 @@ public final class LibraryAssistant {
         if let value = tags.trackNumber, value > 0 { object["track_number"] = .number(Double(value)) }
         if let value = tags.discNumber, value > 0 { object["disc_number"] = .number(Double(value)) }
         if let value = track.format { object["format"] = .string(value) }
+        if let value = track.sampleRateHz, value > 0 { object["sample_rate_hz"] = .number(Double(value)) }
+        if let value = track.bitDepth, value > 0 { object["bit_depth"] = .number(Double(value)) }
+        if let value = track.bitrateKbps, value > 0 { object["bitrate_kbps"] = .number(Double(value)) }
+        object["quality"] = .string(Self.qualityName(track.quality))
         object["crates"] = .array(track.crates.map(JSONValue.string))
         if let stats = track.stats {
             if stats.playCount > 0 { object["plays"] = .number(Double(stats.playCount)) }
@@ -738,6 +769,26 @@ public final class LibraryAssistant {
             }
         default: return byArtist
         }
+    }
+
+    /// A quality tier as the tools name it: the case in snake case, the way
+    /// every other field is spelled.
+    /// `AssistantTool.qualityNames` lists the same names for the schema.
+    static func qualityName(_ quality: AudioQuality) -> String {
+        switch quality {
+        case .hiRes:         return "hi_res"
+        case .lossless:      return "lossless"
+        case .lossyHigh:     return "lossy_high"
+        case .lossyStandard: return "lossy_standard"
+        case .lossyLow:      return "lossy_low"
+        case .unknown:       return "unknown"
+        }
+    }
+
+    /// The `quality` argument, or nil when it was not given.
+    static func quality(_ arguments: Arguments) throws -> AudioQuality? {
+        guard let name = try arguments.choice("quality", from: AssistantTool.qualityNames) else { return nil }
+        return AudioQuality.allCases.first { qualityName($0) == name }
     }
 
     static func less(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }

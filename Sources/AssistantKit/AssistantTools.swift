@@ -29,6 +29,13 @@ public enum AssistantTool: String, CaseIterable, Sendable {
     public static let integerTagFields: Set<String> = ["year", "track_number", "track_total",
                                                        "disc_number", "disc_total"]
 
+    /// The audio quality tiers, best first, as the tools name them. Core's
+    /// `AudioQuality` decides which a track is; this target can't see it, so
+    /// the names are spelled here for the schema and a test keeps the two in step.
+    public static let qualityNames = ["hi_res", "lossless", "lossy_high", "lossy_standard", "lossy_low", "unknown"]
+
+    static let qualityDescription = "hi_res is lossless above 48 kHz or 16 bits, or DSD; lossless is CD quality; lossy_high is 256 kbps and up, lossy_standard 160 and up, lossy_low below."
+
     public static let serverName = "cratedigger"
 
     public static let instructions = """
@@ -48,6 +55,9 @@ public enum AssistantTool: String, CaseIterable, Sendable {
     review sheet in CrateDigger where the user ticks what to apply. Tell the \
     user to look at CrateDigger.
     - Results are paged: use limit and offset, and the total in each result.
+    - Every track carries what the scan read from the file: format, sample \
+    rate, bit depth, bitrate and a quality tier. Filter on them in \
+    search_tracks and list_albums rather than reading files yourself.
     - Knowledge about music (genres, moods, reviews, similar artists, streams) \
     is yours. CrateDigger only knows what is in the library.
     """
@@ -57,12 +67,12 @@ public enum AssistantTool: String, CaseIterable, Sendable {
         case .libraryOverview:
             return MCPTool(
                 name: rawValue, title: "Library overview",
-                description: "Totals for the library, every crate and playlist with its track count, the most common genres, the year range and the file formats. Call this first.",
+                description: "Totals for the library, every crate and playlist with its track count, the most common genres, the year range, and track counts by file format, quality tier and sample rate. Call this first.",
                 inputSchema: Self.schema([:]), readOnly: true)
         case .searchTracks:
             return MCPTool(
                 name: rawValue, title: "Search tracks",
-                description: "Find tracks. Every filter is optional and they combine. Returns each track's ID, tags, crates, play count, rating and dates, plus the total number of matches.",
+                description: "Find tracks. Every filter is optional and they combine. Returns each track's ID, tags, format, sample rate, bit depth, bitrate, quality tier, crates, play count, rating and dates, plus the total number of matches.",
                 inputSchema: Self.schema([
                     "query": Self.string("Words to match in title, artist, album artist, album or genre. Every word must match somewhere."),
                     "artist": Self.string("Artist or album artist contains this (case-insensitive)."),
@@ -72,6 +82,9 @@ public enum AssistantTool: String, CaseIterable, Sendable {
                     "year_to": Self.integer("Latest year, inclusive."),
                     "crate": Self.string("Only tracks in this crate. Without it, every crate; tracks only in \"Prep Crate\" (the staging area for new imports) show only when it is named here."),
                     "min_plays": Self.integer("Only tracks played at least this many times."),
+                    "min_sample_rate_hz": Self.integer("Only tracks at least this sample rate, inclusive. 48001 for above 48 kHz, 88200 for 88.2 kHz and up."),
+                    "min_bit_depth": Self.integer("Only tracks at least this many bits per sample, such as 24. Lossy tracks have none and never match."),
+                    "quality": Self.enumeration(Self.qualityNames, "Only tracks in this quality tier. " + Self.qualityDescription),
                     "missing_tag": Self.enumeration(["genre", "year", "artist", "album_artist", "album", "track_number"],
                                                      "Only tracks where this tag is empty."),
                     "sort": Self.enumeration(["artist", "album", "title", "year", "plays", "last_played", "date_added"],
@@ -84,10 +97,13 @@ public enum AssistantTool: String, CaseIterable, Sendable {
         case .listAlbums:
             return MCPTool(
                 name: rawValue, title: "List albums",
-                description: "Albums as CrateDigger groups them, with album artist, year, every genre their tracks carry, play count and the IDs of their tracks. The quickest way to sort a crate by album.",
+                description: "Albums as CrateDigger groups them, with album artist, year, every genre their tracks carry, the sample rates, bit depths and quality tiers among their tracks, play count and the IDs of their tracks. The quickest way to sort a crate by album.",
                 inputSchema: Self.schema([
                     "crate": Self.string("Only albums with tracks in this crate."),
                     "query": Self.string("Words to match in the album title, album artist or genre."),
+                    "min_sample_rate_hz": Self.integer("Only albums whose every track is at least this sample rate, inclusive. 48001 for above 48 kHz."),
+                    "min_bit_depth": Self.integer("Only albums whose every track has at least this many bits per sample."),
+                    "quality": Self.enumeration(Self.qualityNames, "Only albums whose every track is in this quality tier. " + Self.qualityDescription),
                     "sort": Self.enumeration(["artist", "title", "year", "plays"], "Default: album artist, then year."),
                     "limit": Self.integer("How many to return (default \(Self.defaultLimit), at most \(Self.maximumLimit))."),
                     "offset": Self.integer("How many to skip, for paging."),

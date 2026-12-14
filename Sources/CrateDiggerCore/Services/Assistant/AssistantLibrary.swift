@@ -35,6 +35,13 @@ public struct AssistantTrack: Sendable, Equatable {
     public var tags: AssistantTagValues
     public var durationSeconds: Double
     public var format: String?
+    /// What the scan read from the file. Nil when it read nothing: a lossy
+    /// codec has no bit depth, and tracks scanned before it was recorded.
+    public var sampleRateHz: Int?
+    public var bitDepth: Int?
+    public var bitrateKbps: Int?
+    /// The same six tiers as the browser's Quality facet and smart crates.
+    public var quality: AudioQuality
     public var albumKey: AlbumFolderKey
     public var crates: [String]
     public var stats: ListeningStats?
@@ -86,6 +93,10 @@ public struct AssistantLibrary: Sendable {
                     tags: AssistantTagValues(track),
                     durationSeconds: track.track.durationSeconds,
                     format: track.track.formatName,
+                    sampleRateHz: track.track.sampleRateHz,
+                    bitDepth: track.track.bitDepth,
+                    bitrateKbps: track.track.bitrateKbps,
+                    quality: AudioQuality.of(track.track),
                     albumKey: AlbumFolderKey(artistBucket: "", album: "", year: ""),
                     crates: [crate],
                     stats: input.stats[path]
