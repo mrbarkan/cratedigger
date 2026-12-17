@@ -3,6 +3,162 @@
     <channel>
         <title>CrateDigger</title>
         <item>
+            <title>2.4.0</title>
+            <pubDate>Thu, 17 Dec 2026 16:05:48 -0300</pubDate>
+            <link>https://cratedigger.mrbarkan.com/</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
+            <sparkle:version>129</sparkle:version>
+            <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+Your library by sound quality, crates that fill themselves, and themes you
+can make in a minute. A Quality column sorts what you hold into hi-res,
+lossless and lossy tiers. Smart crates fill themselves from rules you write
+and stay current as you add, tag and play. The new Simple theme editor
+builds a whole theme from a few colours, every theme now has an interface
+style that changes the shape of the keys and panels, and Funhouse, HIFI
+STEREO and SOUL PLAYER join the built-in themes. 2.3.5 never went out as a
+stable release, so Relocate Library, listed under 2.3.5 below, is new in
+this release too.
+
+### Added
+
+- **Quality column.** The browser can now sort your library by sound
+  quality. Choose Quality in any column's menu, beside Format, and your
+  records fall into Hi-Res Lossless, Lossless, Lossy High, Lossy Standard
+  and Lossy Low, best first. Hi-Res means lossless above 48 kHz or above
+  16 bit, and any DSD. High is 256 kbps and up, Standard 160 to 255, Low
+  anything under. An album with mixed files shows under each tier it has
+  tracks in, which is a quick way to find a half upgraded album.
+- **Smart crates.** A smart crate is a crate that fills itself from rules
+  and stays up to date as you add, tag and play. Make one with File, New
+  Smart Crate, or the plus key above your crates. Rules can read the title,
+  artist, album, genre, year, format, quality, bitrate, sample rate, bit
+  depth, duration, play count, skip count, rating, last played, date added
+  and whether a record has artwork. Match all of your rules or any of them.
+  It sits among your crates with a gear beside its name, and you can play,
+  queue, convert and send what it holds like any other crate.
+- **Albums or tracks.** A smart crate can hold tracks or whole albums. Set
+  to albums, a rule such as "bitrate is at most 192" reads the album's
+  average, and a rule such as "format is MP3" needs most of the album's
+  tracks to agree. That makes "albums I hold in low quality" one rule.
+- **Keep only the first.** A smart crate can stop at a number: the 50 most
+  played tracks, the 25 albums added most recently, the 10 longest.
+- **Bit depth.** CrateDigger now reads the bit depth of your lossless files.
+  New scans record it at once. For records already in your library it is
+  filled in quietly in the background, starting about a minute and a half
+  after launch, so the Hi-Res tier grows by itself over the first run.
+- **HIFI STEREO and SOUL PLAYER.** Two new built-in themes. HIFI STEREO is
+  Flat Hardware in brushed metal. SOUL PLAYER is Soft Blocks.
+
+- **Interface styles.** Every theme now has a style, which decides how the
+  keys, panels, faders and the case itself are drawn and how a key answers a
+  press. There are four. Real Hardware is the console as it has always been.
+  Flat Hardware sits each key on its own darker base, with no sockets and
+  short shadows. Soft Blocks is flat colour with rounder corners, no outlines
+  and no shadows, and a key squashes slightly when pressed. Sticker gives
+  every part a thick outline and a hard shadow, like a die cut sticker, and a
+  pressed key drops onto its shadow. The display, the album art and the
+  layout stay the same in every style.
+- **Choose a style in either editor.** Simple has a STYLE row above
+  MATERIAL. Advanced has the same four keys at the top of Interface. The
+  whole console changes as you choose, and the theme browser names a theme's
+  style beside it when it is not Real Hardware.
+- **Funhouse.** A new built-in theme made for Sticker, after a sheet of
+  retro stickers: a sky blue case with mustard keys and hot pink for what is
+  on. In dark it becomes a deep blue sheet with the same mustard keys.
+- **Sticker Ink.** A new colour in the Advanced editor, beside Key Print,
+  for the outline and hard shadow of the Sticker style. Left alone, it
+  follows Primary Text on a light theme and Key Print on a dark one.
+- **Simple theme editor.** Press NEW in the theme browser or in the editor
+  to start a theme from the colours of the one you are using. Enter two to
+  six colours and CrateDigger decides which one paints the frame, the
+  panels, the text, the accent, the screen glass and the screen text, and
+  works out every other colour from them. Hover a colour to see what it
+  paints.
+- **Shuffle.** SHUFFLE tries another arrangement of the same colours. The
+  arrow keys step back and forward through your last 20 steps, colour
+  changes included. Pin a colour to a job to keep it there while you
+  shuffle.
+- **Readable whatever you pick.** Text, key labels, selected rows and the
+  display always keep enough contrast against what they sit on. CONTRAST
+  sets how much: Soft, Standard or High. A pale screen glass becomes a one
+  colour LCD, the way Llama '97's does.
+- **One palette, light and dark.** APPEARANCE builds a Light theme, a Dark
+  theme or Both from the same colours.
+- **Presets for the rest.** MATERIAL picks the shell's finish, ALBUM ART
+  picks the LCD look of the compact and mini players' art, and three rows of
+  font presets set the screen titles, the labels and readouts, and the
+  interface type.
+- **A preview that shows what goes where.** Simple draws the full window,
+  the mini player and the compact player in your colours, with the album art
+  run through the same LCD screen the players use. The app keeps your
+  current theme until you press APPLY.
+- **Preview in Advanced.** The full token editor is now called ADVANCED, and
+  its new PREVIEW key shows the mini player and the compact player while you
+  edit.
+- **Accent Key Print.** A new colour in the Advanced editor, under Buttons &
+  Knobs, for the labels printed on accent coloured keys, so they can differ
+  from the text of selected rows. The built-in themes look exactly as
+  before.
+
+### Changed
+
+- **Built-in themes, polished.** The small keys of Carbon, Cobalt, Llama '97
+  dark and Pocket dark print in a colour of their own so they read better,
+  and lit keys on Carbon, Cobalt dark and Llama '97 print dark where white
+  was hard to read. Cobalt's case is now bead blasted metal. Llama '97 dark
+  takes the light skin's gold as its accent.
+- **Saved column layouts are safer.** A layout this version cannot read no
+  longer resets the others.
+- **Llama '97 and Pocket wear Flat Hardware.** Both built-in themes change
+  shape with this update. Llama '97's light look is also recoloured after
+  the classic skin: a lavender grey case, pale grey keys, black lists in mint
+  green and yellow column headers. Its dark look keeps its colours. To get
+  the old shape back, make a copy of the theme in the editor and choose Real
+  Hardware. Carbon and Cobalt look exactly as before, and so does any theme
+  you made or installed.
+- **Key Print reaches every small key.** A theme that sets its own Key Print
+  now gets it on the VIEW, THEME and EQ labels, the small keys in the panel
+  headers and the mini player's keys, which used to borrow a text colour
+  meant for panels. A theme saved from Advanced after its secondary text
+  colour was changed may show those small labels in its earlier secondary
+  colour; set Key Print to choose.
+- **FLAT is for Real Hardware.** The other three styles draw their own
+  shadows, so the FLAT switch is dimmed while one of them is chosen and
+  comes back, as you left it, with Real Hardware.
+- **Moving between Simple and Advanced asks first.** A Simple theme can be
+  copied to Advanced or converted; a converted theme can't go back to
+  Simple. An Advanced theme, a built-in included, can be copied into Simple.
+- **The status lamp is a key.** The lamp at the top right that steps
+  through the display animations now sits in a small key that lights when
+  you point at it and goes down when pressed, so it reads as something you
+  can click.
+
+### Fixed
+
+- **The Mac's media keys work while a stream plays.** Play/pause, next and
+  previous (the keyboard keys, AirPods and Control Center) did nothing while
+  a radio stream was playing, and Play could open Music instead: CrateDigger
+  never told macOS a stream was on, so macOS believed it was paused. Control
+  Center now shows the stream's title, channel and thumbnail too.
+- **Devices saved by a newer version are kept.** If a later version of
+  CrateDigger saved a kind of device this one doesn't know, this version
+  now keeps it, instead of losing every saved device the next time it saves
+  one.
+
+]]></description>
+            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger-2.4.0.dmg" length="76716267" type="application/octet-stream" sparkle:edSignature="qC7OygBOkBp96M++7WPppWLFIv8yCEuo/83d5Poh6QkgRyPF62w9Hebk64mnxX1iKc7dZasuOJCjJr2q7AVcDA=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger129-120.delta" sparkle:deltaFrom="120" length="3602418" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="4gGTuuSWX5FwRROPEQrRngN+lt25OmTj02wcwyr0uMqxxGLdHPfxz96K0g+UgptwvO+TpjlLRxL4bN8CAutJBw=="/>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger129-114.delta" sparkle:deltaFrom="114" length="5346910" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="+FIr4u2KZJXWR2wYnmCU6bIzKXU09yJJKQXvN7INoLe2Q3iqHJLzgI3a9NoSpOQeZoQBYb/qjl+H14i3mizFAg=="/>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger129-113.delta" sparkle:deltaFrom="113" length="5353090" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="0JX80FWVj/EV1hl3sHj+zVOq7l0p4gBESWXjv3cdPZvWENN2aJEL3aDe+yMAsCvBbo2oJwZ5ByHNt0xNzP6sDA=="/>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger129-105.delta" sparkle:deltaFrom="105" length="5884314" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="/5s148BKv5NDdkQHk28cZo8UcHU6kgBcqD756GkX6QIet6onSVEHb+7J+hWLJLrvHXVHUtWQvNMU6puqSMvJCg=="/>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.0/CrateDigger129-98.delta" sparkle:deltaFrom="98" length="5958514" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="smVsOxcR5ikZwCmhAaYsx95QQoca8XYmOKNpOE89TguXjUdrZnRP99KYonoQWzGQZ7SFaUeHx6QQmqqXQ6AzCA=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>2.3.4</title>
             <pubDate>Wed, 18 Nov 2026 20:16:48 -0300</pubDate>
             <link>https://cratedigger.mrbarkan.com/</link>
@@ -243,99 +399,6 @@ A small update that tidies how the window sizes and sits on screen.
                 <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.2/CrateDigger114-98.delta" sparkle:deltaFrom="98" length="2353122" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="efYajsQm23xn173YBpkQDIF3RP1ZhjlaAmd/JoRV0+jZFnXmGwrb1Xz+hqfXcFGxJskRN7S9bJmu1FD6Eg57Bg=="/>
                 <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.2/CrateDigger114-97.delta" sparkle:deltaFrom="97" length="2355790" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="/kbPf9BMMC1XazHOy/yzSiqaYu/7LLAwiqFlftPz6DbGWZMY7cFLTPIX4piDkO+Q6rZjGw/RRBxusDDRyaZtAQ=="/>
                 <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.2/CrateDigger114-96.delta" sparkle:deltaFrom="96" length="2380654" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="U/VoHCd8GOun9txKVbyqCNjWR/MQaT/0CRkMyv8z0oVKAfnLUWm50PzLtA9DWN/0YRTT7jZm7mc5XpeKh8paCw=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>2.3.1</title>
-            <pubDate>Mon, 19 Oct 2026 19:25:54 -0300</pubDate>
-            <link>https://cratedigger.mrbarkan.com/</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>113</sparkle:version>
-            <sparkle:shortVersionString>2.3.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-CrateDigger 2.3 is here. A compact player folds the whole console into one
-slim unit, Secure Mode rips CDs with every sector read twice and checked,
-rip settings start from the medium, small pictures on the display show what
-CrateDigger is working on, and the equalizer gets six user presets and Quick
-EQ from the keyboard. 2.3.0 went out only as betas, so everything listed
-under 2.3.0 below is new in this release as well.
-
-### Added
-
-- **Six user EQ presets.** The equalizer has a full row of six user keys
-  under the built-in curves, up from three. The presets you already saved
-  stay where they were.
-- **Quick EQ.** Turn on QUICK EQ at the top of the equalizer, point at a
-  fader and press the Up and Down arrows, or W and S, to move it half a
-  decibel at a time. The fader you are pointing at lights up, and while it
-  does the arrows move it rather than the volume. Shortcuts with Command
-  still work as usual. QUICK EQ stays on until you turn it off.
-- **SQUIG.LINK in the equalizer.** A key opens squig.link in your browser,
-  where reviewers publish measurements and EQ for hundreds of headphones
-  and IEMs.
-- **How to import a headphone preset,** in three steps under the faders:
-  find your headphones on squig.link, press Auto EQ and then Export in its
-  Equalizer tab, then press IMPORT AUTOEQ and drop the file in.
-- **Busy Signals.** While a job runs, its screen on the display shows a small
-  line drawing of the work: the disc turning as a CD rips, the laser walking
-  the sectors in Secure Mode, files going through a press as they convert, a
-  crate of records being flipped through as a folder is scanned, a cassette
-  filling up as a stream downloads, and packets travelling down a cable to an
-  iPod. When the job is done, the picture shows a check or DONE.
-- **Jobs on the top line.** On every other screen, a running job shows as a
-  tiny "from, to" picture next to the indicators at the top of the display,
-  filling up as the job goes. Up to two show at once, with +N for more. A
-  finished job blinks there until you visit its screen, and clicking one
-  takes you to it. They show in the compact player too.
-- The pictures use your theme's colours, keep to one colour when the theme is
-  set to monochrome, and hold still when Reduce Motion is on.
-
-### Changed
-
-- **The display stays on DUB when a rip, download or SACD import finishes,**
-  so you can see that it finished. A rip still moves on to SCAN when it
-  imports what it ripped.
-- **An SACD import can no longer start while another job is running,** the
-  same as a CD rip or a download.
-- **Lighter on your Mac and on MusicBrainz.** The preview loads a 1200 pixel
-  image instead of originals of up to 5000, your own files are shrunk for the
-  grid in the background, and requests to MusicBrainz keep to one a second.
-
-### Fixed
-
-- **An imported squig.link file is named after the headphone,** the same
-  as an AutoEQ file already was, instead of ending in "Filters".
-- **Each result shows how many images it has again.** The count beside
-  every release had stopped appearing, or said NO IMAGES for releases that
-  have plenty, because the archive it came from has been answering slowly or
-  not at all. The counts now come from MusicBrainz and appear about a second
-  after the results.
-- **The right artwork for the release you picked.** Picking one release,
-  going back and picking another could show the first one's images under
-  the second.
-- **Honest messages.** A busy MusicBrainz no longer reads as "No releases
-  found", the archive being down no longer reads as "No images", and "No
-  scans" no longer appears while Discogs is still loading. Each source shows
-  its own progress, with TRY AGAIN when it fails.
-- **Searching stops when you move on.** Closing the panel, going back or
-  starting a new search stops what was still loading, so an old search can no
-  longer replace newer results.
-- **Discogs no longer waits for the archive.** Both load at the same time.
-- **The MEDIA filter sees every disc in a set,** so a CD and DVD release
-  appears under DVD too, and HD means the same thing in the list and in the
-  grid.
-- **Return runs the search** from either field.
-
-]]></description>
-            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger-2.3.1.dmg" length="72625223" type="application/octet-stream" sparkle:edSignature="yDEV95pnRCQJKMQWeDGKeLb3n2muqix943P6OnJSUaCJU5ZzdTYb9nSFhrFHIKQCZkqHjhow+v6TH5bNMcBwDA=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger113-105.delta" sparkle:deltaFrom="105" length="2223946" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="+rg4MFhOniPF6y1Wc/0GwdmAhGRLmDH7woVZ8TD7IDH4bWlK3qZW35BSIKcQVPG1Rxi/gGeTPkL0SaqXfblyBQ=="/>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger113-98.delta" sparkle:deltaFrom="98" length="2348774" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="gTyAfLdHDqi9sc6jrOuvXRLmRjx5oIkENl3xwQvJs+oUntM5TNmyWFft/wxA/X2wfGXMfJqyeJsuK2h75ihCBw=="/>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger113-97.delta" sparkle:deltaFrom="97" length="2364034" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="eAp+WMt9Z1Xc2kI1xAF2cbyYK1NA78LPJvNZb6DloedHRHXBwhTojneNReSmgJDkStpbBNnTjeQ8GL78BZifCw=="/>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger113-96.delta" sparkle:deltaFrom="96" length="2372598" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="T12Rifyhg/DKsiSA/2DUjSFpFUHutkGGbfg2YKkv4H6+txjnZRCDb0abWZyKGpBa1iz7JU2cYZGhzn7Qy55PCQ=="/>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.3.1/CrateDigger113-95.delta" sparkle:deltaFrom="95" length="2372510" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="cQ0okoroEuupq95mAsV3LaelKbCclMw13VJ/jPfVg405XDDvQUC3ir/32KXPUWf316LTi+G84+p45pchXUFtDw=="/>
             </sparkle:deltas>
         </item>
     </channel>
