@@ -131,6 +131,14 @@
           The search field, the sortable columns, and SEARCH as a view on the OLED display the way CNVRT and SCAN already were. A tuner sweeping for a station turned out to be exactly the right metaphor, and the hardware already had the shape for it.
         </p>
 
+        <h2>Phase 2: crates that fill themselves <span class="badge">SHIPPED</span></h2>
+        <p>
+          Deferred once, on purpose, until the rule language had been thought through. It shipped in 2.4.0 as smart crates: a crate that is a rule set instead of a list of paths, sitting where every other crate sits, staying current as you add, tag and play. Rules read the tags, the format and the new Quality tiers, bitrate, sample rate and bit depth, plays, skips, ratings and dates. A smart crate can hold tracks or whole albums, so "albums I hold in low quality" is one rule, and it can stop at a number, so "the 50 most played" is another.
+        </p>
+        <p>
+          Library health in one place, Phase 3, was going to be built on it, and is the half of the old plan still waiting. It moves to version 3.
+        </p>
+
         <h2>Phase 4: the listening room <span class="badge">SHIPPED</span></h2>
         <p>
           A queue you can actually edit. Resume where you left off. A stats view on the glass. Cheap to build, genuinely fun, and precisely the sort of thing an OLED panel on a piece of imaginary hardware should be doing.
@@ -154,9 +162,6 @@
         </p>
         <p>
           <strong>Loudness normalisation.</strong> A shelf of records ripped across twenty years plays back at twenty different volumes. FFmpeg already ships the analysis, so this is mostly a question of where the numbers get stored and how the player applies them.
-        </p>
-        <p>
-          <strong>Crates that fill themselves, deferred.</strong> Phase 2 on the old plan, and the one piece of it that did not ship. It is deferred on purpose, until there has been more time to think about how it should work. The idea has not changed: a crate that is a rule set instead of a list of paths, sitting where every other crate sits, staying current on its own. What needs thought is the rule language and how a rule crate and a hand-built crate live side by side. It will not be rushed into a point release. Library health in one place, Phase 3, leaned on it (every row in that panel was going to be a smart crate), so it waits with it.
         </p>
 
         <h2>Version 3</h2>

@@ -4,16 +4,17 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.0 (128), 2026-12-14
+## 2.4.0 (129), 2026-12-17
 
-Release candidate 3 of 2.4: small refinements since release candidate 2.
-Unless something turns up, this is what ships as 2.4.0. Beta 4 traded the
-beige of SOUL PLAYER and HIFI STEREO for grey by day. Beta 3 brought the
-Quality column, which shows what you hold in hi-res, lossless and lossy, smart
-crates that fill themselves from rules you write, and the two themes
-themselves. Beta 2 brought interface styles and beta 1 the Simple theme
-editor. Release candidates are offered only to people who turned on Receive
-beta updates.
+Your library by sound quality, crates that fill themselves, and themes you
+can make in a minute. A Quality column sorts what you hold into hi-res,
+lossless and lossy tiers. Smart crates fill themselves from rules you write
+and stay current as you add, tag and play. The new Simple theme editor
+builds a whole theme from a few colours, every theme now has an interface
+style that changes the shape of the keys and panels, and Funhouse, HIFI
+STEREO and SOUL PLAYER join the built-in themes. 2.3.5 never went out as a
+stable release, so Relocate Library, listed under 2.3.5 below, is new in
+this release too.
 
 ### Added
 
@@ -98,20 +99,13 @@ beta updates.
 
 ### Changed
 
-- **SOUL PLAYER and HIFI STEREO, less beige.** By day SOUL PLAYER's case,
-  trays and lists are now light grey, and its meters glow in the green of
-  its keys. HIFI STEREO's lists are a clean grey white where they were
-  cream. The dark looks of both are unchanged.
 - **Built-in themes, polished.** The small keys of Carbon, Cobalt, Llama '97
   dark and Pocket dark print in a colour of their own so they read better,
   and lit keys on Carbon, Cobalt dark and Llama '97 print dark where white
   was hard to read. Cobalt's case is now bead blasted metal. Llama '97 dark
   takes the light skin's gold as its accent.
 - **Saved column layouts are safer.** A layout this version cannot read no
-  longer resets the others. If you go back to an earlier beta after saving
-  a layout with a Quality column, that earlier beta resets your saved
-  layouts.
-
+  longer resets the others.
 - **Llama '97 and Pocket wear Flat Hardware.** Both built-in themes change
   shape with this update. Llama '97's light look is also recoloured after
   the classic skin: a lavender grey case, pale grey keys, black lists in mint
@@ -138,6 +132,11 @@ beta updates.
 
 ### Fixed
 
+- **The Mac's media keys work while a stream plays.** Play/pause, next and
+  previous (the keyboard keys, AirPods and Control Center) did nothing while
+  a radio stream was playing, and Play could open Music instead: CrateDigger
+  never told macOS a stream was on, so macOS believed it was paused. Control
+  Center now shows the stream's title, channel and thumbnail too.
 - **Devices saved by a newer version are kept.** If a later version of
   CrateDigger saved a kind of device this one doesn't know, this version
   now keeps it, instead of losing every saved device the next time it saves
