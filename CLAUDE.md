@@ -26,19 +26,22 @@ scripts/package-app.sh           # assemble dist/CrateDigger.app (bundles ffmpeg
 
 ## Two release lines (read before committing anything)
 
-**2.3.4 shipped from `main` on 2026-11-18** (build 120), promoted from `v2.3`.
-`main` is the stable line, now 2.3.x: it is what the public downloads and what
-every installed copy auto-updates from. Fixes for 2.3.x land on `main`.
+**2.4.0 shipped from `main` on 2026-12-17** (build 129), promoted from `v2.4`
+after four betas and three RCs. `main` is the stable line, now 2.4.x: it is
+what the public downloads and what every installed copy auto-updates from.
+Fixes for 2.4.x land on `main`. 2.3.4 (build 120, 2026-11-18) was the stable
+release before it.
 
-**`v2.4` is the beta branch** (`BETA_BRANCH`) since 2.4.0 beta 1 (build 122,
-2026-11-22), the Simple theme editor's release. It opened the line from
-`v2.3`, where 2.3.5 beta 1 (build 121) was the last beta: `v2.3` now carries
-nothing new, and a 2.3.x fix lands on `main` as a stable patch. Merge `main`
-into `v2.4` before each beta. 2.4.0 reached RC 1 (build 126, 2026-12-10) after
-four betas, and RC 2 (build 127) the same day with the library assistant's
-Settings switch, shipped unannounced; the next step there is the GA
-promotion into `main`, which must also say that 2.3.5's section (it never
-shipped GA) is new. How the 2.3 line got here: 2.3.0 reached RC 1 (build 109) but never
+**`v2.4` is still the beta branch** (`BETA_BRANCH`). After the 2.4.0 GA it
+sits level with `main`, `channel` `""` included; the next beta pressed there
+is 2.4.1 beta 1 (the assistant's themes, album art and artist photos) and
+sets `channel` back to `"BETA"`. How 2.4 got here: beta 1 (build 122,
+2026-11-22) opened the line from `v2.3`, where 2.3.5 beta 1 (build 121,
+Relocate Library) was the last beta and never shipped GA, so the 2.4.0 GA
+said its section was new too. RC 2 and RC 3 carried the library assistant,
+unannounced. The stable staging folder for deltas is the main checkout's
+`dist/updates/`; a press from the `v2-4` worktree copies it in and back.
+How the 2.3 line got here: 2.3.0 reached RC 1 (build 109) but never
 shipped GA and became 2.3.1 (GA build 113, 2026-10-19); 2.3.2 (build 114) was
 a stable patch from `main` the same day; 2.3.3 stopped at RC 1 (build 116)
 when new features arrived and became 2.3.4 (betas 117 to 119, GA with no RC).

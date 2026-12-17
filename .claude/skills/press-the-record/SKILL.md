@@ -197,6 +197,18 @@ any branch except `main`, which it refuses, and stages it in
   promotion. After it, 2.4.1 beta 1 on `v2.4` carries the assistant's
   themes, album art and artist photos
   (`docs/superpowers/specs/2026-12-14-assistant-2-4-1-design.md`).
+- **2.4.0 shipped GA on 2026-12-17 (build 129)**, promoted from `v2.4` after
+  RC 3 with one fix (media keys during a stream). Tag `v2.4.0`, both feeds,
+  five stable deltas (129 from 120, 114, 113, 105, 98). The stable staging
+  folder is the main checkout's `dist/updates/`: the press from the `v2-4`
+  worktree cloned it in, generated the feed, and copied it back. `main` is
+  not checked out anywhere, so the worktree switched to `main` for the stable
+  feed and pushed `HEAD:refs/heads/main` (a push refuses anything but a
+  fast-forward). The Pages deploy of the beta-feed commit failed on a
+  GitHub artifact race ("No artifacts named github-pages"); a
+  `gh workflow run` on `main` fixed it. CodeQL has failed on every run
+  since 2.3.4 and is not a release gate. The next press on `v2.4` is 2.4.1
+  beta 1.
 - **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
   drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
   mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last
