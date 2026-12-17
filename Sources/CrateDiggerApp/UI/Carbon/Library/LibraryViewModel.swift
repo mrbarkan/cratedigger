@@ -681,6 +681,11 @@ final class LibraryViewModel: ObservableObject {
     /// whole of playback showed up as constant background churn.
     var nowPlayingElapsedAnchor: (elapsed: Double, wall: Date, rate: Double)?
 
+    /// The stream thumbnail handed to the system's Now Playing, by URL, and
+    /// the URL being fetched. One at a time: only the stream on the air needs it.
+    var nowPlayingStreamArtwork: (url: URL, image: NSImage)?
+    var nowPlayingStreamArtworkFetch: URL?
+
     /// The Now Playing widget's pictures and slides between feed writes. See
     /// `LibraryViewModel+Widget`.
     var widgetFeedState = WidgetFeedState()
@@ -4469,14 +4474,26 @@ final class LibraryViewModel: ObservableObject {
 
     func radioPublish(state: PlaybackState) {
         playbackState = state
-        // A stream never goes through refreshNowPlayingInfo, so the widget
-        // hears about it here.
-        publishWidgetFeed()
+        // Tell macOS (and, through it, the widget) what the stream is doing.
+        // Without this the system only knew the library track the stream had
+        // paused, so it read CrateDigger as paused and sent the media keys to
+        // Music instead.
+        refreshNowPlayingInfo()
     }
 
     func radioPublish(currentTime: Double, duration: Double) {
+        let lengthArrived = duration != playbackDuration
         playbackCurrentTime = currentTime
         playbackDuration = duration
+        guard isStreamActive else { return }
+        // A video's length lands after it starts playing; the system's
+        // scrubber needs the whole entry again to learn it. A live stream
+        // publishes no length, so its moving window is no reason to.
+        if lengthArrived, selectedStream?.isLive == false {
+            refreshNowPlayingInfo()
+        } else {
+            updateNowPlayingElapsed()
+        }
     }
 
     private func wirePlaybackBindings() {

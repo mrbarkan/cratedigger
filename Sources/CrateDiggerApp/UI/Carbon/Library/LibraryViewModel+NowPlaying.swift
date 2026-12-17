@@ -56,33 +56,84 @@ extension LibraryViewModel {
         center.changePlaybackPositionCommand.isEnabled = false
     }
 
-    /// Push the full now-playing metadata (title/artist/album/artwork/duration).
-    /// Cheap enough to call on every track and play/pause change — artwork comes
-    /// from the same NSCache-backed thumbnail path the mini-player uses.
+    /// Push the full now-playing metadata (title/artist/album/artwork/duration)
+    /// for whatever is on the air: a stream when one is, else the library
+    /// track. `SystemNowPlaying` decides it. Cheap enough to call on every
+    /// track and play/pause change — library art comes from the same
+    /// NSCache-backed thumbnail path the mini-player uses, a stream's
+    /// thumbnail is fetched once and kept.
     func refreshNowPlayingInfo() {
         // After the anchor below moves: the widget's playhead is the anchor.
         defer { publishWidgetFeed() }
         let center = MPNowPlayingInfoCenter.default()
-        guard let track = nowPlayingTrack else {
-            // Nothing local playing (idle, or a radio stream — a follow-up).
+        guard let item = SystemNowPlaying.resolve(
+            stream: isStreamActive ? selectedStream : nil,
+            track: nowPlayingTrack?.track,
+            state: playbackState,
+            currentTime: playbackCurrentTime,
+            duration: playbackDuration
+        ) else {
             center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            nowPlayingElapsedAnchor = nil
             return
         }
 
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: track.track.title,
-            MPMediaItemPropertyArtist: track.track.artist,
-            MPMediaItemPropertyAlbumTitle: track.track.album,
-            MPMediaItemPropertyPlaybackDuration: playbackDuration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: playbackCurrentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: playbackState == .playing ? 1.0 : 0.0,
+            MPMediaItemPropertyTitle: item.title,
+            MPMediaItemPropertyArtist: item.artist,
+            MPNowPlayingInfoPropertyPlaybackRate: item.rate,
+            MPNowPlayingInfoPropertyIsLiveStream: item.isLiveStream,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        if let hash = track.track.artworkHash,
-           let image = artworkService.generateThumbnail(artworkHash: hash, size: CGSize(width: 480, height: 480)) {
+        if let album = item.album { info[MPMediaItemPropertyAlbumTitle] = album }
+        if let duration = item.duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        if let elapsed = item.elapsed { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed }
+        if let image = nowPlayingImage(for: item.artwork) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         center.nowPlayingInfo = info
-        nowPlayingElapsedAnchor = (playbackCurrentTime, Date(), info[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0)
+        // macOS cannot read an app's state from an audio session the way iOS
+        // does; this is the property it documents for it.
+        center.playbackState = item.rate > 0 ? .playing : .paused
+        nowPlayingElapsedAnchor = item.elapsed.map { ($0, Date(), item.rate) }
+    }
+
+    /// The picture for the system's Now Playing, or nil while a stream's
+    /// thumbnail is still on its way (it publishes again when it lands).
+    private func nowPlayingImage(for artwork: SystemNowPlaying.Artwork?) -> NSImage? {
+        switch artwork {
+        case .library(let hash):
+            return artworkService.generateThumbnail(artworkHash: hash, size: CGSize(width: 480, height: 480))
+        case .remote(let url):
+            if let cached = nowPlayingStreamArtwork, cached.url == url { return cached.image }
+            fetchNowPlayingStreamArtwork(url)
+            return nil
+        case nil:
+            return nil
+        }
+    }
+
+    private func fetchNowPlayingStreamArtwork(_ url: URL) {
+        guard nowPlayingStreamArtworkFetch != url else { return }
+        nowPlayingStreamArtworkFetch = url
+        Task { [weak self] in
+            // The shared URL cache usually holds it already, from the radio list.
+            let request = URLRequest(url: url, timeoutInterval: 10)
+            let image: NSImage? = await {
+                guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+                return NSImage(data: data)
+            }()
+            guard let self, self.nowPlayingStreamArtworkFetch == url else { return }
+            self.nowPlayingStreamArtworkFetch = nil
+            guard let image else { return }
+            self.nowPlayingStreamArtwork = (url, image)
+            // Only if that stream is still the one on the air.
+            if self.isStreamActive, self.selectedStream?.thumbnailURL == url.absoluteString {
+                self.refreshNowPlayingInfo()
+            }
+        }
     }
 
     /// Keep the system scrubber honest without per-tick IPC: macOS extrapolates
@@ -91,6 +142,8 @@ extension LibraryViewModel {
     /// (a seek/jump from any path — scrub dial, ±8s, record-divider, radio VOD).
     /// During normal playback the guard never trips and no push happens.
     func updateNowPlayingElapsed() {
+        // A live stream has no playhead to show; its rate moves with its state.
+        if isStreamActive, selectedStream?.isLive != false { return }
         let rate = playbackState == .playing ? 1.0 : 0.0
         if let anchor = nowPlayingElapsedAnchor, rate == anchor.rate {
             let extrapolated = anchor.elapsed + anchor.rate * Date().timeIntervalSince(anchor.wall)
