@@ -76,9 +76,9 @@ let package = Package(
                 // never starts a `.draggable` drag: no browser row could be
                 // dragged to a crate or playlist. The last -platform_version wins.
                 // ponytail: hardcoded SDK version; package-app.sh fails the
-                // build when it stops matching `xcrun --show-sdk-version`.
+                // build when it stops matching `xcrun --sdk macosx --show-sdk-version`.
                 .unsafeFlags(["-Xlinker", "-platform_version", "-Xlinker", "macos",
-                              "-Xlinker", "13.0", "-Xlinker", "27.2"])
+                              "-Xlinker", "13.0", "-Xlinker", "27.3"])
             ]
         ),
         // What the app writes and the Now Playing widget reads: one Codable

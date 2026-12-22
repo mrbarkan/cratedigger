@@ -370,7 +370,9 @@ fi
 # a new Xcode leaves it stale: 2.2.2 shipped stamped 13.0, and in that mode no
 # browser row could be dragged. Bump the version in Package.swift when this fires.
 STAMPED_SDK="$(otool -l "${BINARY_PATH}" | awk '/LC_BUILD_VERSION/ {f=1} f && $1 == "sdk" {print $2; exit}')"
-ACTUAL_SDK="$(xcrun --show-sdk-version)"
+# --sdk macosx, as SwiftPM asks: a bare xcrun can answer with the Command Line
+# Tools' SDK, which is older than Xcode's after an Xcode update.
+ACTUAL_SDK="$(xcrun --sdk macosx --show-sdk-version)"
 if [[ "${STAMPED_SDK}" != "${ACTUAL_SDK}" && "${STAMPED_SDK}.0" != "${ACTUAL_SDK}" && "${STAMPED_SDK}" != "${ACTUAL_SDK}.0" ]]; then
   echo "error: binary is stamped sdk ${STAMPED_SDK} but was built with the ${ACTUAL_SDK} SDK." >&2
   echo "Update the -platform_version flag in Package.swift to ${ACTUAL_SDK}." >&2
