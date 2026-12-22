@@ -21,7 +21,7 @@ public enum MetadataNormalization {
         "compilation", "tcmp", "cpil",
         "tracknumber", "track", "trck",
         "tracktotal", "totaltracks",
-        "discnumber", "disc", "disk", "tpos",
+        "discnumber", "disc", "disk", "tpos", "tpa",
         "disctotal", "totaldiscs",
         "date", "year", "originalyear",
         "genre",
@@ -76,7 +76,7 @@ public enum MetadataNormalization {
         let trackTotal = coalesce(parsedTrack.total, parsedTrackTotal, fallback.trackTotal)
 
         let parsedDisc = parseIndexAndTotal(
-            firstTagValue(in: normalizedTags, keys: ["discnumber", "disc", "disk", "tpos"])
+            firstTagValue(in: normalizedTags, keys: ["discnumber", "disc", "disk", "tpos", "tpa"])
         )
         let parsedDiscTotal = intValue(from: firstTagValue(in: normalizedTags, keys: ["disctotal", "totaldiscs"]))
         let discNumber = coalesce(parsedDisc.number, fallback.discNumber)
@@ -203,7 +203,7 @@ public enum MetadataNormalization {
                 continue
             }
 
-            let normalizedKey = normalizedKey(rawKey)
+            let normalizedKey = probedKey(rawKey)
             if canonicalKeys.contains(normalizedKey) {
                 continue
             }
@@ -229,7 +229,7 @@ public enum MetadataNormalization {
                 continue
             }
 
-            let normalizedKey = normalizedKey(key)
+            let normalizedKey = probedKey(key)
             if normalized[normalizedKey] == nil {
                 normalized[normalizedKey] = cleanedValue
             }
@@ -332,11 +332,15 @@ public enum MetadataNormalization {
         }
     }
 
-    /// A tag's name with case and punctuation dropped. ffprobe adds the
-    /// language to an ID3 comment's name ("comment-eng"), which is dropped too.
+    /// ffprobe's name for a tag. It adds the language to an ID3 comment's
+    /// ("comment-eng").
+    private static func probedKey(_ rawKey: String) -> String {
+        rawKey.wholeMatch(of: #/(?i)comment-[a-z]{3}/#) != nil ? "comment" : normalizedKey(rawKey)
+    }
+
+    /// A tag's name with case and punctuation dropped.
     static func normalizedKey(_ rawKey: String) -> String {
-        if rawKey.wholeMatch(of: #/(?i)comment-[a-z]{3}/#) != nil { return "comment" }
-        return rawKey
+        rawKey
             .lowercased()
             .replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression)
     }

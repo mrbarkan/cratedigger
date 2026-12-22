@@ -3,6 +3,14 @@ import XCTest
 @testable import CrateDiggerCore
 
 final class MetadataNormalizationTests: XCTestCase {
+    /// ffprobe leaves ID3 2.2's disc frame under its own name.
+    func testAnOldDiscFrameIsTheDiscNumber() {
+        let normalized = MetadataNormalization.normalize(formatTags: ["TPA": "2/3"])
+        XCTAssertEqual(normalized.discNumber, 2)
+        XCTAssertEqual(normalized.discTotal, 3)
+        XCTAssertEqual(normalized.customTagPairs, [])
+    }
+
     /// ffprobe names an ID3 comment by its language, "comment-eng", unless the
     /// file left it undefined. One with a name of its own is not the comment.
     func testACommentWithALanguageIsTheComment() {

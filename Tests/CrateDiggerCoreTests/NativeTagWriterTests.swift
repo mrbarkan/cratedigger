@@ -242,22 +242,60 @@ final class NativeTagWriterTests: XCTestCase {
         XCTAssertEqual(after.rest, audio)
     }
 
-    /// A file with only the old 128-byte tag at its end: its values move into
-    /// the new tag, which would otherwise hide them, and it goes.
-    func testAnOldTrailingTagMovesIntoTheNewOne() throws {
-        func field(_ string: String, _ length: Int) -> [UInt8] {
-            Array(string.utf8) + [UInt8](repeating: 0, count: length - string.utf8.count)
+    /// The old 128-byte tag at a file's end.
+    private func v1(title: [UInt8] = [], artist: String = "", album: String = "", year: String = "",
+                    comment: String = "", track: UInt8 = 0, genre: UInt8 = 255) -> [UInt8] {
+        func field(_ bytes: [UInt8], _ length: Int) -> [UInt8] {
+            bytes + [UInt8](repeating: 0, count: length - bytes.count)
         }
-        let v1 = Array("TAG".utf8) + field("Song", 30) + field("Artist", 30) + field("Album", 30)
-            + field("1997", 4) + field("note", 28) + [0, 7] + [17]
-        let after = read(try writing(ConversionMetadata(album: "New"), to: audio + v1))
+        return Array("TAG".utf8) + field(title, 30) + field(Array(artist.utf8), 30) + field(Array(album.utf8), 30)
+            + field(Array(year.utf8), 4) + field(Array(comment.utf8), 28) + [0, track, genre]
+    }
+
+    /// Its values move into the new tag, which would otherwise hide them. It
+    /// stays, with the edited fields changed there too.
+    func testAnOldTrailingTagMovesIntoTheNewOne() throws {
+        let song = Array("Song".utf8)
+        let old = v1(title: song, artist: "Artist", album: "Album", year: "1997", comment: "note", track: 7, genre: 17)
+        let after = read(try writing(ConversionMetadata(album: "New", genre: "Jazz"), to: audio + old))
         XCTAssertEqual(value("TIT2", in: after.frames), "Song")
         XCTAssertEqual(value("TPE1", in: after.frames), "Artist")
         XCTAssertEqual(value("TALB", in: after.frames), "New")
         XCTAssertEqual(value("TYER", in: after.frames), "1997")
         XCTAssertEqual(value("TRCK", in: after.frames), "7")
-        XCTAssertEqual(value("TCON", in: after.frames), "(17)")
-        XCTAssertEqual(after.rest, audio)
+        XCTAssertEqual(value("TCON", in: after.frames), "Jazz")
+        XCTAssertEqual(after.rest, audio + v1(title: song, artist: "Artist", album: "New", year: "1997",
+                                              comment: "note", track: 7))
+    }
+
+    /// A tag holding only a cover or cue points hides nothing yet, so what the
+    /// app shows for the file comes from the old one.
+    func testAnOldTrailingTagIsReadBesideATagWithNoNames() throws {
+        let old = v1(title: Array("Song".utf8), artist: "Artist", album: "Album", genre: 17)
+        let before = [others[0], Frame(id: "TCON", body: text("Dub"))]
+        let bytes = tag(before) + audio + old
+        let after = read(try edited(bytes) { try $0.stripArtwork(from: $1) })
+        XCTAssertEqual(Array(after.frames.prefix(2)), before, "a field the newer tag has is not replaced")
+        XCTAssertEqual(value("TIT2", in: after.frames), "Song")
+        XCTAssertEqual(value("TPE1", in: after.frames), "Artist")
+        XCTAssertEqual(value("TALB", in: after.frames), "Album")
+        XCTAssertEqual(after.rest, audio + old)
+    }
+
+    func testAnOldTrailingTagBesideANamedOneIsOnlyKept() throws {
+        let old = v1(title: Array("Song".utf8), artist: "Artist")
+        let after = read(try writing(ConversionMetadata(year: 2001), to: tag([Frame(id: "TIT2", body: text("T"))]) + audio + old))
+        XCTAssertEqual(after.frames.map(\.id), ["TIT2", "TYER"])
+        XCTAssertEqual(after.rest, audio + v1(title: Array("Song".utf8), artist: "Artist", year: "2001"))
+    }
+
+    func testAnOldTrailingTagInUTF8IsReadAsThat() throws {
+        for (stored, expected) in [(Array("Björk".utf8), "Björk"), ([0x42, 0x6A, 0xF6, 0x72, 0x6B], "Björk"),
+                                   (Array(("a" + String(repeating: "ö", count: 15)).utf8.prefix(30)),
+                                    "a" + String(repeating: "ö", count: 14))] {
+            let after = read(try writing(ConversionMetadata(album: "A"), to: audio + v1(title: stored)))
+            XCTAssertEqual(value("TIT2", in: after.frames), expected)
+        }
     }
 
     // MARK: - ID3: layouts it does not take on
@@ -281,18 +319,58 @@ final class NativeTagWriterTests: XCTestCase {
         XCTAssertEqual(out, bytes)
     }
 
-    /// A new ID3 tag would hide the APE one, and every value in it. ffmpeg
-    /// carries them over.
-    func testAFileWithOnlyAnAPETagGoesToFFmpeg() throws {
+    /// ffmpeg would drop an APE tag, with its ReplayGain and MP3Gain's undo data.
+    func testAnAPETagIsKept() throws {
         let ape = Array("APETAGEX".utf8) + [UInt8](repeating: 0, count: 24)
-        let v1 = Array("TAG".utf8) + [UInt8](repeating: 0, count: 125)
-        for end in [ape, ape + v1] {
-            _ = try edited(audio + end, ffmpegRuns: 1) {
-                try $0.writeMetadata(to: $1, metadata: ConversionMetadata(title: "T"))
+        for start in [[], tag(others)] {
+            for end in [ape, ape + v1(genre: 255)] {
+                let after = read(try writing(ConversionMetadata(genre: "Dub"), to: start + audio + end))
+                XCTAssertEqual(after.rest, audio + end)
             }
         }
-        let after = read(try writing(ConversionMetadata(title: "T"), to: tag(others) + audio + ape))
-        XCTAssertEqual(after.rest, audio + ape, "beside an ID3 tag it is kept")
+    }
+
+    func testBytesBetweenTheTagAndTheAudioAreKept() throws {
+        for gap in [[UInt8](repeating: 0, count: 5000), Array("junk junk junk".utf8)] {
+            let after = read(try writing(ConversionMetadata(title: "T"), to: tag(others) + gap + audio))
+            XCTAssertEqual(Array(after.frames.dropLast()), others)
+            XCTAssertEqual(after.rest, gap + audio)
+        }
+    }
+
+    /// iTunes once padded a three-letter name to four.
+    func testAPaddedFrameNameIsReadAndReplaced() throws {
+        for id in ["TCP ", "TCP\0"] {
+            let before = [Frame(id: id, body: text("0"))] + others
+            XCTAssertEqual(read(try writing(ConversionMetadata(title: "T"), to: tag(before) + audio)).frames.dropLast(),
+                           before[...])
+            let frames = read(try writing(ConversionMetadata(compilation: true), to: tag(before) + audio)).frames
+            XCTAssertEqual(frames.map(\.id), ["TCMP"] + others.map(\.id))
+        }
+    }
+
+    /// The caller hands back what a scan read, which is a list's first entry.
+    func testAListKeepsItsOtherValuesWhenTheFirstIsWrittenBack() throws {
+        let artists = Frame(id: "TPE1", body: text("A\0B"))
+        XCTAssertEqual(read(try writing(ConversionMetadata(artist: "A"), to: tag([artists], version: 4) + audio)).frames, [artists])
+        let changed = read(try writing(ConversionMetadata(artist: "C"), to: tag([artists], version: 4) + audio)).frames
+        XCTAssertEqual(value("TPE1", in: changed), "C")
+    }
+
+    /// ffprobe reads the release date and a leftover TYER as the date too.
+    func testANewYearLeavesNoOtherDateToAnswer() throws {
+        let release = [Frame(id: "TDRC", body: text("1997")), Frame(id: "TDRL", body: text("1995-02-03"))]
+        let set = read(try writing(ConversionMetadata(year: 2001), to: tag(release, version: 4) + audio)).frames
+        XCTAssertEqual(set.map(\.id), ["TDRC"])
+        XCTAssertEqual(value("TDRC", in: set), "2001")
+        let stale = [Frame(id: "TDRC", body: text("1997-06-16")), Frame(id: "TYER", body: text("1980")),
+                     Frame(id: "TDAT", body: text("0101"))]
+        XCTAssertEqual(read(try writing(ConversionMetadata(year: 1997), to: tag(stale, version: 4) + audio)).frames, [stale[0]])
+    }
+
+    func testAnotherTagNamedLikeACommentIsKept() throws {
+        let old = Frame(id: "TXXX", body: text("Comment-Old\0x"))
+        XCTAssertEqual(read(try writing(ConversionMetadata(comment: ""), to: tag([old] + others) + audio)).frames, [old] + others)
     }
 
     // MARK: - ID3: pictures
@@ -353,6 +431,39 @@ final class NativeTagWriterTests: XCTestCase {
         let frames = read(try XCTUnwrap(found["ID3 "])).frames
         XCTAssertEqual(Array(frames.dropLast()), others)
         XCTAssertEqual(value("TIT2", in: frames), "New")
+    }
+
+    /// Writers that miscount are common, and nothing in these is unclear.
+    func testAnAIFFWithAWrongTotalOrNoLastPadIsRead() throws {
+        let body = Array("AIFF".utf8) + chunk("COMM", [UInt8](repeating: 1, count: 18)) + chunk("ID3 ", tag(others))
+            + chunk("SSND", [UInt8](repeating: 3, count: 101))
+        for (size, dropped) in [(body.count + 40, 0), (body.count - 5, 0), (body.count, 1)] {
+            let file = Array("FORM".utf8) + Self.bytes(size, 4) + body.dropLast(dropped)
+            let out = try writing(ConversionMetadata(title: "T"), to: file, ext: "aiff")
+            XCTAssertEqual(Array(out[4..<8]), Self.bytes(out.count - 8, 4))
+            XCTAssertNotNil(Data(out).range(of: Data(chunk("SSND", [UInt8](repeating: 3, count: 101)))))
+            XCTAssertNotNil(Data(out).range(of: Data(others[0].body)))
+        }
+    }
+
+    func testACutOffAIFFLosesNoCuePoints() throws {
+        let sound = chunk("SSND", [UInt8](repeating: 3, count: 100)).dropLast(50)
+        for (frames, ffmpegRuns) in [(others, 0), ([Frame(id: "TIT2", body: text("T"))], 1)] {
+            let bytes = chunk("FORM", Array("AIFF".utf8) + chunk("COMM", [UInt8](repeating: 1, count: 18))
+                              + chunk("ID3 ", tag(frames)) + sound)
+            _ = try edited(bytes, ext: "aiff", ffmpegRuns: ffmpegRuns) { editor, url in
+                let write = { try editor.writeMetadata(to: url, metadata: ConversionMetadata(title: "T")) }
+                if ffmpegRuns == 0 { XCTAssertThrowsError(try write()) } else { _ = try write() }
+            }
+        }
+    }
+
+    /// What `ffmpeg -f aiff -` pipes out: no size, so nowhere to say the tag is.
+    func testAnAIFFWithNoSizeIsLeftToFFmpeg() throws {
+        let bytes = Array("FORM".utf8) + [0, 0, 0, 0] + Array("AIFF".utf8) + chunk("SSND", [1, 2])
+        _ = try edited(bytes, ext: "aiff", ffmpegRuns: 1) {
+            try $0.writeMetadata(to: $1, metadata: ConversionMetadata(title: "T"))
+        }
     }
 
     // MARK: - MP4
@@ -470,9 +581,67 @@ final class NativeTagWriterTests: XCTestCase {
 
     func testABrokenSizeIsRefusedNotTrusted() throws {
         let huge = Self.bytes(1, 4) + Array("free".utf8) + [0x7F] + [UInt8](repeating: 0xFF, count: 7)
-        let bytes = mp4(ilst: box("©nam", data([65])), moovFirst: true) + huge
-        let out = try edited(bytes, ext: "m4a") { editor, url in
-            XCTAssertThrowsError(try editor.writeMetadata(to: url, metadata: ConversionMetadata(title: "T")))
+        _ = try edited(huge + mp4(ilst: nil, moovFirst: true), ext: "m4a", ffmpegRuns: 1) {
+            try $0.writeMetadata(to: $1, metadata: ConversionMetadata(title: "T"))
+        }
+    }
+
+    func testBytesAfterTheLastBoxAreKept() throws {
+        let junk = Array("TAG".utf8) + [UInt8](repeating: 9, count: 125)
+        let out = try writing(ConversionMetadata(title: "T"),
+                              to: mp4(ilst: freeform("iTunSMPB", "x"), moovFirst: true) + junk, ext: "m4a")
+        XCTAssertEqual(Array(out.suffix(128)), junk)
+        try assertPlayable(Array(out.dropLast(128)))
+    }
+
+    /// `udta` boxes as given, in front of the same track.
+    private func mp4(udtas: [[UInt8]], extra: [UInt8] = []) -> [UInt8] {
+        let ftyp = box("ftyp", Array("M4A \0\0\0\0".utf8))
+        let mdat = box("mdat", samples)
+        let at = ftyp.count + 8
+        let table = box("stco", [0, 0, 0, 0] + Self.bytes(2, 4) + Self.bytes(at, 4) + Self.bytes(at + 32, 4))
+        let trak = box("trak", box("mdia", box("minf", box("stbl", table))))
+        return ftyp + mdat + box("moov", trak + udtas.flatMap { box("udta", $0) } + extra)
+    }
+    private func meta(_ ilsts: [[UInt8]]) -> [UInt8] {
+        let hdlr = box("hdlr", [UInt8](repeating: 0, count: 8) + Array("mdirappl".utf8) + [UInt8](repeating: 0, count: 9))
+        return box("meta", [0, 0, 0, 0] + hdlr + ilsts.flatMap { box("ilst", $0) })
+    }
+
+    func testTagsInASecondUserBoxAreTheOnesEdited() throws {
+        let name = box("©nam", data([65]))
+        let out = try writing(ConversionMetadata(title: "New"),
+                              to: mp4(udtas: [box("chpl", [5, 5]), meta([name])]), ext: "m4a")
+        let udtas = boxes(try XCTUnwrap(child(["moov"], of: out))).filter { $0.type == "udta" }
+        XCTAssertEqual(udtas.map(\.body), [box("chpl", [5, 5]), meta([box("©nam", data(Array("New".utf8)))])])
+    }
+
+    /// QuickTime keeps its own title beside the iTunes tags, and readers take
+    /// either.
+    func testAQuickTimeCopyOfAnEditedFieldGoes() throws {
+        let quickTime = box("©nam", [0, 1, 0, 0, 65]), artist = box("©ART", [0, 1, 0, 0, 66])
+        let out = try writing(ConversionMetadata(title: ""), to: mp4(udtas: [quickTime + artist]), ext: "m4a")
+        XCTAssertEqual(child(["moov", "udta", "©nam"], of: out), nil)
+        XCTAssertEqual(child(["moov", "udta", "©ART"], of: out), [0, 1, 0, 0, 66])
+    }
+
+    func testTwoSetsOfTagsAreLeftToFFmpeg() throws {
+        let name = box("©nam", data([65]))
+        for file in [mp4(udtas: [meta([name, name])]), mp4(udtas: [meta([name]) + meta([name])]),
+                     mp4(udtas: [meta([name]), meta([name])]), mp4(udtas: [meta([name])], extra: meta([name])),
+                     mp4(udtas: [], extra: box("cmov", [1, 2, 3, 4]))] {
+            _ = try edited(file, ext: "m4a", ffmpegRuns: 1) {
+                try $0.writeMetadata(to: $1, metadata: ConversionMetadata(title: "T"))
+            }
+        }
+    }
+
+    /// The cover edits' ffmpeg commands take the audio only.
+    func testAVideoItCannotReadIsLeftAlone() throws {
+        let hdlr = box("hdlr", [UInt8](repeating: 0, count: 8) + Array("vide".utf8) + [UInt8](repeating: 0, count: 13))
+        let bytes = mp4(udtas: [], extra: box("trak", box("mdia", hdlr))) + box("moof", [1, 2, 3, 4])
+        let out = try edited(bytes, ext: "mp4") { editor, url in
+            XCTAssertThrowsError(try editor.stripArtwork(from: url))
         }
         XCTAssertEqual(out, bytes)
     }

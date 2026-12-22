@@ -3,6 +3,19 @@ import XCTest
 
 final class ConversionMetadataHandEditTests: XCTestCase {
 
+    /// The library's record holds guesses and first values, so what the user
+    /// did not touch is not written.
+    func testOnlyChangedFieldsGoToTheFile() {
+        let original = ConversionMetadata(title: "T", artist: "A", trackNumber: 3, trackTotal: 9, discNumber: 1,
+                                          year: 1997, genre: "Folk", comment: "c")
+        var edited = original
+        edited.title = "New"
+        edited.trackTotal = 10
+        edited.comment = ""
+        XCTAssertEqual(edited.changedFields(since: original),
+                       ConversionMetadata(title: "New", trackNumber: 3, trackTotal: 10, comment: ""))
+    }
+
     func testEmptiedTextIsMarkedForTheWriterAndUntouchedStaysNil() {
         let original = ConversionMetadata(title: "T", genre: "House", comment: "rip")
         let edited = ConversionMetadata(title: "T")

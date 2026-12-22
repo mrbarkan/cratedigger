@@ -77,7 +77,10 @@ struct ID3Tag {
             if body[at] == 0 { return body[at...].allSatisfy { $0 == 0 } ? frames : nil }
             guard at + frameHeader <= body.count else { return nil }
             let id = body[at..<at + idLength]
-            guard id.allSatisfy({ (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) }) else { return nil }
+            // iTunes once padded 2.2's three-letter names to four ("TCP ").
+            let isPadded = idLength == 4 && [0, 0x20].contains(body[at + 3])
+            guard (isPadded ? id.dropLast() : id)
+                .allSatisfy({ (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) }) else { return nil }
             let sizeBytes = body[at + idLength..<at + 2 * idLength]
             guard let size = synchsafeSizes ? synchsafe(sizeBytes) : integer(sizeBytes),
                   at + frameHeader + size <= body.count else { return nil }
@@ -134,21 +137,31 @@ struct ID3Tag {
 
     private mutating func set(_ id: String, _ value: String?, copies: Set<String>) {
         guard let value else { return }
-        let id = name(id)
-        replace(where: { $0.id == id }, with: textFrame(id, value))
         removeFreeText(named: copies)
+        let padded = Self.names22[id].map { [$0 + " ", $0 + "\0"] } ?? []
+        let id = name(id)
+        let current = frames.filter { $0.id == id || padded.contains($0.id) }
+        // A frame can hold a list, of which a scan reads the first: written
+        // back unchanged, it must not cost the others.
+        if current.count == 1, current[0].id == id,
+           text(of: current[0])?.split(separator: "\0").first.map(String.init) == value { return }
+        replace(where: { $0.id == id || padded.contains($0.id) }, with: textFrame(id, value))
     }
 
-    /// A date that already starts with the year keeps its month and day; those
-    /// of another year go with it. The original release year is another field.
+    /// A date that already starts with the year keeps its month and day. Every
+    /// other one goes, since any of them can be read as the year. The original
+    /// release year is another field.
     private mutating func setYear(_ year: String) {
         let main = name(version == 4 ? "TDRC" : "TYER")
-        let dates = Set(["TYER", "TDAT", "TIME", "TRDA", "TDRC"].map(name))
-        let hasYear = frames.contains { $0.id == main && (text(of: $0) ?? "").hasPrefix(year) }
-        if !hasYear {
-            frames.removeAll { dates.contains($0.id) && $0.id != main }
-            replace(where: { $0.id == main }, with: textFrame(main, year))
+        let dates = Set(["TYER", "TDRC", "TDRL"].map(name))
+        let wrong = Set(frames.filter { dates.contains($0.id) && !(text(of: $0) ?? "").hasPrefix(year) }.map(\.id))
+        let hasYear = frames.contains { $0.id == main } && !wrong.contains(main)
+        if !hasYear || !wrong.isEmpty {
+            // Days and times kept apart from the year they belong to.
+            let parts = Set(["TDAT", "TIME", "TRDA"].map(name))
+            frames.removeAll { parts.contains($0.id) || (wrong.contains($0.id) && $0.id != main) }
         }
+        if !hasYear { replace(where: { $0.id == main }, with: textFrame(main, year)) }
         removeFreeText(named: ["date", "year"])
     }
 
@@ -158,8 +171,8 @@ struct ID3Tag {
         let id = name("COMM")
         let before = self
         func isPlain(_ frame: Frame) -> Bool {
-            guard frame.id == id, let payload = before.payload(of: frame), payload.count > 4 else { return false }
-            return before.described(payload, from: 4)?.name.isEmpty ?? false
+            guard frame.id == id, let payload = before.payload(of: frame), payload.count >= 4 else { return false }
+            return before.described(payload, from: 4)?.name.isEmpty ?? true
         }
         let language = frames.first(where: isPlain).flatMap { payload(of: $0) }.map { Array($0[1..<4]) }
         let clean = MetadataNormalization.sanitizedTagValue(comment)
@@ -189,33 +202,30 @@ struct ID3Tag {
         frames.removeAll { $0.id == id }
     }
 
-    /// Takes in the 128-byte ID3v1 tag of a file that has no other. Players and
-    /// ffprobe stop reading it once there is a newer one.
-    mutating func adopt(id3v1 bytes: [UInt8]) {
-        guard bytes.count == 128 else { return }
-        func field(_ range: Range<Int>) -> String {
-            let value = bytes[range].prefix { $0 != 0 }
-            return (String(bytes: value, encoding: .isoLatin1) ?? "").trimmingCharacters(in: .whitespaces)
+    /// Takes in what only the old tag says, when this one names nothing: the old
+    /// one is what the file shows until a newer one does.
+    mutating func adopt(_ old: ID3v1Tag) {
+        guard !frames.contains(where: { ["TIT2", "TPE1", "TALB"].map(name).contains($0.id) }) else { return }
+        func has(_ ids: String...) -> Bool { frames.contains { ids.map(name).contains($0.id) } }
+        func add(_ id: String, _ value: String?) {
+            if !has(id), let frame = value.flatMap({ textFrame(name(id), $0) }) { frames.append(frame) }
         }
-        func add(_ id: String, _ value: String) {
-            if let frame = textFrame(name(id), value) { frames.append(frame) }
-        }
-        add("TIT2", field(3..<33))
-        add("TPE1", field(33..<63))
-        add("TALB", field(63..<93))
-        if !field(93..<97).isEmpty { setYear(field(93..<97)) }
-        if !field(97..<125).isEmpty { setComment(field(97..<125)) }
-        if bytes[125] == 0, bytes[126] != 0 { add("TRCK", String(bytes[126])) }
-        if bytes[127] != 255 { add("TCON", "(\(bytes[127]))") }
+        add("TIT2", old.title)
+        add("TPE1", old.artist)
+        add("TALB", old.album)
+        add("TRCK", old.track.map(String.init))
+        add("TCON", old.genre.map { "(\($0))" })
+        if !old.year.isEmpty, !has("TYER", "TDRC", "TDRL") { setYear(old.year) }
+        if !old.comment.isEmpty, !has("COMM") { setComment(old.comment) }
     }
 
-    /// Whether a tag that could not be read holds what a rewrite by ffmpeg would
-    /// throw away.
-    static func holdsOtherAppsData(_ bytes: [UInt8]) -> Bool {
-        let ids = ["GEOB", "POPM", "UFID", "PRIV", "WXXX", "RVA2"]
-            + (bytes.count > 3 && bytes[3] == 2 ? ["GEO", "POP", "UFI"] : [])
-        let data = Data(bytes)
-        return ids.contains { data.range(of: Data($0.utf8)) != nil }
+    /// Whether the bytes of a tag hold what a rewrite by ffmpeg would drop.
+    static func holdsOtherAppsData(_ bytes: Data) -> Bool {
+        let names = bytes.dropFirst(3).first == 2
+            ? ["GEO", "POP", "UFI", "RVA", "CNT", "SLT", "MCI", "WXX"]
+            : ["GEOB", "POPM", "UFID", "PRIV", "RVA2", "RVAD", "PCNT", "SYLT", "MCDI", "WXXX",
+               "WOAR", "WOAF", "WOAS", "WORS", "WPAY", "WPUB", "WCOM", "WCOP"]
+        return names.contains { bytes.range(of: Data($0.utf8)) != nil }
     }
 
     // MARK: - Frames

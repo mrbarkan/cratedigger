@@ -15,9 +15,10 @@ enum NativeTagWriter {
     }
 
     enum Failure: Error {
-        /// A layout this does not take on. `losesData` when the file holds what
-        /// a rewrite by ffmpeg would drop, so that is no way out either.
-        case unsupported(losesData: Bool)
+        /// A layout this does not take on, for ffmpeg to rewrite.
+        case unsupported
+        /// The same, but the file holds what ffmpeg would drop.
+        case wouldLoseData
         case unusableCover
     }
 
@@ -38,13 +39,38 @@ enum NativeTagWriter {
         let file = try SourceFile(source)
         defer { file.close() }
         let parts: [Part]
-        switch container(of: source) {
-        case .mpeg: parts = try mpegParts(file, metadata, picture)
-        case .aiff: parts = try aiffParts(file, metadata, picture)
-        case .mp4: parts = try mp4Parts(file, metadata, picture)
-        case nil: throw Failure.unsupported(losesData: false)
+        do {
+            switch container(of: source) {
+            case .mpeg: parts = try mpegParts(file, metadata, picture)
+            case .aiff: parts = try aiffParts(file, metadata, picture)
+            case .mp4: parts = try mp4Parts(file, metadata, picture)
+            case nil: throw Failure.unsupported
+            }
+        } catch Failure.unsupported {
+            throw try holdsWhatFFmpegDrops(source) ? Failure.wouldLoseData : Failure.unsupported
         }
         try write(parts, of: file, to: destination)
+    }
+
+    /// Looks through a file whose layout could not be followed, for what is
+    /// certain wherever it lies: an ID3 tag with another app's frames, one of
+    /// iTunes' free-form items, or video, which the cover edits leave out.
+    private static func holdsWhatFFmpegDrops(_ url: URL) throws -> Bool {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        func any(_ mark: String, _ test: (Int) -> Bool) -> Bool {
+            var from = data.startIndex
+            while let found = data.range(of: Data(mark.utf8), in: from..<data.endIndex) {
+                if test(found.lowerBound) { return true }
+                from = found.upperBound
+            }
+            return false
+        }
+        func has(_ type: String, at start: Int) -> Bool { data.dropFirst(start).starts(with: Array(type.utf8)) }
+        return any("ID3") { start in
+            let header = [UInt8](data.dropFirst(start).prefix(ID3Tag.headerSize))
+            guard let size = ID3Tag.totalSize(header: header), (2...4).contains(header[3]) else { return false }
+            return ID3Tag.holdsOtherAppsData(Data(data.dropFirst(start).prefix(size)))
+        } || any("----") { has("mean", at: $0 + 8) } || any("hdlr") { has("vide", at: $0 + 12) }
     }
 
     // MARK: - Copying
@@ -107,56 +133,51 @@ enum NativeTagWriter {
         case .keep: break
         case .remove: tag.removePictures()
         case .front(let image):
-            guard let format = CoverImageFormat(image) else { throw Failure.unusableCover }
+            // 2.2 has names for these two only.
+            guard let format = CoverImageFormat(image), tag.version > 2 || [.jpeg, .png].contains(format) else {
+                throw Failure.unusableCover
+            }
             tag.setFrontCover(image, format: format)
         }
     }
 
     private static func serialized(_ tag: ID3Tag) throws -> [UInt8] {
         guard !tag.frames.isEmpty else { return [] }
-        guard let bytes = tag.serialized() else { throw Failure.unsupported(losesData: true) }
+        // Only a picture is ever that large.
+        guard let bytes = tag.serialized() else { throw Failure.unusableCover }
         return bytes
     }
 
-    /// MP3 and raw AAC: an ID3 tag, the audio, and maybe an old 128-byte tag.
+    /// MP3 and raw AAC: an ID3 tag, the audio, and maybe an old 128-byte tag. An
+    /// APE tag counts as audio: it is copied.
     private static func mpegParts(_ file: SourceFile, _ metadata: ConversionMetadata, _ picture: Picture) throws -> [Part] {
         var tag = ID3Tag()
         var audioStart = 0
-        var tagBytes: [UInt8] = []
         let header = try file.read(0..<ID3Tag.headerSize)
         if header.starts(with: Array("ID3".utf8)) {
-            let size = ID3Tag.totalSize(header: header) ?? file.size
-            tagBytes = try file.read(0..<size)
-            guard size < file.size, let read = ID3Tag(tagBytes) else {
-                throw Failure.unsupported(losesData: ID3Tag.holdsOtherAppsData(tagBytes))
-            }
+            guard let size = ID3Tag.totalSize(header: header), size < file.size,
+                  let read = ID3Tag(try file.read(0..<size)) else { throw Failure.unsupported }
             tag = read
             audioStart = size
         }
 
-        let next = try file.read(audioStart..<audioStart + 4096)
-        let audio = next.drop { $0 == 0 }
-        guard audio.count >= 2, audio[audio.startIndex] == 0xFF, audio[audio.startIndex + 1] & 0xE0 == 0xE0 else {
-            // A second tag, or not MPEG audio at all.
-            let second = try ID3Tag.totalSize(header: next).map { try file.read(audioStart..<audioStart + $0) } ?? []
-            throw Failure.unsupported(losesData: ID3Tag.holdsOtherAppsData(tagBytes) || ID3Tag.holdsOtherAppsData(second))
-        }
+        // Without a tag, a file that does not open with audio is another kind
+        // under this name. After one, taggers leave zeros and junk behind.
+        let next = try file.read(audioStart..<audioStart + (audioStart == 0 ? 4096 : 1 << 16))
+        let candidates = audioStart == 0 ? next.drop { $0 == 0 }.prefix(2) : next[...]
+        let isAudio = zip(candidates, candidates.dropFirst()).contains { $0 == 0xFF && $1 & 0xE0 == 0xE0 }
+        let hasSecondTag = next.drop { $0 == 0 }.starts(with: Array("ID3".utf8))
+        guard isAudio, !hasSecondTag else { throw Failure.unsupported }
 
         var audioEnd = file.size
-        let last = try file.read(max(audioStart, file.size - 128)..<file.size)
-        if last.count == 128, last.starts(with: Array("TAG".utf8)) {
-            // It cannot hold the new values, and old players would show the old.
-            audioEnd -= 128
+        var old = ID3v1Tag(try file.read(max(audioStart, file.size - ID3v1Tag.size)..<file.size))
+        if let old {
+            audioEnd -= ID3v1Tag.size
+            tag.adopt(old)
         }
-        if tag.frames.isEmpty {
-            // A new ID3 tag would hide an APE one. ffmpeg carries its values over.
-            guard try !file.read(max(audioStart, audioEnd - 32)..<audioEnd).starts(with: Array("APETAGEX".utf8)) else {
-                throw Failure.unsupported(losesData: false)
-            }
-            if audioEnd < file.size { tag.adopt(id3v1: last) }
-        }
+        old?.apply(metadata)
         try edit(&tag, metadata, picture)
-        return [.bytes(try serialized(tag)), .copy(audioStart..<audioEnd)]
+        return [.bytes(try serialized(tag)), .copy(audioStart..<audioEnd), .bytes(old?.bytes ?? [])]
     }
 
     /// AIFF: chunks in a FORM, one of them an ID3 tag.
@@ -164,10 +185,10 @@ enum NativeTagWriter {
         let header = try file.read(0..<12)
         guard header.count == 12, header.starts(with: Array("FORM".utf8)),
               ["AIFF", "AIFC"].contains(String(decoding: header[8..<12], as: UTF8.self)) else {
-            throw Failure.unsupported(losesData: false)
+            throw Failure.unsupported
         }
-        let end = 8 + ByteOrder.integer(header[4..<8])
-        guard end <= file.size else { throw Failure.unsupported(losesData: true) }
+        // The stated size is often a little off, so the chunks decide.
+        let end = min(8 + ByteOrder.integer(header[4..<8]), file.size)
 
         var parts: [Part] = []
         var size = 4
@@ -181,20 +202,18 @@ enum NativeTagWriter {
         }
         var tag = ID3Tag()
         var tagIndex: Int?
+        var seen: Set<String> = []
         var at = 12
-        while at < end {
+        while at < end, file.size - at >= 8 {
             let chunk = try file.read(at..<at + 8)
-            guard chunk.count == 8 else { throw Failure.unsupported(losesData: true) }
             let id = String(decoding: chunk[0..<4], as: UTF8.self)
             let length = ByteOrder.integer(chunk[4..<8])
             let next = at + 8 + length
-            guard next <= end else { throw Failure.unsupported(losesData: true) }
+            guard chunk[0..<4].allSatisfy({ (0x20...0x7E).contains($0) }), next <= file.size else { throw Failure.unsupported }
+            seen.insert(id)
             switch id {
             case "ID3 ":
-                let bytes = try file.read(at + 8..<next)
-                guard tagIndex == nil, let read = ID3Tag(bytes) else {
-                    throw Failure.unsupported(losesData: ID3Tag.holdsOtherAppsData(bytes))
-                }
+                guard tagIndex == nil, let read = ID3Tag(try file.read(at + 8..<next)) else { throw Failure.unsupported }
                 tag = read
                 tagIndex = parts.count
             // AIFF's own title and comment, read after the ID3 ones.
@@ -204,6 +223,7 @@ enum NativeTagWriter {
             }
             at = next + length % 2
         }
+        guard seen.isSuperset(of: ["COMM", "SSND"]) else { throw Failure.unsupported }
 
         try edit(&tag, metadata, picture)
         var bytes = try serialized(tag)
@@ -213,9 +233,9 @@ enum NativeTagWriter {
             parts.insert(.bytes(bytes), at: tagIndex ?? parts.endIndex)
             size += bytes.count
         }
-        guard size <= Int(UInt32.max) else { throw Failure.unsupported(losesData: true) }
+        guard size <= Int(UInt32.max) else { throw Failure.unsupported }
         parts.insert(.bytes(Array(header[0..<4]) + ByteOrder.big(size, bytes: 4) + Array(header[8..<12])), at: 0)
-        if end < file.size { parts.append(.copy(min(end + end % 2, file.size)..<file.size)) }
+        if at < file.size { parts.append(.copy(at..<file.size)) }
         return parts
     }
 
@@ -223,30 +243,27 @@ enum NativeTagWriter {
 
     private static func mp4Parts(_ file: SourceFile, _ metadata: ConversionMetadata, _ picture: Picture) throws -> [Part] {
         var moovRange: Range<Int>?
-        var isFragmented = false
+        var hasAudio = false
         var at = 0
         while file.size - at >= 8 {
-            guard let header = MP4Tags.Box.header(try file.read(at..<at + 16)[...]) else {
-                throw Failure.unsupported(losesData: true)
-            }
-            let size = header.size ?? file.size - at
+            let header = MP4Tags.Box.header(try file.read(at..<at + 16)[...])
+            if header?.type == "mdat" { hasAudio = true }
+            let size = header.map { $0.size ?? file.size - at }
             // Compared before adding: a broken size can be near Int.max.
-            guard size <= file.size - at else { throw Failure.unsupported(losesData: true) }
-            let end = at + size
-            if header.type == "moov" {
-                guard moovRange == nil, header.headerSize == 8, header.size != nil else {
-                    throw Failure.unsupported(losesData: true)
-                }
-                moovRange = at..<end
+            guard let header, let size, size <= file.size - at else {
+                // Bytes after the last box, or a file cut short: copied as they are.
+                if moovRange != nil, hasAudio { break }
+                throw Failure.unsupported
             }
-            if header.type == "moof" { isFragmented = true }
-            at = end
+            guard header.type != "moof" else { throw Failure.unsupported }
+            if header.type == "moov" {
+                guard moovRange == nil, header.headerSize == 8, header.size != nil else { throw Failure.unsupported }
+                moovRange = at..<at + size
+            }
+            at += size
         }
-        guard let moovRange else { throw Failure.unsupported(losesData: false) }
-
+        guard let moovRange else { throw Failure.unsupported }
         let moov = MP4Tags.Box(type: "moov", bytes: try file.read(moovRange), headerSize: 8)
-        let unsupported = Failure.unsupported(losesData: Data(moov.bytes).range(of: Data("----".utf8)) != nil)
-        guard !isFragmented else { throw unsupported }
 
         var cover: (bytes: [UInt8], kind: Int)?
         if case .front(let image) = picture {
@@ -260,7 +277,7 @@ enum NativeTagWriter {
         }
         guard let edited, edited.bytes.count <= Int(UInt32.max),
               let shifted = MP4Tags.shifting(moov: edited, positionsFrom: moovRange.upperBound, notIn: moovRange,
-                                             by: edited.bytes.count - moovRange.count) else { throw unsupported }
+                                             by: edited.bytes.count - moovRange.count) else { throw Failure.unsupported }
         return [.copy(0..<moovRange.lowerBound), .bytes(shifted.bytes), .copy(moovRange.upperBound..<file.size)]
     }
 }

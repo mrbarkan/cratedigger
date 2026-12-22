@@ -63,26 +63,42 @@ struct MP4Tags {
     }
 
     private(set) var items: [Box]
+    /// The types an edit set or removed.
+    private var edited: Set<String> = []
+
+    private init(items: [Box]) { self.items = items }
 
     // MARK: - Finding them
 
     /// `moov` with its tag items edited, everything else as it was. Nil when
     /// the layout is not one this can rebuild.
     static func editing(moov: Box, _ edit: (inout MP4Tags) -> Void) -> Box? {
-        guard case (var moovBoxes, let moovTail)? = Box.split(moov.body) else { return nil }
-        let udtaIndex = moovBoxes.firstIndex { $0.type == "udta" }
-        guard case (var udtaBoxes, let udtaTail)? = udtaIndex.map({ Box.split(moovBoxes[$0].body) }) ?? .some(([], [])) else { return nil }
+        guard case (var moovBoxes, let moovTail)? = Box.split(moov.body),
+              !moovBoxes.contains(where: { $0.type == "meta" }) else { return nil }
+        var userBoxes: [(index: Int, boxes: [Box], tail: [UInt8])] = []
+        for (index, box) in moovBoxes.enumerated() where box.type == "udta" {
+            guard let (boxes, tail) = Box.split(box.body) else { return nil }
+            userBoxes.append((index, boxes, tail))
+        }
+        // Two sets of tags would answer for each other.
+        guard userBoxes.flatMap(\.boxes).filter({ $0.type == "meta" }).count <= 1 else { return nil }
+        if userBoxes.isEmpty {
+            userBoxes = [(moovBoxes.count, [], [])]
+            moovBoxes.append(Box("udta", []))
+        }
+        let user = userBoxes.firstIndex { $0.boxes.contains { $0.type == "meta" } } ?? 0
+        let metaIndex = userBoxes[user].boxes.firstIndex { $0.type == "meta" }
 
-        let metaIndex = udtaBoxes.firstIndex { $0.type == "meta" }
         // Four bytes of version and flags come first, which QuickTime leaves out.
         var metaStart: [UInt8] = [0, 0, 0, 0]
         var metaBoxes = [Box("hdlr", [UInt8](repeating: 0, count: 8) + Array("mdirappl".utf8) + [UInt8](repeating: 0, count: 9))]
         var metaTail: [UInt8] = []
         if let metaIndex {
-            let body = udtaBoxes[metaIndex].body
+            let body = userBoxes[user].boxes[metaIndex].body
             let isPlain = Box.header(body)?.type == "hdlr"
             metaStart = isPlain ? [] : Array(body.prefix(4))
             guard let split = Box.split(body.dropFirst(metaStart.count)),
+                  split.boxes.filter({ $0.type == "ilst" }).count <= 1,
                   let handler = split.boxes.first(where: { $0.type == "hdlr" })?.body,
                   handler.dropFirst(8).starts(with: Array("mdir".utf8)) else { return nil }
             (metaBoxes, metaTail) = split
@@ -97,8 +113,12 @@ struct MP4Tags {
             if let index { boxes[index] = box } else { boxes.append(box) }
         }
         put(Box("ilst", Box.join(tags.items, tail)), at: ilstIndex, in: &metaBoxes)
-        put(Box("meta", metaStart + Box.join(metaBoxes, metaTail)), at: metaIndex, in: &udtaBoxes)
-        put(Box("udta", Box.join(udtaBoxes, udtaTail)), at: udtaIndex, in: &moovBoxes)
+        put(Box("meta", metaStart + Box.join(metaBoxes, metaTail)), at: metaIndex, in: &userBoxes[user].boxes)
+        for (index, boxes, tail) in userBoxes {
+            // QuickTime keeps a title and the like here, outside the tags.
+            let kept = boxes.filter { !tags.edited.contains($0.type) }
+            moovBoxes[index] = Box("udta", Box.join(kept, tail))
+        }
         return Box("moov", Box.join(moovBoxes, moovTail))
     }
 
@@ -110,8 +130,8 @@ struct MP4Tags {
             switch box.type {
             case "moov", "trak", "mdia", "minf", "stbl":
                 guard let (boxes, tail) = Box.split(box.body),
-                      // Fragments and encryption keep positions elsewhere too.
-                      !boxes.contains(where: { ["saio", "mvex"].contains($0.type) }) else { return nil }
+                      // Fragments, encryption and a compressed moov keep positions elsewhere.
+                      !boxes.contains(where: { ["saio", "mvex", "cmov"].contains($0.type) }) else { return nil }
                 var shifted: [Box] = []
                 for child in boxes {
                     guard let child = shift(child) else { return nil }
@@ -158,10 +178,10 @@ struct MP4Tags {
             let current = items.first { $0.type == "\u{A9}day" }.flatMap(Self.text)
             set("\u{A9}day", current?.hasPrefix(year) == true ? current : year, copies: ["date", "year"])
         }
-        if let number = metadata.trackNumber {
+        if let number = metadata.trackNumber, number <= Int(UInt16.max) {
             set("trkn", kind: 0, Self.pair(number, metadata.trackTotal) + [0, 0], copies: TagPair.trackKeys)
         }
-        if let number = metadata.discNumber {
+        if let number = metadata.discNumber, number <= Int(UInt16.max) {
             set("disk", kind: 0, Self.pair(number, metadata.discTotal), copies: TagPair.discKeys)
         }
         if let compilation = metadata.compilation {
@@ -184,6 +204,7 @@ struct MP4Tags {
 
     /// An empty value removes the item.
     private mutating func set(_ type: String, kind: Int, _ value: [UInt8], copies: Set<String>) {
+        edited.insert(type)
         let at = items.firstIndex { $0.type == type }
         items.removeAll { $0.type == type }
         if !value.isEmpty {

@@ -3448,6 +3448,7 @@ final class LibraryViewModel: ObservableObject {
         let edited = newMetadata.keepingUnremovableNumbers(of: original)
         let numbersKept = edited != newMetadata
         let tagsToWrite = edited.markingClearedText(since: original)
+        let fileChanges = tagsToWrite.changedFields(since: original)
         let stored = edited.withoutEmptyText
 
         let updatedTrack = AudioTrack(
@@ -3498,7 +3499,7 @@ final class LibraryViewModel: ObservableObject {
         // queue so batch saves stream one ffmpeg at a time, not a burst.
         Self.tagWriteQueue.async { [weak self] in
             do {
-                try editor.writeMetadata(to: sourceURL, metadata: tagsToWrite)
+                try editor.writeMetadata(to: sourceURL, metadata: fileChanges)
             } catch {
                 DispatchQueue.main.async {
                     self?.appAlert = .error(title: "Save Failed", message: error.localizedDescription)
@@ -3506,7 +3507,7 @@ final class LibraryViewModel: ObservableObject {
                 }
                 return
             }
-            let unstorable = MetadataEditorService.unstorableFields(of: tagsToWrite, in: sourceURL)
+            let unstorable = MetadataEditorService.unstorableFields(of: fileChanges, in: sourceURL)
             DispatchQueue.main.async {
                 guard let self else { return }
                 var notes: [String] = []

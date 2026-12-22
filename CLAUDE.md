@@ -370,10 +370,17 @@ nil leaves a field alone, `""` removes it.
   tag the edit does not name byte for byte. ffmpeg rebuilds the whole tag and
   drops what it does not know: Serato and Traktor cue points, ratings, track ids,
   ReplayGain and gapless data. Never send these formats to ffmpeg for a tag edit.
-- **Parsing is strict.** A layout it can't account for is refused whole:
-  `Failure.unsupported(losesData:)` goes to ffmpeg when there is nothing to lose,
-  and otherwise fails with the file untouched. Do not make a parser skip what it
-  does not understand; that is how tags get lost.
+- **Parsing is strict.** A layout it can't account for is refused whole. It goes
+  to ffmpeg (`Failure.unsupported`) unless the file holds what ffmpeg would drop:
+  another app's frames, iTunes' free-form items or video. Then it is left
+  untouched and the user is told (`wouldLoseData`). Do not make a parser skip
+  what it does not understand; that is how tags get lost.
+- **An MP3's old 128-byte tag (`ID3v1Tag`) stays, with the edited fields changed
+  there too.** When the newer tag names no title, artist or album, the old one is
+  what the app shows, so its values are taken into the new tag.
+- **A hand edit writes only what changed** (`changedFields(since:)`). The library
+  holds guessed titles and the first of several artists, and writing those back
+  would change the file.
 - **Setting a field removes its stale copies** (`TXXX:year`, a free-form
   `ALBUMARTIST`), left by earlier versions, or the old value comes back on a scan.
 - WAV, FLAC, Ogg and Opus still go through ffmpeg.

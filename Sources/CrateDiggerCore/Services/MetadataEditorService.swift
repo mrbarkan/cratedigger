@@ -220,15 +220,14 @@ public final class MetadataEditorService: @unchecked Sendable {
         }
         do {
             try NativeTagWriter.rewrite(fileURL, to: tempURL, metadata: metadata, picture: picture)
-        } catch NativeTagWriter.Failure.unsupported(let losesData) {
-            guard !losesData else {
-                throw failure("It holds data from another app, such as cue points or ratings, in a layout "
-                              + "CrateDigger can't rewrite without losing it. Edit this file in the app that made it.")
-            }
+        } catch NativeTagWriter.Failure.wouldLoseData {
+            throw failure("CrateDigger can't follow how it is laid out, and saving it could remove something it holds, "
+                          + "such as cue points, ratings or video. Edit this file in the app that made it.")
+        } catch NativeTagWriter.Failure.unsupported {
             AppLog.library.notice("Tag layout not read, using ffmpeg: \(fileURL.lastPathComponent, privacy: .private)")
             return false
         } catch NativeTagWriter.Failure.unusableCover {
-            throw failure("The cover is not a picture this file can hold. Use a JPEG or PNG.")
+            throw failure("The cover is not a picture this file can hold. Use a JPEG or PNG under 16 MB.")
         } catch {
             try? fileManager.removeItem(at: tempURL)
             throw error
