@@ -4,6 +4,72 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
+## 2.4.1 (130), 2026-12-22
+
+Beta 1: a safer way of writing tags, and a long list of repairs to CLEANUP,
+FIX TAGS, playback and conversion. Editing a tag or a cover now leaves
+everything else in the file alone, cue points and ratings included. This beta
+changes how CrateDigger writes to your music files, so try it on copies first
+if they matter to you. Betas are offered only to people who turned on Receive
+beta updates.
+
+### Added
+
+- **FIX TAGS works on the highlighted row.** Highlight an album and it looks
+  up the whole album, an artist and it looks up everything by them, a track
+  and it looks up that one. Checking everything on screen for missing track
+  numbers moved to the key's right-click menu.
+
+### Changed
+
+- **Tag and cover edits keep the rest of the file.** MP3, AAC, AIFF and M4A
+  files are now rewritten with the audio and every tag you did not touch
+  copied exactly, so DJ cue points, ratings, ReplayGain and gapless
+  information survive. A hand edit writes only the fields you changed. If a
+  file is laid out in a way that would lose something, CrateDigger leaves it
+  alone and tells you.
+- **FIX TAGS keeps your years and genres.** Year and Genre start unticked
+  where your files already have them. What you untick on one album stays
+  unticked for the rest of the run.
+- **CLEANUP covers every crate**, not just the last one you looked at.
+- **CLEANUP lists other versions as duplicates.** Mono and stereo copies, and
+  deluxe and standard editions, are ticked like any other duplicate, with a
+  line saying they are different versions. Check those before you trash them.
+
+### Fixed
+
+- **CLEANUP is more careful with your files.** It checks that the copy it
+  keeps is really there before trashing the other, asks before trashing every
+  copy of a song, keeps the boxes you ticked and unticked, no longer pairs
+  different songs that share a title, and ranks DSD and hi-res files properly.
+- **Missing tracks no longer take over another track's file** when you use
+  Locate Folder, and DSD and CAF files can be found again.
+- **Batch covers never replace a larger picture**, and never put one cover in
+  a folder that holds several albums.
+- **FIX TAGS and DEEP SCAN write only the fields you ticked.** They no longer
+  rename files that are not on the release or treat every untagged folder as
+  one album, and they now tell you apart "already correct", "could not reach
+  the service" and "no match".
+- **Tags on more formats.** Editing an AIFF or AAC file no longer loses its
+  tags, Ogg and Opus files show their tags and take edits (except files with
+  a cover inside, which are left as they are), and emptying a box in Edit Tags
+  really clears it.
+- **Organizing never deletes a folder that still holds your files.** DSD and
+  other formats were not counted before.
+- **Moved files are followed everywhere**: playlists, the play and convert
+  queues, and where you left off.
+- **Conversion.** Tracks with a cover convert to WAV and Opus again, a failed
+  conversion leaves no half-written file behind, Overwrite can no longer
+  destroy the file it is reading, and pressing Go twice starts one batch.
+- **Record Divider keeps your markers** when you open it on a track you have
+  already divided.
+- **Playback.** Pausing while a track loads stays paused, browsing Radio no
+  longer changes what Play does or stops plays being counted, and the display
+  shows the real bit depth of 24-bit files.
+- **Removing a stream keeps its download** when you have filed it in a crate.
+- **Navidrome and Subsonic** say when the login is refused instead of showing
+  an empty library.
+
 ## 2.4.0 (129), 2026-12-17
 
 Your library by sound quality, crates that fill themselves, and themes you
