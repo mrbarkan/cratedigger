@@ -176,23 +176,24 @@ any branch except `main`, which it refuses, and stages it in
 
 ### Where the lines stand
 
-As of 2026-12-21. Replace this list after each release rather than adding to it:
+As of 2026-12-22. Replace this list after each release rather than adding to it:
 the tags and `CHANGELOG.md` hold the history.
 
 - **Stable: 2.4.0 (build 129), GA on 2026-12-17**, on `main`. A 2.4.x fix is a
   stable patch from `main`.
-- **Beta: `v2.4` is `BETA_BRANCH`**, level with `main`, worktree
-  `.claude/worktrees/v2-4`. Its next press is 2.4.1 beta 1, planned to carry the
-  assistant's themes, album art and artist photos
-  (`docs/superpowers/specs/2026-12-14-assistant-2-4-1-design.md`).
-- **Next build anywhere: 130.**
+- **Beta: 2.4.1 beta 1 (build 130), 2026-12-22**, on `v2.4` (`BETA_BRANCH`),
+  worktree `.claude/worktrees/v2-4`. It carries the code audit
+  (`refactor/code-audit`) and the native tag writer. The next press there is
+  2.4.1 beta 2.
+- **Next build anywhere: 131.**
 - **`v2.3` is retired.** 2.3.5 beta 1 (build 121) was its last release, and its
   work shipped in 2.4.0.
 - **2.5 is not cut.** `v2.5` starts from `main`, and its first beta opens the
   line (step 9).
 - **The library assistant is unannounced.** It shipped in 2.4.0, but the user
-  wanted no CHANGELOG line and no release-notes mention. Before 2.4.1 beta 1,
-  whose features are the assistant's, ask whether that still holds.
+  wanted no CHANGELOG line and no release-notes mention. Its themes, album art
+  and artist photos (`docs/superpowers/specs/2026-12-14-assistant-2-4-1-design.md`)
+  are not built. Before the beta that carries them, ask whether that still holds.
 
 ### Lessons from past presses
 
@@ -220,6 +221,9 @@ the tags and `CHANGELOG.md` hold the history.
   uploading the beta feed's deltas to a GA release; if a pair ever differs,
   the second feed's entry for it must carry the uploaded file's length and
   signature.
+- **An Xcode update makes the SDK stamp stale.** `package-app.sh` stops with
+  "binary is stamped sdk X". Bump `-platform_version` in `Package.swift` to the
+  version it names, run the whole suite again, and commit it as `fix(build)`.
 - **Do the notarized DMG before the push when the notary is in doubt.** At
   2.3.4 Apple refused notarization for a while (an unsigned developer
   agreement). Pushing `main` first would have put "Current Release: v2.3.4" on
