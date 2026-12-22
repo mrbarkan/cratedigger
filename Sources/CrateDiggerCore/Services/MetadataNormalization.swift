@@ -222,7 +222,8 @@ public enum MetadataNormalization {
 
     private static func normalizedTagMap(from tags: [String: String]) -> [String: String] {
         var normalized: [String: String] = [:]
-        for (key, value) in tags {
+        // Sorted, so two spellings of one tag answer the same on every read.
+        for (key, value) in tags.sorted(by: { $0.key < $1.key }) {
             let cleanedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanedValue.isEmpty else {
                 continue
@@ -331,8 +332,11 @@ public enum MetadataNormalization {
         }
     }
 
-    private static func normalizedKey(_ rawKey: String) -> String {
-        rawKey
+    /// A tag's name with case and punctuation dropped. ffprobe adds the
+    /// language to an ID3 comment's name ("comment-eng"), which is dropped too.
+    static func normalizedKey(_ rawKey: String) -> String {
+        if rawKey.wholeMatch(of: #/(?i)comment-[a-z]{3}/#) != nil { return "comment" }
+        return rawKey
             .lowercased()
             .replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression)
     }

@@ -3,6 +3,15 @@ import XCTest
 @testable import CrateDiggerCore
 
 final class MetadataNormalizationTests: XCTestCase {
+    /// ffprobe names an ID3 comment by its language, "comment-eng", unless the
+    /// file left it undefined. One with a name of its own is not the comment.
+    func testACommentWithALanguageIsTheComment() {
+        let normalized = MetadataNormalization.normalize(
+            formatTags: ["comment-eng": "hello", "comment-iTunNORM-eng": " 0000"])
+        XCTAssertEqual(normalized.comment, "hello")
+        XCTAssertEqual(normalized.customTagPairs.map(\.key), ["comment-iTunNORM-eng"])
+    }
+
     func testNormalizeExtractsCanonicalTrackAndDiscTotals() {
         let tags: [String: String] = [
             "TITLE": "And It Rained All Night (Burial Remix)",

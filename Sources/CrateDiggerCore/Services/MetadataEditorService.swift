@@ -1,7 +1,7 @@
 import Foundation
 
 // Immutable after init — three `let`s, no mutable state; the only work it does is
-// shell out to ffmpeg per call. Safe to share across threads / capture in the
+// rewrite one file per call. Safe to share across threads / capture in the
 // @Sendable tag-write closure, but the compiler can't prove it because
 // CommandRunning and FileManager aren't Sendable-marked — hence @unchecked.
 public final class MetadataEditorService: @unchecked Sendable {
@@ -26,12 +26,18 @@ public final class MetadataEditorService: @unchecked Sendable {
         }
     }
 
-    /// Writes `metadata` into the file in place.
+    /// Writes `metadata` into the file in place: nil leaves a field alone, ""
+    /// removes it. `customTagPairs` are what a scan read from the file, which
+    /// keeps its own.
+    ///
+    /// MP3, AIFF, AAC and MP4 files go through `NativeTagWriter`, which keeps
+    /// every other tag. The rest, and a layout it can't read, go to ffmpeg.
     ///
     /// Returns `true` if the file's embedded cover had to be dropped to save the
     /// tags at all — callers should say so rather than change the file quietly.
     @discardableResult
     public func writeMetadata(to fileURL: URL, metadata: ConversionMetadata) throws -> Bool {
+        if try rewriteNatively(fileURL, purpose: "edit", metadata: metadata) { return false }
         do {
             try writeMetadata(to: fileURL, metadata: metadata, keepEmbeddedArtwork: true)
             return false
@@ -120,10 +126,6 @@ public final class MetadataEditorService: @unchecked Sendable {
             add("compilation", compilation ? "1" : "0")
         }
 
-        for pair in metadata.customTagPairs {
-            add(pair.key, pair.value)
-        }
-
         arguments += Self.outputFormatArguments(for: fileURL)
         arguments.append(tempURL.path)
 
@@ -143,6 +145,10 @@ public final class MetadataEditorService: @unchecked Sendable {
         if Self.outputMuxer(for: fileURL) == "adts" {
             throw NSError(domain: "MetadataEditorService", code: 1, userInfo: [NSLocalizedDescriptionKey:
                 "Couldn't embed the artwork — an .aac file can't hold a cover. Convert it to M4A first, then add the artwork."])
+        }
+        if NativeTagWriter.handles(fileURL) {
+            let image = [UInt8](try Data(contentsOf: imageURL))
+            if try rewriteNatively(fileURL, purpose: "art-edit", picture: .front(image)) { return }
         }
         let tempURL = Self.temporaryURL(beside: fileURL, purpose: "art-edit")
 
@@ -184,6 +190,7 @@ public final class MetadataEditorService: @unchecked Sendable {
     /// means the audio is not re-encoded, so this costs a file rewrite and no
     /// quality. The picture itself is gone for good afterwards.
     public func stripArtwork(from fileURL: URL) throws {
+        if try rewriteNatively(fileURL, purpose: "art-strip", picture: .remove) { return }
         let tempURL = Self.temporaryURL(beside: fileURL, purpose: "art-strip")
 
         let output = try commandRunner.run(
@@ -197,6 +204,37 @@ public final class MetadataEditorService: @unchecked Sendable {
         }
 
         try replace(fileURL, with: tempURL)
+    }
+
+    /// False when the file is one for ffmpeg. Throws, leaving the file as it
+    /// was, when its layout can't be read and ffmpeg would drop what is in it.
+    private func rewriteNatively(
+        _ fileURL: URL, purpose: String,
+        metadata: ConversionMetadata = ConversionMetadata(), picture: NativeTagWriter.Picture = .keep
+    ) throws -> Bool {
+        guard NativeTagWriter.handles(fileURL) else { return false }
+        let tempURL = Self.temporaryURL(beside: fileURL, purpose: purpose)
+        func failure(_ reason: String) -> NSError {
+            NSError(domain: "MetadataEditorService", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                "“\(fileURL.lastPathComponent)” was left unchanged. \(reason)"])
+        }
+        do {
+            try NativeTagWriter.rewrite(fileURL, to: tempURL, metadata: metadata, picture: picture)
+        } catch NativeTagWriter.Failure.unsupported(let losesData) {
+            guard !losesData else {
+                throw failure("It holds data from another app, such as cue points or ratings, in a layout "
+                              + "CrateDigger can't rewrite without losing it. Edit this file in the app that made it.")
+            }
+            AppLog.library.notice("Tag layout not read, using ffmpeg: \(fileURL.lastPathComponent, privacy: .private)")
+            return false
+        } catch NativeTagWriter.Failure.unusableCover {
+            throw failure("The cover is not a picture this file can hold. Use a JPEG or PNG.")
+        } catch {
+            try? fileManager.removeItem(at: tempURL)
+            throw error
+        }
+        try replace(fileURL, with: tempURL)
+        return true
     }
 
     // MARK: - Temporary files

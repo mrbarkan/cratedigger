@@ -209,7 +209,7 @@ Two ways to ask "what do I have in which quality", sharing one tier function. De
 - **Prep Crate** is the staging area: newly scanned folders land here first (`handleImport`), not directly into a saved crate.
 - Editing a track's tags (or moving/consolidating the library) must **repoint every crate that references it**: `updateTrackURLInIndex` for one track, `updateTrackURLsInIndex` for a batch (loads/saves each crate at most once, and is what `moveLibrary` and `consolidateLibrary` both funnel through). These also drop the dead old path key from the `TrackStore`. Forgetting this leaves crates pointing at stale paths.
 - **A path change also has to reach the play queue, the convert queue, the resume snapshot and the playlists**: `followMovedFiles`, which the repoint funnels above call. A mover outside them calls it itself.
-- **Library Cleanup** (`LibraryCleanupService`, `LibraryCleanupView`) works on every crate, whatever is on screen. TRASH SELECTED goes through `planTrash`, which judges the disk again at press time: a file goes only while a present copy is kept, or every copy was ticked and confirmed. A file on an unplugged drive is never trashed or purged, and what the owner unticked stays unticked across rescans (`DuplicateTicks`). A batch cover is written only through `AlbumFolderCover.write`, which never replaces a larger picture.
+- **Library Cleanup** (`LibraryCleanupService`, `LibraryCleanupView`) works on every crate, whatever is on screen. TRASH SELECTED goes through `planTrash`, which judges the disk again at press time: a file goes only while a present copy is kept, or every copy was ticked and confirmed. A file on an unplugged drive is never trashed or purged, and what the owner unticked stays unticked across rescans (`DuplicateTicks`). A batch cover is written only through `AlbumFolderCover.write`, which never replaces a larger picture. Mono, stereo and edition copies count as duplicates like any other (the owner's choice, 2026-12-22): the best one is kept, the rest ticked, and the group says they are different versions (`mixesVersions`).
 - **Three ways a library follows its files, and they are not interchangeable.** Move Music Files (`moveLibrary`) moves the files itself. The Missing Tracks panel (CLEANUP) re-links files that are *gone while their drive is connected*, by file name (`RelinkMatcher`), which is a fair guess only because the track is already dead. **Relocate Library** (Preferences ▸ General, `LibraryViewModel+Relocate`) is for music copied or moved outside the app: the old files may still be there, or their drive unplugged, so nothing reads as missing and the panel never lists them. The owner picks the folder the copy is in; Core's `LibraryRelocation.plan` works out the old root from the library's own paths (each track votes for the root its longest matching tail implies; one root per run) and moves a track only onto the file at its own relative path, compared with case and Unicode form folded. A copy the library already holds as a track is left alone, or a crate would hold one file twice. It rewrites through `updateTrackURLsInIndex`, touches no file, and the Music Folder follows only when it was the old root or inside it. Do not loosen it to name matching: these tracks still play, and a namesake would silently replace a working file. DEBUG `CRATEDIGGER_RELOCATE=<folder>` runs it with the question answered yes and quits (refuses without `CRATEDIGGER_CRATES_DIR`; run a renamed copy of the binary).
 - Remote = Subsonic/Navidrome (`SubsonicClient`); CD = `CDRipperService`; Playlists = M3U via `PlaylistService`; Radio = YouTube streaming (see below).
 - **External devices** (`.device`) are mounted removable volumes (`DeviceDetectionService`) that match a saved `ExternalDeviceProfile` — random drives never reach Sources. Matching is `ExternalDeviceProfile.match(_:in:)`: a stored `volumeUUID` is **authoritative** when both the profile and the volume report one, so two iPods that both mount at `/Volumes/IPOD` named "IPOD" stay distinct; profiles saved before UUIDs (or volumes reporting none) fall back to mount path, then name. Legacy profiles self-heal via `backfillVolumeUUIDs` on first connect.
@@ -360,6 +360,24 @@ Splits one continuous recording (e.g. a whole vinyl side captured as a single fi
 4. Preflight before running: destination writability probe + free-disk-space estimate (`validateBatchPreflight`).
 5. **Cancellation is cooperative**: `cancel()` sets a flag checked *between* job dispatches; the in-flight ffmpeg process is **not** killed (documented limitation in `ConversionService`).
 
+### Writing tags into files
+
+Every tag or cover change to a library file goes through `MetadataEditorService`.
+nil leaves a field alone, `""` removes it.
+
+- **MP3, AAC, AIFF and MP4 files are rewritten by `NativeTagWriter`**
+  (`Services/TagWriting/`: `ID3Tag`, `MP4Tags`), which copies the audio and every
+  tag the edit does not name byte for byte. ffmpeg rebuilds the whole tag and
+  drops what it does not know: Serato and Traktor cue points, ratings, track ids,
+  ReplayGain and gapless data. Never send these formats to ffmpeg for a tag edit.
+- **Parsing is strict.** A layout it can't account for is refused whole:
+  `Failure.unsupported(losesData:)` goes to ffmpeg when there is nothing to lose,
+  and otherwise fails with the file untouched. Do not make a parser skip what it
+  does not understand; that is how tags get lost.
+- **Setting a field removes its stale copies** (`TXXX:year`, a free-form
+  `ALBUMARTIST`), left by earlier versions, or the old value comes back on a scan.
+- WAV, FLAC, Ogg and Opus still go through ffmpeg.
+
 ### FIX TAGS and DEEP SCAN (metadata matching)
 
 Two lookup paths behind one button, both ending in the same review sheet
@@ -377,6 +395,14 @@ Two lookup paths behind one button, both ending in the same review sheet
   vote share, not text similarity — the point is that it never read the tags.
   Candidates are re-badged `ReleaseSource.acoustID` so the sheet says how the
   release was found.
+- **What it works on is the highlighted row** (`tracksToRepair`,
+  `BrowserSelection.pickedRows`): all of an album, everything by an artist, one
+  track. Nothing highlighted, or the key's right-click item, checks the whole
+  source for missing track numbers, without going online.
+- **Year and Genre start unticked where the files already have one**
+  (`ReleaseMatch.fieldsKeptByDefault`): the found release is often a reissue.
+  `MatchFieldChoices` carries what the user ticked or unticked to the albums
+  reviewed after.
 - **The rules that keep it from writing the wrong tags.** APPLY hands the writer
   only the ticked fields (`TagFieldWrite`), never the library's whole record,
   which holds titles and numbers guessed from file names. A file is paired by
