@@ -35,6 +35,9 @@ DEMO_LIBRARY="${ROOT_DIR}/.build/demo-library"
 DOMAIN="CrateDiggerDemo"
 
 [[ -d "${MUSIC_DIR}" ]] || { echo "error: no folder at ${MUSIC_DIR}" >&2; exit 1; }
+# Both may be relative to the caller's folder, which the cd below leaves.
+MUSIC_DIR="$(cd "${MUSIC_DIR}" && pwd)"
+[[ "${OUT_DIR}" == /* ]] || OUT_DIR="${PWD}/${OUT_DIR}"
 
 cd "${ROOT_DIR}"
 swift build || { echo "error: swift build failed" >&2; exit 1; }

@@ -83,6 +83,24 @@ final class AudioFingerprintServiceTests: XCTestCase {
         }
     }
 
+    func testADecodeErrorWithACompleteFingerprintIsUsed() throws {
+        // fpcalc's exit 3: a damaged frame, fingerprint printed all the same.
+        let runner = FakeRunner(CommandOutput(
+            terminationStatus: 3,
+            standardOutput: #"{"duration":30.00,"fingerprint":"AQAAZUmU"}"#,
+            standardError: "ERROR: Error decoding audio frame"
+        ))
+        let result = try AudioFingerprintService(fpcalcURL: fpcalc, runner: runner).fingerprint(file)
+        XCTAssertEqual(result.fingerprint, "AQAAZUmU")
+    }
+
+    func testADecodeErrorWithNoFingerprintStillThrows() {
+        let runner = FakeRunner(CommandOutput(terminationStatus: 3, standardOutput: "", standardError: "ERROR"))
+        XCTAssertThrowsError(try AudioFingerprintService(fpcalcURL: fpcalc, runner: runner).fingerprint(file)) { error in
+            XCTAssertEqual(error as? AudioFingerprintError, .commandFailed(3, "ERROR"))
+        }
+    }
+
     func testGarbageOutputThrowsRatherThanCrashing() {
         let runner = FakeRunner(ok("not json at all"))
         XCTAssertThrowsError(try AudioFingerprintService(fpcalcURL: fpcalc, runner: runner).fingerprint(file)) { error in

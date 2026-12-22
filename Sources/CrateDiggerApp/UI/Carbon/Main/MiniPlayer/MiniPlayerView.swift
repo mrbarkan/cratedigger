@@ -818,7 +818,7 @@ private struct MiniQueueRow: View {
                 .buttonStyle(.plain)
                 .carbonTip("Remove from queue")
             } else if loaded.track.durationSeconds > 0 {
-                Text(QueueInspectorView.durationLabel(loaded.track.durationSeconds))
+                Text(loaded.track.durationSeconds.asClockHMS)
                     .font(CarbonFont.mono(8.5))
                     .foregroundStyle(theme.ink4)
             }
@@ -842,18 +842,11 @@ private struct MiniPlayerTimeReadout: View {
 
     var body: some View {
         Text(model.isStreamActive
-             ? timeString(model.displayedCurrentTime)
-             : "\(timeString(model.displayedCurrentTime)) / \(timeString(model.playbackDuration))")
+             ? model.displayedCurrentTime.asElapsedClock
+             : "\(model.displayedCurrentTime.asElapsedClock) / \(model.playbackDuration.asElapsedClock)")
             .font(CarbonFont.mono(8.5, weight: .semibold))
             .foregroundStyle(theme.orange)
             .fixedSize()
-    }
-
-    private func timeString(_ seconds: Double) -> String {
-        let t = Int(max(0, seconds))
-        return t >= 3600
-            ? String(format: "%d:%02d:%02d", t / 3600, (t % 3600) / 60, t % 60)
-            : String(format: "%d:%02d", t / 60, t % 60)
     }
 }
 

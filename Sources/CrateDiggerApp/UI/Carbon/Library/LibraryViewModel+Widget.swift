@@ -26,8 +26,9 @@ struct WidgetFeedState {
     /// feed after it can stamp when the music stopped.
     var wasPlaying = false
     /// Pictures already handed to a background render, so a publish never
-    /// starts the same work twice. One that failed stays here and is not
-    /// retried until the next launch.
+    /// starts the same work twice. One that was written comes out again, since
+    /// the store deletes a picture the feed stops naming; one that failed stays
+    /// here and is not retried until the next launch.
     var rendering: Set<String> = []
 }
 
@@ -237,16 +238,23 @@ extension LibraryViewModel {
         let maxPixel = Self.widgetPictureMaxPixel
         Task.detached(priority: .utility) { [weak self] in
             let artwork = ArtworkStore(directory: ArtworkStore.defaultDirectory)
+            var written = Set<String>()
             for slide in slides {
                 guard let data = slide.renderJPEG(maxPixel: maxPixel, artworkData: { artwork.data(for: $0) }) else { continue }
                 do {
                     try store.writePicture(data, named: slide.fileName)
+                    written.insert(slide.fileName)
                 } catch {
                     AppLog.ui.error("Now Playing widget picture not written: \(error.localizedDescription, privacy: .public)")
                 }
             }
-            await self?.publishWidgetFeed()
+            await self?.widgetPicturesRendered(written)
         }
+    }
+
+    private func widgetPicturesRendered(_ names: Set<String>) {
+        widgetFeedState.rendering.subtract(names)
+        publishWidgetFeed()
     }
 
     /// The playing album's slides: its cover straight away, then the booklet

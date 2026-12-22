@@ -280,6 +280,16 @@ final class BrowserStateTests: XCTestCase {
         )
     }
 
+    /// What the view model does after the index or the search changed.
+    @discardableResult
+    private func reanchor(_ state: inout BrowserState, in index: LibraryIndex) -> [ColumnContent] {
+        let (settled, columns) = BrowserCascade.reanchored(
+            state.selection, view: state.view, in: index,
+            sorts: state.sorts, context: FacetContext(index: index))
+        state.selection = settled
+        return columns
+    }
+
     func testReanchorKeepsAnchorsTheIndexStillContains() {
         let index = indexFixture()
         var state = BrowserState()
@@ -287,7 +297,7 @@ final class BrowserStateTests: XCTestCase {
         state.selectedAlbumID = "a2"
         state.selectedTrackID = index.allTracks[1].track.id
 
-        state.reanchor(in: index)
+        reanchor(&state, in: index)
 
         XCTAssertEqual(state.selectedArtistID, "ar2")
         XCTAssertEqual(state.selectedAlbumID, "a2")
@@ -301,7 +311,7 @@ final class BrowserStateTests: XCTestCase {
         state.selectedAlbumID = "gone"
         state.selectedTrackID = UUID()
 
-        state.reanchor(in: index)
+        reanchor(&state, in: index)
 
         XCTAssertEqual(state.selectedArtistID, "ar1")
         XCTAssertEqual(state.selectedAlbumID, "a1")
@@ -316,7 +326,7 @@ final class BrowserStateTests: XCTestCase {
         state.selectedAlbumIDs = ["a1"]
         state.selectedTrackIDs = [UUID()]
 
-        state.reanchor(in: indexFixture())
+        reanchor(&state, in: indexFixture())
 
         XCTAssertTrue(state.selectedArtistIDs.isEmpty)
         XCTAssertTrue(state.selectedAlbumIDs.isEmpty)
@@ -337,7 +347,7 @@ final class BrowserStateTests: XCTestCase {
         var state = BrowserState()
         state.selectedAlbumID = "member"
 
-        state.reanchor(in: index)
+        reanchor(&state, in: index)
 
         XCTAssertEqual(state.selectedAlbumID, "member")
     }
@@ -348,7 +358,7 @@ final class BrowserStateTests: XCTestCase {
         state.selectedAlbumID = "a1"
         state.selectedTrackID = UUID()
 
-        state.reanchor(in: .empty)
+        reanchor(&state, in: .empty)
 
         XCTAssertNil(state.selectedArtistID)
         XCTAssertNil(state.selectedAlbumID)
@@ -385,7 +395,7 @@ final class BrowserStateTests: XCTestCase {
     func testReanchorFillsClearedAnchorsWithTheFirstRow() {
         var (state, index) = genreView()
         state.select(column: 0, id: "", command: false, shift: false, ordered: [""])
-        let columns = state.reanchor(in: index)
+        let columns = reanchor(&state, in: index)
         XCTAssertEqual(state.selection.anchors[1], "ar1", "first artist under the genre")
         XCTAssertEqual(state.selection.anchors[2], index.allTracks[0].track.id.uuidString)
         XCTAssertEqual(columns.count, 3, "reanchor hands back the columns it computed")

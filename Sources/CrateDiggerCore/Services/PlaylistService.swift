@@ -46,17 +46,7 @@ public final class PlaylistService {
         var trackURLs: [URL] = []
 
         content.enumerateLines { line, _ in
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty && !trimmed.hasPrefix("#") else { return }
-            
-            if trimmed.hasPrefix("file://") {
-                if let trackURL = URL(string: trimmed) {
-                    trackURLs.append(trackURL)
-                }
-            } else {
-                let trackURL = URL(fileURLWithPath: trimmed)
-                trackURLs.append(trackURL)
-            }
+            if let trackURL = Self.entryURL(line) { trackURLs.append(trackURL) }
         }
 
         return Playlist(name: name, trackURLs: trackURLs)
@@ -98,6 +88,74 @@ public final class PlaylistService {
         } else {
             try fileManager.moveItem(at: src, to: dest)
         }
+    }
+
+    /// Follows moved or replaced files in every playlist that names one.
+    /// `moves` maps a `TrackStore.key` path to the path that now holds the song.
+    ///
+    /// Each file keeps its name, order and `#EXTINF` lines. When two entries
+    /// come to name the same file, the first stays.
+    ///
+    /// Returns the names of the playlists that could not be rewritten.
+    @discardableResult
+    public func repointTracks(_ moves: [String: String]) -> [String] {
+        guard !moves.isEmpty,
+              let contents = try? fileManager.contentsOfDirectory(
+                at: playlistsDirectoryURL, includingPropertiesForKeys: nil)
+        else { return [] }
+
+        var failed: [String] = []
+        for url in contents where ["m3u", "m3u8"].contains(url.pathExtension.lowercased()) {
+            // A file that can't be read isn't listed as a playlist either.
+            guard let content = try? String(contentsOf: url, encoding: .utf8),
+                  let repointed = Self.repointing(content, moves) else { continue }
+            do {
+                try repointed.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                AppLog.library.error("A playlist could not follow moved files: \(error.localizedDescription, privacy: .private)")
+                failed.append(url.deletingPathExtension().lastPathComponent)
+            }
+        }
+        return failed.sorted()
+    }
+
+    /// The M3U text with `moves` applied, or nil when it names none of them.
+    private static func repointing(_ content: String, _ moves: [String: String]) -> String? {
+        let lines = content.components(separatedBy: "\n")
+        let entries = lines.map { line in entryURL(line).map { TrackStore.key(for: $0) } }
+        guard entries.contains(where: { $0.map { moves[$0] != nil } ?? false }) else { return nil }
+
+        // Where two different songs come to the same file, one entry is enough.
+        var origins: [String: Set<String>] = [:]
+        for case let old? in entries { origins[moves[old] ?? old, default: []].insert(old) }
+
+        var output: [String] = []
+        var listed = Set<String>()
+        for (line, old) in zip(lines, entries) {
+            guard let old else {
+                output.append(line)
+                continue
+            }
+            let new = moves[old] ?? old
+            if (origins[new]?.count ?? 0) > 1, !listed.insert(new).inserted {
+                // Its #EXTINF goes with it, or it would describe the next song.
+                while output.last?.hasPrefix("#EXTINF") == true { output.removeLast() }
+                continue
+            }
+            if moves[old] == nil {
+                output.append(line)
+            } else {
+                output.append(line.unicodeScalars.last == "\r" ? new + "\r" : new)
+            }
+        }
+        return output.joined(separator: "\n")
+    }
+
+    /// The file an M3U line names; nil for a blank or comment line.
+    private static func entryURL(_ line: String) -> URL? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return nil }
+        return trimmed.hasPrefix("file://") ? URL(string: trimmed) : URL(fileURLWithPath: trimmed)
     }
 
     public func exportPlaylist(_ playlist: Playlist, to url: URL) throws {

@@ -120,7 +120,9 @@ final class YtDlpStreamEngine: RadioPlaybackEngine {
         case .playing: onStateChange?(.playing)
         case .paused:  onStateChange?(.paused)
         case .ended:   onStateChange?(.idle)
-        case .failed(let message): onStateChange?(.failed(message))
+        // The player reports `onError` first, and `handlePlaybackFailure`
+        // decides whether the user hears of it or the stream is re-resolved.
+        case .failed: break
         }
     }
 
@@ -135,13 +137,11 @@ final class YtDlpStreamEngine: RadioPlaybackEngine {
             // line rather than whatever came out first.
             let lines = err.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             let reason = lines.first(where: { $0.contains("ERROR:") }) ?? lines.first ?? "yt-dlp failed."
-            // A dead video says so plainly; anything else is usually YouTube
-            // having changed under an ageing yt-dlp.
-            let isDeadSource = reason.contains("not available")
-                || reason.contains("Private video")
-                || reason.contains("removed")
-                || reason.contains("processing this video")
-            return isDeadSource ? reason : reason + "  (yt-dlp may be out of date — Radio ▸ Check YouTube Streaming)"
+            // A dead video or a timeout says what is wrong by itself; anything
+            // else is usually YouTube having changed under an ageing yt-dlp.
+            let speaksForItself = ["not available", "Private video", "removed", "processing this video", "timed out"]
+                .contains { reason.contains($0) }
+            return speaksForItself ? reason : reason + "  (yt-dlp may be out of date — Radio ▸ Check YouTube Streaming)"
         }
     }
 }

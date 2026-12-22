@@ -17,6 +17,7 @@ final class AssistantKitTests: XCTestCase {
         XCTAssertEqual(JSONValue.string(" 20 ").intValue, 20)
         XCTAssertNil(JSONValue.number(2.5).intValue)
         XCTAssertNil(JSONValue.bool(true).intValue)
+        XCTAssertNil(JSONValue.number(1e19).intValue)          // too big for Int: must not trap
     }
 
     // MARK: - MCPServer
@@ -152,6 +153,22 @@ final class AssistantKitTests: XCTestCase {
         // Give the old connection's thread a moment to notice it was shut.
         Thread.sleep(forTimeInterval: 0.1)
         XCTAssertEqual(try client.call(AssistantCall(tool: "x", arguments: [:])).text, "second")
+    }
+
+    func testALateReplyIsNotReadAsTheNextCallsAnswer() throws {
+        let path = socketPath()
+        let server = AssistantSocketServer(path: path) { call in
+            if call.tool == "slow" { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+            return MCPToolResult(text: call.tool)
+        }
+        try server.start()
+        defer { server.stop() }
+
+        let client = AssistantSocketClient(path: path, timeout: 1)
+        XCTAssertThrowsError(try client.call(AssistantCall(tool: "slow", arguments: [:])))
+        // Past the moment the slow reply is written.
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(try client.call(AssistantCall(tool: "quick", arguments: [:])).text, "quick")
     }
 
     func testNoServerIsAConnectError() {

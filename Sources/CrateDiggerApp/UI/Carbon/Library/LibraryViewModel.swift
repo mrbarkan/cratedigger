@@ -887,6 +887,8 @@ final class LibraryViewModel: ObservableObject {
     /// The albums behind `artworkAudit`, kept so "Fix All" doesn't have to look
     /// them up again (a version-group member isn't addressable by id).
     var artworkAuditAlbums: [Album] = []
+    /// A batch cover run is under way; a second one would write the same files.
+    @Published var isFetchingCovers = false
 
     /// Presents the graphic-EQ editor sheet, opened by the header EQ key.
     @Published var showingEQEditor = false
@@ -1130,15 +1132,12 @@ final class LibraryViewModel: ObservableObject {
 
     @Published var targetCrateName: String = LibraryViewModel.personalCrateName
     /// Cached counts shown in the Sources sidebar. These are recomputed only
-    /// when crates change (`refreshCrateCounts()`), NEVER read by decoding
-    /// `.cdlib` files inside a SwiftUI body — those files are JSON with
-    /// base64-embedded artwork, so decoding them during a render pass (which
-    /// the 60fps disc animation triggers constantly) pegs the CPU.
+    /// when crates change (`refreshCrateCounts()`), never resolved from the
+    /// `.cdcrate` files and `library.cdtracks` inside a SwiftUI body, which the
+    /// 60fps disc animation renders constantly.
     @Published private(set) var allRecordsCount: Int = 0
     @Published private(set) var crateTrackCounts: [String: Int] = [:]
 
-    /// Decode every crate once and cache its track count + the deduplicated
-    /// all-records total. Call this on crate mutations only.
     /// Count each crate's matches for the sidebar. Cheap next to the folding it
     /// reuses: the crates' tracks are already resolved and cached, and every
     /// one of them has its folded text in `searchHaystacks` already.
@@ -1151,27 +1150,27 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         var counts: [String: Int] = [:]
-        var matchedPaths: Set<String> = []
-        // Every local track is in some crate, so this is the whole library's
-        // answer; the smart crates count from it and match nothing again.
+        // Deduplicated the way All Records itself is: one record in three
+        // crates is one record, not three. Every local track is in some crate,
+        // so this is the whole library's answer; the smart crates count from it
+        // and match nothing again.
         var matchedIDs: Set<UUID> = []
         for name in availableCrates {
             var hits = 0
             for loaded in loadCrateTracks(name: name)
             where filter.matches(loaded, haystack: searchHaystacks?[loaded.track.id]) {
                 hits += 1
-                // Deduplicated the way All Records itself is: one record in
-                // three crates is one record, not three.
-                matchedPaths.insert(loaded.track.fileURL.standardizedFileURL.path)
                 matchedIDs.insert(loaded.track.id)
             }
             counts[name] = hits
         }
         crateMatchCounts = counts
-        allRecordsMatchCount = matchedPaths.count
+        allRecordsMatchCount = matchedIDs.count
         updateSmartCrateMatchCounts(matching: matchedIDs)
     }
 
+    /// Cache each crate's track count and the deduplicated all-records total.
+    /// Call this on crate mutations only.
     func refreshCrateCounts() {
         var counts: [String: Int] = [:]
         var all: [LoadedTrack] = []
@@ -1214,6 +1213,8 @@ final class LibraryViewModel: ObservableObject {
     /// A Clean Up Mac Files run is planning or removing (`LibraryViewModel+PodBox`).
     @Published var isCleaningDeviceFiles = false
     @Published var deadTracks: [LoadedTrack] = []
+    /// Tracks the last cleanup scan could not check: their drive is not connected.
+    @Published var offlineTrackCount = 0
     /// Names of `/Volumes/<name>` drives the library references that aren't
     /// currently mounted. Drives the "offline" row badge. Recomputed only on
     /// volume mount/unmount + at startup (see recomputeOfflineVolumes), which is
@@ -1238,6 +1239,8 @@ final class LibraryViewModel: ObservableObject {
     /// A scan request arrived while one was in flight — run one more pass
     /// when it lands so mode flips mid-scan are never silently dropped.
     private var pendingCleanupRescan = false
+    /// A backup or duplicate export is copying off the main actor; one at a time.
+    var isCopyingLibraryFiles = false
     /// Relocate Library is reading the chosen folder
     /// (`LibraryViewModel+Relocate`): a second press is ignored until it is done.
     var isRelocatingLibrary = false
@@ -1372,9 +1375,17 @@ final class LibraryViewModel: ObservableObject {
     /// The in-flight FIX TAGS run, so it can be cancelled — a whole-library
     /// selection is thousands of ffprobe reads and there was no way out.
     var metadataRepairTask: Task<Void, Never>?
+    /// Set while the run in flight is a DEEP SCAN started from the match
+    /// review: `matchRevision` as it was then.
+    var sheetDeepScanRevision: Int?
     /// Stored-vs-file tag disagreements from the last repair pass; non-empty
-    /// presents the review sheet.
-    @Published var metadataRepairConflicts: [MetadataRepairConflictGroup] = []
+    /// presents the review sheet. Emptying it (applied, cancelled or closed)
+    /// lets what waited behind it through.
+    @Published var metadataRepairConflicts: [MetadataRepairConflictGroup] = [] {
+        didSet {
+            if !oldValue.isEmpty, metadataRepairConflicts.isEmpty { presentFixTagsFollowUp() }
+        }
+    }
     /// Online release matches for the selection, best-first; non-empty presents
     /// the match review sheet. Nothing is written until the user says so there.
     @Published var metadataMatches: [ReleaseMatch] = []
@@ -1391,11 +1402,20 @@ final class LibraryViewModel: ObservableObject {
     /// its candidate pager and checkboxes; the queue position can't do that job
     /// because a deep scan doesn't move the queue.
     @Published var matchRevision = 0
-    /// Albums that came back with no online match — reported once at the end.
-    var matchQueueNoMatchLabels: [String] = []
-    /// The same albums kept whole, so the "didn't match" alert can offer to
-    /// listen to them instead of only naming them.
-    var matchQueueNoMatchGroups: [[LoadedTrack]] = []
+    /// The local pass's conflicts, held until the match review ends.
+    var heldRepairConflicts: [MetadataRepairConflictGroup] = []
+    /// Albums with nothing to review, reported once the review and the
+    /// conflicts are done with.
+    var heldFixTagsReport: FixTagsReport?
+    /// Fields unticked before an APPLY ALL, left off the rest of the queue.
+    var matchQueueRefusedFields: Set<MetadataRepairField> = []
+    /// Tag writes whose files or index update have not landed. Quit waits for
+    /// them.
+    var tagWritesRunning = 0
+    /// Set by a quit that is waiting for `tagWritesRunning` to reach 0.
+    var onTagWritesFinished: (() -> Void)?
+    /// Set by a quit, so a batch ends after the file it is on.
+    let tagWriteStop = TagWriteBatch.StopSignal()
 
     // MARK: - Radio / Streams state
     @Published var streams: [StreamSource] = []
@@ -1596,7 +1616,6 @@ final class LibraryViewModel: ObservableObject {
     #else
     let playlistService = PlaylistService()
     #endif
-    let audioOutput = AudioOutputManager()
     let lastFM = LastFMScrobbler()
     var metadataEditor: MetadataEditorService?
     let albumGroupStore = AlbumGroupStore()
@@ -1968,6 +1987,11 @@ final class LibraryViewModel: ObservableObject {
                 return event
             }
 
+            // Command, Control and Option combinations belong to the menus.
+            if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                return event
+            }
+
             let shortcuts = self.prefs.keyboardShortcuts
             let key = self.shortcutKeyForEvent(event)
             
@@ -2093,16 +2117,6 @@ final class LibraryViewModel: ObservableObject {
     /// only when the index or artist-sort preference changes, so the 60fps disc
     /// animation re-reads a stored array instead of re-sorting every frame.
     @Published private(set) var visibleArtists: [Artist] = []
-
-    /// The Album column's content when the view has one, else the anchored
-    /// artist's albums — what the condensed browser and the inspector read.
-    var visibleAlbums: [Album] {
-        if let column = browser.column(of: .album), case .albums(let albums)? = browserColumns[safe: column] {
-            return albums
-        }
-        let base = selectedArtist?.albums ?? []
-        return LibraryIndex.sortedAlbums(base, by: albumSortField, ascending: albumSortAscending)
-    }
 
     /// The Track column's content when the view has one, else the tracks
     /// under the leaf's anchor: an album's, a genre's, a decade's.
@@ -2255,10 +2269,10 @@ final class LibraryViewModel: ObservableObject {
     /// (CD/playlist/remote) are unaffected — their keys never match local groups.
     /// Reused across rebuilds so `LibraryIndex.build` doesn't re-stat every file
     /// and re-scan every album folder on each edit/source switch. Cleared after
-    /// in-place artwork edits (see applyImportedArtwork); move/import changes
+    /// in-place artwork edits; move/import changes
     /// self-invalidate because the cache is keyed by file/folder path.
     /// Internal, not private: the ART inspector invalidates the folder it just
-    /// wrote a manifest into, the same way applyImportedArtwork does.
+    /// wrote a manifest into.
     let indexDiskCache = LibraryIndexDiskCache()
 
     func buildIndex(_ tracks: [LoadedTrack]) -> LibraryIndex {
@@ -2503,8 +2517,19 @@ final class LibraryViewModel: ObservableObject {
 
         Task {
             do {
+                // A refused login answers getArtists with an empty list, so ask
+                // for the server's status first.
+                guard try await subsonicClient.ping(config: config) else {
+                    oledView = .nowPlaying
+                    scanProgress = .idle
+                    appAlert = .error(
+                        title: "Remote Sync Failed",
+                        message: "The server did not accept the connection. Check the address, username and password in Preferences.")
+                    return
+                }
                 let artists = try await subsonicClient.getArtists(config: config)
                 var allTracks: [LoadedTrack] = []
+                var requestedCovers: Set<String> = []
 
                 // Fetch top 30 artists to populate real tracks quickly
                 let limit = min(artists.count, 30)
@@ -2523,8 +2548,11 @@ final class LibraryViewModel: ObservableObject {
                             if let coverID = subTrack.coverArt,
                                let artURL = subsonicClient.coverArtURL(forCoverArtID: coverID, config: config) {
                                 artwork = ArtworkAsset(source: .remote, hash: coverID, dimensions: ArtworkDimensions(width: 300, height: 300), data: Data())
-                                // Pre-cache Remote artwork URL
-                                self.artworkService.cacheRemoteArtworkURL(coverID, url: artURL)
+                                // Pre-cache each cover once, unless it is already stored.
+                                if requestedCovers.insert(coverID).inserted,
+                                   await self.artworkService.thumbnailAsync(artworkHash: coverID, maxPixel: 64) == nil {
+                                    self.artworkService.cacheRemoteArtworkURL(coverID, url: artURL)
+                                }
                             }
 
                             let track = AudioTrack(
@@ -2564,6 +2592,9 @@ final class LibraryViewModel: ObservableObject {
                     }
                     self.oledView = .nowPlaying
                     self.scanProgress = .idle
+                    if artists.count > limit {
+                        self.showOLEDNotice("SHOWING \(limit) OF \(artists.count) ARTISTS", blinking: true, seconds: 6)
+                    }
                 }
             } catch {
                 await MainActor.run {
@@ -3367,9 +3398,14 @@ final class LibraryViewModel: ObservableObject {
     private func selectPlaylist(name: String) {
         guard let pl = playlists.first(where: { $0.name == name }) else { return }
         
-        // Match M3U URLs to loaded local tracks, fallback to creating temporary audio tracks
+        // Match M3U URLs to the library's tracks, then the Prep Crate's,
+        // falling back to temporary audio tracks.
+        let store = currentTrackStore()
+        let staged = Dictionary(prepCrateTracks.map { (TrackStore.key(for: $0.track.fileURL), $0) },
+                                uniquingKeysWith: { first, _ in first })
         let tracks = pl.trackURLs.map { url -> LoadedTrack in
-            if let matched = localIndex.allTracks.first(where: { $0.track.fileURL.standardizedFileURL.path == url.standardizedFileURL.path }) {
+            let key = TrackStore.key(for: url)
+            if let matched = store.track(path: key) ?? staged[key] {
                 return matched
             }
             let audioTrack = AudioTrack(fileURL: url, title: url.deletingPathExtension().lastPathComponent)
@@ -3406,82 +3442,110 @@ final class LibraryViewModel: ObservableObject {
         guard !refuseWhileLibraryDisconnected() else { return }
         guard let editor = metadataEditor else { return }
 
+        // The file and the library need different forms of an emptied box: see
+        // ConversionMetadata+HandEdit.
+        let original = track.metadata
+        let edited = newMetadata.keepingUnremovableNumbers(of: original)
+        let numbersKept = edited != newMetadata
+        let tagsToWrite = edited.markingClearedText(since: original)
+        let stored = edited.withoutEmptyText
+
         let updatedTrack = AudioTrack(
             id: track.track.id,
             fileURL: track.track.fileURL,
-            title: newMetadata.title ?? track.track.title,
-            artist: newMetadata.artist ?? track.track.artist,
-            album: newMetadata.album ?? track.track.album,
+            // Cleared text reads as a rescan would: the file name for a title,
+            // nothing for an artist or album.
+            title: tagsToWrite.title == ""
+                ? track.track.fileURL.deletingPathExtension().lastPathComponent
+                : stored.title ?? track.track.title,
+            artist: tagsToWrite.artist ?? track.track.artist,
+            album: tagsToWrite.album ?? track.track.album,
             durationSeconds: track.track.durationSeconds,
             formatName: track.track.formatName,
             bitrateKbps: track.track.bitrateKbps,
             sampleRateHz: track.track.sampleRateHz,
             bitDepth: track.track.bitDepth,
-            year: newMetadata.year ?? track.track.year,
-            trackNumber: newMetadata.trackNumber ?? track.track.trackNumber,
+            year: stored.year ?? track.track.year,
+            trackNumber: stored.trackNumber ?? track.track.trackNumber,
             // Surface track/disc totals too — the browser groups and sorts discs
             // off the AudioTrack's own fields, so omitting these silently reverted
             // an edited disc number to nil (disc 1) even though the tag was saved.
-            trackTotal: newMetadata.trackTotal ?? track.track.trackTotal,
-            discNumber: newMetadata.discNumber ?? track.track.discNumber,
-            discTotal: newMetadata.discTotal ?? track.track.discTotal,
+            trackTotal: stored.trackTotal ?? (original.trackTotal == nil ? track.track.trackTotal : nil),
+            discNumber: stored.discNumber ?? track.track.discNumber,
+            discTotal: stored.discTotal ?? (original.discTotal == nil ? track.track.discTotal : nil),
             artworkSource: track.track.artworkSource,
             artworkHash: track.track.artworkHash,
             artworkDimensions: track.track.artworkDimensions
         )
-        let updatedTrackLoaded = LoadedTrack(track: updatedTrack, metadata: newMetadata,
+        let updatedTrackLoaded = LoadedTrack(track: updatedTrack, metadata: stored,
                                              recordMarkers: track.recordMarkers)
         let sourceURL = track.track.fileURL
         // Keep-organised decision made up front so the background hop below
         // doesn't need to touch main-actor state.
         let organiseFolder: URL? = {
-            guard prefs.keepLibraryOrganised, let libURL = managedLibraryFolderURL,
-                  sourceURL.path.hasPrefix(libURL.path) else { return nil }
+            // By folder structure, a file already in the library is in its place:
+            // organising it alone would drop it in the Music Folder's root.
+            guard prefs.keepLibraryOrganised, prefs.organiseByAlbumArtist, let libURL = managedLibraryFolderURL,
+                  FolderContainment.contains(sourceURL, in: libURL) else { return nil }
             return libURL
         }()
         let organiseByAlbumArtist = prefs.organiseByAlbumArtist
 
         showOLEDNotice("SAVING…")
+        tagWritesRunning += 1
         // Writing tags = ffmpeg rewriting the whole file — quick, but not
         // instant on a big FLAC, so it must not block the main actor. Serial
         // queue so batch saves stream one ffmpeg at a time, not a burst.
         Self.tagWriteQueue.async { [weak self] in
             do {
-                try editor.writeMetadata(to: sourceURL, metadata: newMetadata)
+                try editor.writeMetadata(to: sourceURL, metadata: tagsToWrite)
             } catch {
                 DispatchQueue.main.async {
                     self?.appAlert = .error(title: "Save Failed", message: error.localizedDescription)
+                    self?.finishTagWrite()
                 }
                 return
             }
+            let unstorable = MetadataEditorService.unstorableFields(of: tagsToWrite, in: sourceURL)
             DispatchQueue.main.async {
                 guard let self else { return }
+                var notes: [String] = []
+                if numbersKept {
+                    notes.append("Year, track and disc numbers can be changed but not removed, so the emptied ones were left as they were. Enter a new number to replace one.")
+                }
+                if !unstorable.isEmpty {
+                    notes.append(TagWriteBatch.unstorableNote(unstorable, files: 1))
+                }
+                if !notes.isEmpty {
+                    self.appAlert = .info(title: "Tags Saved", message: notes.joined(separator: "\n\n"))
+                }
                 guard let libURL = organiseFolder else {
-                    self.updateTrackURLInIndex(oldURL: sourceURL, newTrack: updatedTrackLoaded)
-                    self.showOLEDNotice("TAGS SAVED")
+                    if self.updateTrackURLInIndex(oldURL: sourceURL, newTrack: updatedTrackLoaded) {
+                        self.showOLEDNotice("TAGS SAVED")
+                    }
+                    self.finishTagWrite()
                     return
                 }
                 Task {
-                    let organizer = LibraryOrganizerService()
-                    do {
-                        let organized = try await organizer.organize(
-                            tracks: [updatedTrackLoaded],
-                            destinationFolder: libURL,
-                            copyOnly: false, // Move the file to keep organized
-                            organiseByAlbumArtist: organiseByAlbumArtist
-                        )
-
-                        if let movedTrack = organized.first {
-                            await MainActor.run {
-                                self.updateTrackURLInIndex(oldURL: sourceURL, newTrack: movedTrack)
-                                self.showOLEDNotice("SAVED · FILE RELOCATED")
-                            }
+                    let result = await LibraryOrganizerService().organizeReportingFailures(
+                        tracks: [updatedTrackLoaded],
+                        destinationFolder: libURL,
+                        copyOnly: false, // Move the file to keep organized
+                        organiseByAlbumArtist: organiseByAlbumArtist
+                    )
+                    await MainActor.run {
+                        // Repoint first: a file that moved must be followed
+                        // whatever else went wrong.
+                        let followed = self.updateTrackURLInIndex(oldURL: sourceURL,
+                                                                  newTrack: result.tracks.first ?? updatedTrackLoaded)
+                        if let failure = result.failures.first {
+                            self.appAlert = .error(
+                                title: "Save Alert",
+                                message: "The tags were saved, but the file couldn't be moved to its folder. Check permissions and free space in the Music Folder.\n\(failure)")
+                        } else if followed {
+                            self.showOLEDNotice("SAVED · FILE RELOCATED")
                         }
-                    } catch {
-                        await MainActor.run {
-                            self.updateTrackURLInIndex(oldURL: sourceURL, newTrack: updatedTrackLoaded)
-                            self.appAlert = .error(title: "Save Alert", message: "Metadata written but file relocation failed: \(error.localizedDescription)")
-                        }
+                        self.finishTagWrite()
                     }
                 }
             }
@@ -3493,6 +3557,18 @@ final class LibraryViewModel: ObservableObject {
 
     // MARK: - Library Cleanup & Duplicates Actions
 
+    /// Every track the crates hold, once each: what All Records shows, and what
+    /// Library Cleanup works on whatever is on screen.
+    func allCratesTracks() -> [LoadedTrack] {
+        LibraryViewModel.deduplicate(tracks: availableCrates.flatMap { loadCrateTracks(name: $0) })
+    }
+
+    /// `allCratesTracks` as an index, with its version groups. Building one is
+    /// not free on a large library, so All Records' own is reused.
+    func allCratesIndex() -> LibraryIndex {
+        currentSource == .localAll ? localIndex : buildIndex(allCratesTracks())
+    }
+
     func scanForCleanup() {
         guard !isCleanupScanning else {
             pendingCleanupRescan = true
@@ -3500,19 +3576,28 @@ final class LibraryViewModel: ObservableObject {
         }
         isCleanupScanning = true
         let activity = beginActivity("Scanning library for cleanup…")
-        let snapshot = localIndex
+        // An import ends in a scan, so a large library's index is built off the
+        // main actor. The disk cache belongs to the main actor and stays out.
+        let ready = currentSource == .localAll ? localIndex : nil
+        let tracks = ready == nil ? allCratesTracks() : []
+        let groups = albumGroupStore.all()
         let mode = duplicateScanMode
         let ignored = Set(PreferencesStore.shared.duplicateIgnoreSignatures)
 
         Task.detached(priority: .userInitiated) {
+            let snapshot = ready ?? LibraryIndex.build(from: tracks, groups: groups)
             let cleanup = LibraryCleanupService()
-            let dead = cleanup.findDeadTracks(in: snapshot)
+            // A file on a drive that is out is not gone: removing its entries
+            // would wreck a library that is merely unplugged.
+            let gone = cleanup.findDeadTracks(in: snapshot)
+            let dead = gone.filter { loaded in
+                guard let volume = LibraryLocation.volumeName(of: loaded.track.fileURL) else { return true }
+                return FileManager.default.fileExists(atPath: "/Volumes/\(volume)")
+            }
             let dups = cleanup.findDuplicates(in: snapshot, mode: mode, ignoring: ignored)
             await MainActor.run {
-                // Don't flag tracks on a disconnected drive as "dead" — the files
-                // aren't gone, the volume is just unplugged, and purging their
-                // references would wreck an external library that's merely offline.
-                self.deadTracks = dead.filter { self.offlineVolumeName(for: $0.track.fileURL) == nil }
+                self.deadTracks = dead
+                self.offlineTrackCount = gone.count - dead.count
                 // Re-check the ignore list at publish time — a group ignored
                 // while this scan was in flight must not resurface.
                 let ignoredNow = Set(PreferencesStore.shared.duplicateIgnoreSignatures)
@@ -3538,81 +3623,135 @@ final class LibraryViewModel: ObservableObject {
         duplicateGroups.removeAll { $0.id == group.id }
     }
 
-    /// Forgets the missing tracks: crate membership, the track store and play
-    /// history. Never touches the disk. This used to run the files through
-    /// `deleteTracks(useTrash: false)`, which erased any of them that had come
-    /// back (a drive replugged, a folder renamed back) since the list was built.
     func deleteDeadTracks() {
+        forgetMissingTracks(deadTracks)
+    }
+
+    /// Forgets tracks whose files are gone, after asking: crate membership, the
+    /// track store and play history. Never touches the disk. A file that has
+    /// come back, or whose drive is out, is not gone and stays.
+    func forgetMissingTracks(_ tracks: [LoadedTrack]) {
         guard !refuseWhileLibraryDisconnected() else { return }
-        let stillMissing = deadTracks.filter { !FileManager.default.fileExists(atPath: $0.track.fileURL.path) }
+        let reachable = tracks.filter { offlineVolumeName(for: $0.track.fileURL) == nil }
+        let stillMissing = reachable.filter { !FileManager.default.fileExists(atPath: $0.track.fileURL.path) }
+        let offline = tracks.count - reachable.count
         guard !stillMissing.isEmpty else {
-            deadTracks = []
+            if offline > 0 {
+                appAlert = .error(title: "Drive Not Connected",
+                                  message: "Nothing was removed. Reconnect the drive, then press Re-Scan.")
+            }
+            scanForCleanup()
             return
         }
         let alert = NSAlert()
-        let tracks = stillMissing.count == 1 ? "1 missing track" : "\(stillMissing.count) missing tracks"
-        alert.messageText = "Remove \(tracks) from every crate?"
-        alert.informativeText = "Their play counts and ratings go with them. No file is deleted. If they only moved, choose Locate Folder… instead and they are re-linked with their history."
+        let count = stillMissing.count == 1 ? "1 missing track" : "\(stillMissing.count) missing tracks"
+        alert.messageText = "Remove \(count) from every crate?"
+        alert.informativeText = "Their play counts and ratings go with them. No file is deleted. If they only moved, choose Locate… instead and they are re-linked with their history."
+        if offline > 0 {
+            alert.informativeText += "\n\nTracks on a disconnected drive stay (\(offline))."
+        }
         alert.addButton(withTitle: "Remove")
         alert.buttons.first?.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        purgeTracksFromLibraryState(paths: Set(stillMissing.map { $0.track.fileURL.standardizedFileURL.path }))
-        deadTracks = []
+        let removed = purgeTracksFromLibraryState(paths: Set(stillMissing.map { $0.track.fileURL.standardizedFileURL.path }))
+        scanForCleanup()
+        guard removed else { return }
         showOLEDNotice(stillMissing.count == 1 ? "1 TRACK REMOVED" : "\(stillMissing.count) TRACKS REMOVED")
     }
 
-    /// Trash exactly the reviewed selection. Crates that referenced a trashed
-    /// file whose group keeps a better copy are repointed to the kept copy —
-    /// cleanup must not silently shrink a DJ's crates.
-    func resolveDuplicates(selected: [LoadedTrack]) {
-        guard !selected.isEmpty else { return }
-        let selectedPaths = Set(selected.map { $0.track.fileURL.standardizedFileURL.path })
-
-        // Keeper per group = best-ranked survivor (members are best-first).
-        var repoint: [String: LoadedTrack] = [:]
-        for group in duplicateGroups {
-            let members = [group.bestTrack] + group.worstTracks
-            let survivors = members.filter {
-                !selectedPaths.contains($0.track.fileURL.standardizedFileURL.path)
-            }
-            guard let keeper = survivors.first else { continue }
-            for member in members
-            where selectedPaths.contains(member.track.fileURL.standardizedFileURL.path) {
-                repoint[member.track.fileURL.standardizedFileURL.path] = keeper
-            }
+    /// Trashes the ticked copies, judged against the disk and the library as
+    /// they are now. Crates, history and playlists move to the copy kept in each
+    /// group, so cleanup never silently shrinks a crate.
+    func resolveDuplicates(ticked: Set<String>) {
+        guard !refuseWhileLibraryDisconnected() else { return }
+        let store = currentTrackStore()
+        let staged = Dictionary(prepCrateTracks.map { (TrackStore.key(for: $0.track.fileURL), $0) },
+                                uniquingKeysWith: { a, _ in a })
+        let cleanup = LibraryCleanupService()
+        let plan = cleanup.planTrash(groups: duplicateGroups, ticked: ticked) {
+            store.track(path: $0) ?? staged[$0]
         }
+        guard confirmLosingEveryCopy(plan) else { return }
 
-        do {
-            try LibraryCleanupService().deleteTracks(selected, useTrash: true)
-            repointCrateReferences(repoint)
-            // The same repoint the crates get, for the listening history: the
-            // copy being trashed may be the one with all the plays, and the
-            // purge below removes exactly these paths. `repoint` merges field by
-            // field, so the keeper ends up with the higher counts and the older
-            // dateAdded. A trashed file with no surviving keeper is absent from
-            // this map and correctly loses its history in the purge.
-            currentListeningStore().repoint(
-                pairs: repoint.mapValues { ListeningStore.key(for: $0.track.fileURL) }
-            )
-            purgeTracksFromLibraryState(paths: selectedPaths)
-            scanForCleanup()
-            let repointNote = repoint.isEmpty ? "" : " Crate entries now point at the kept copies."
-            appAlert = .info(title: "Duplicates Cleared",
-                             message: "\(selected.count) file\(selected.count == 1 ? "" : "s") moved to Trash.\(repointNote)")
-        } catch {
-            appAlert = .error(title: "Clear Failed", message: error.localizedDescription)
-            scanForCleanup()
+        let outcome = cleanup.trashTracks(plan.trash)
+        let changes = plan.changes(afterTrashing: outcome.trashed + outcome.alreadyGone)
+        // Before the purge, which strips whatever had no kept copy.
+        var saved = repointCrateReferences(changes.repoint)
+        // A crate that could not be saved still names the old paths. Their
+        // records stay, so it shows those songs as missing instead of losing them.
+        let purge = saved ? changes.purge : changes.purge.subtracting(changes.repoint.keys)
+        // The copy being trashed may be the one with all the plays. A stream's
+        // download link is left to lapse instead: pointed at the kept copy,
+        // "remove offline copy" would trash the owner's own file.
+        let moves = changes.repoint.mapValues { ListeningStore.key(for: $0.track.fileURL) }
+        currentListeningStore().repoint(pairs: moves)
+        if !followMovedFiles(moves) { saved = false }
+        if !purge.isEmpty, !purgeTracksFromLibraryState(paths: purge) { saved = false }
+        scanForCleanup()
+        // A failed save has already said so; don't cover it.
+        guard saved else { return }
+
+        var done: [String] = []
+        if !outcome.trashed.isEmpty {
+            done.append("Files moved to the Trash: \(outcome.trashed.count).")
         }
+        if !outcome.alreadyGone.isEmpty {
+            done.append("Entries removed for files that were already gone: \(outcome.alreadyGone.count).")
+        }
+        if !changes.repoint.isEmpty {
+            done.append("Crates, history and playlists now point at the kept copies.")
+        }
+        let problems = trashProblems(outcome) + plan.skipped.map {
+            "“\(URL(fileURLWithPath: $0.path).lastPathComponent)”: \($0.reason.message)"
+        }
+        if !problems.isEmpty {
+            appAlert = .error(title: "Some Files Were Not Moved",
+                              message: (done + listing(problems)).joined(separator: "\n"))
+        } else if !done.isEmpty {
+            appAlert = .info(title: "Duplicates Cleared", message: done.joined(separator: " "))
+        }
+    }
+
+    /// Only a song about to have no copy left is worth stopping for: the ticks
+    /// are the review, and the files go to the Trash.
+    private func confirmLosingEveryCopy(_ plan: DuplicateTrashPlan) -> Bool {
+        let songs = plan.songsLosingEveryCopy
+        guard songs > 0 else { return true }
+        let alert = NSAlert()
+        alert.messageText = songs == 1
+            ? "1 song will have no copy left."
+            : "\(songs) songs will have no copy left."
+        alert.informativeText = "Every copy is ticked, so rating and play history go too. Files to be moved to the Trash: \(plan.trash.count). To keep a copy, press Cancel and untick it."
+        alert.addButton(withTitle: "Move to Trash")
+        alert.buttons.first?.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// What a trash run could not move, one line per file.
+    private func trashProblems(_ outcome: TrashOutcome) -> [String] {
+        outcome.failed.map {
+            "“\($0.track.track.fileURL.lastPathComponent)”: \($0.message) Unlock it or check the drive, then try again."
+        } + outcome.offline.map {
+            "“\($0.track.fileURL.lastPathComponent)”: its drive is not connected. Reconnect it and try again."
+        }
+    }
+
+    /// The first few lines of a long list, so an alert stays on screen.
+    private func listing(_ lines: [String]) -> [String] {
+        lines.count <= 5 ? lines : lines.prefix(5) + ["…and \(lines.count - 5) more."]
     }
 
     /// Swap trashed paths for their keepers inside every crate + the prep
     /// crate, deduping by path (a crate holding both copies must end with one
     /// keeper entry, not two). Runs BEFORE purge, which then only strips
-    /// references that had no surviving groupmate.
-    private func repointCrateReferences(_ repoint: [String: LoadedTrack]) {
-        guard !repoint.isEmpty else { return }
+    /// references that had no surviving groupmate. Returns false when a crate
+    /// could not be saved.
+    private func repointCrateReferences(_ repoint: [String: LoadedTrack]) -> Bool {
+        guard !repoint.isEmpty else { return true }
+        var saved = true
 
         func rewrite(_ tracks: [LoadedTrack]) -> [LoadedTrack]? {
             var seen = Set<String>()
@@ -3631,12 +3770,13 @@ final class LibraryViewModel: ObservableObject {
 
         for crateName in availableCrates {
             if let rewritten = rewrite(loadCrateTracks(name: crateName)) {
-                saveCrateTracks(rewritten, name: crateName, persistStore: false)
+                if !saveCrateTracks(rewritten, name: crateName, persistStore: false) { saved = false }
             }
         }
         if let rewritten = rewrite(prepCrateTracks) {
             prepCrateTracks = rewritten
         }
+        return saved
     }
 
     func refreshLibrary() {
@@ -3661,29 +3801,24 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func exportDuplicates(best: Bool, to destination: URL) {
-        let cleanup = LibraryCleanupService()
-        let tracksToCopy = duplicateGroups.map { best ? $0.bestTrack : $0.worstTracks.first! }
-        do {
-            try cleanup.copyTracks(tracksToCopy, to: destination)
-            appAlert = .error(title: "Exported", message: "Exported duplicates to folder.")
-        } catch {
-            appAlert = .error(title: "Export Failed", message: error.localizedDescription)
-        }
-    }
-
-    func automaticallyReorganizeLibrary() {
-        guard !refuseWhileLibraryDisconnected() else { return }
-        guard let dest = currentConversionDestinationURL else {
-            self.appAlert = .error(title: "No Destination Set", message: "Configure default output folder in Preferences.")
-            return
-        }
-        let organizer = LibraryOrganizerService()
+        guard !refuseWhileCopyingLibraryFiles() else { return }
+        let tracksToCopy = best ? duplicateGroups.map(\.bestTrack) : duplicateGroups.flatMap(\.worstTracks)
+        isCopyingLibraryFiles = true
+        showOLEDNotice("EXPORTING…")
         Task {
+            defer { isCopyingLibraryFiles = false }
             do {
-                try await organizer.organize(tracks: localIndex.allTracks, destinationFolder: dest, copyOnly: false)
-                self.loadFolders([dest])
+                let outcome = try await BlockingWork.run {
+                    try LibraryCleanupService().copyTracks(tracksToCopy, to: destination)
+                }
+                var message = "Files exported: \(outcome.copied)."
+                if !outcome.missing.isEmpty {
+                    message += " Not found and skipped: \(outcome.missing.count). Reconnect the drive or restore them, then export again."
+                }
+                appAlert = .info(title: "Exported", message: message)
             } catch {
-                self.appAlert = .error(title: "Reorganization Failed", message: error.localizedDescription)
+                appAlert = .error(title: "Export Failed",
+                                  message: "\(error.localizedDescription)\nCheck that the folder is writable and has room, then export again.")
             }
         }
     }
@@ -3725,6 +3860,14 @@ final class LibraryViewModel: ObservableObject {
         playback.load(queue: queueItems, startIndex: startIndex, autoPlay: true)
     }
 
+    /// No library track is loaded, or the one that was could not be played.
+    private var hasNothingLoaded: Bool {
+        switch playbackState {
+        case .idle, .ended, .failed: return true
+        default: return false
+        }
+    }
+
     func togglePlayPause() {
         // A stream is the active playback (even if browsing the library): route
         // play/pause to the radio engine.
@@ -3732,9 +3875,9 @@ final class LibraryViewModel: ObservableObject {
             if playbackState == .playing { radioEngine?.pause() } else { radioEngine?.resume() }
             return
         }
-        if isRadioMode, let stream = selectedStream {
-            // Browsing radio with nothing playing yet: start the selected stream.
-            _ = stream
+        // Browsing radio with nothing loaded: start the selected stream. A
+        // library track that is playing or paused keeps the key.
+        if isRadioMode, selectedStream != nil, hasNothingLoaded {
             playSelectedStream()
             return
         }
@@ -4188,79 +4331,6 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    /// Shared tail for artwork imports (download or local upload): ingest the
-    /// new assets, push the new cover into every index/cache the album lives in,
-    /// refresh the now-playing disc, and report the album-wide scope.
-    private func applyImportedArtwork(
-        ingestedAssets: [ArtworkAsset],
-        coverAsset: ArtworkAsset?,
-        for album: Album
-    ) {
-        guard !ingestedAssets.isEmpty else { return }
-
-        // This album's folder just gained cover.jpg / a manifest on disk.
-        // Invalidate ONLY that folder's cached disk info instead of clearing the
-        // whole cache — the rebuilds below then stay warm for every other folder
-        // rather than cold-rebuilding the entire library on the main actor (which
-        // is what froze the next album selection).
-        if let albumFolder = album.tracks.first?.track.fileURL.deletingLastPathComponent().path {
-            indexDiskCache.invalidate(albumFolderPath: albumFolder,
-                                      filePaths: album.tracks.map { $0.track.fileURL.path })
-        }
-
-        for asset in ingestedAssets {
-            self.artworkService.ingest(asset)
-        }
-
-        // Apply the new cover to the affected album's tracks wherever they
-        // live — the current source index, the local crate cache, and the
-        // prep crate — so the inspector poster, gallery, and (when playing)
-        // the disc all refresh, not only when we're on a local source.
-        let affectedTrackIDs = Set(album.tracks.map { $0.track.id })
-        func applyArtwork(_ loaded: LoadedTrack) -> LoadedTrack {
-            guard affectedTrackIDs.contains(loaded.track.id),
-                  let coverAsset = coverAsset else { return loaded }
-            var newTrack = loaded.track
-            var newMetadata = loaded.metadata
-            // Folder cover (cover.jpg), not embedded-in-file — matches what was
-            // actually written and how a rescan would re-resolve it.
-            newTrack.artworkSource = .folderImage
-            newTrack.artworkHash = coverAsset.hash
-            newTrack.artworkDimensions = coverAsset.dimensions
-            newMetadata.artwork = coverAsset
-            return LoadedTrack(track: newTrack, metadata: newMetadata, recordMarkers: loaded.recordMarkers)
-        }
-
-        self.localIndex = self.buildIndex(self.localIndex.allTracks.map(applyArtwork))
-        self.prepCrateTracks = self.prepCrateTracks.map(applyArtwork)
-        self.index = self.buildIndex(self.index.allTracks.map(applyArtwork))
-
-        // Update SpinningRecordView (now playing) immediately.
-        NotificationCenter.default.post(name: NSNotification.Name("CrateDiggerArtworkImported"), object: nil)
-
-        // No need to bounce selectedAlbumID: the rebuilt index gives selectedAlbum
-        // a new artworkHash, and AlbumPoster's .task reloads on that hash change.
-
-        // Tell the user the scope so it's clear cover art is album-wide.
-        let trackCount = album.tracks.count
-        if coverAsset != nil {
-            self.appAlert = .info(
-                title: "Cover art updated",
-                message: "Saved as the cover for “\(album.title)” (\(trackCount) track\(trackCount == 1 ? "" : "s"))."
-            )
-        } else {
-            let imageCount = ingestedAssets.count
-            self.appAlert = .info(
-                title: "Artwork imported",
-                message: "Saved \(imageCount) image\(imageCount == 1 ? "" : "s") to the “\(album.title)” folder."
-            )
-        }
-    }
-
-    /// Rebuild every browsable index with new folder covers applied, in one pass.
-    /// Lives here (not in +BatchArtwork) so it can write the private(set)
-    /// index/localIndex; the batch fetch builds the map and calls this.
-
     /// Strip the embedded picture out of every track on an album.
     ///
     /// Runs in the background like the embed pass and for the same reason: it
@@ -4310,13 +4380,14 @@ final class LibraryViewModel: ObservableObject {
             }
         }
     }
-    /// Rebuild every browsable index with new folder covers applied, in one pass.
-    /// Lives here (not in +BatchArtwork) so it can write the private(set)
-    /// index/localIndex; the batch fetch builds the map and calls this.
-    func applyFolderCovers(_ assetByTrackID: [UUID: ArtworkAsset]) {
-        guard !assetByTrackID.isEmpty else { return }
+
+    /// Records new folder covers in the library and every browsable index, in
+    /// one pass. Keyed by `TrackStore.key`. Lives here (not in +BatchArtwork) so
+    /// it can write the private(set) index/localIndex.
+    func applyFolderCovers(_ assetByPath: [String: ArtworkAsset]) {
+        guard !assetByPath.isEmpty else { return }
         func applyArtwork(_ loaded: LoadedTrack) -> LoadedTrack {
-            guard let asset = assetByTrackID[loaded.track.id] else { return loaded }
+            guard let asset = assetByPath[TrackStore.key(for: loaded.track.fileURL)] else { return loaded }
             var newTrack = loaded.track
             var newMetadata = loaded.metadata
             newTrack.artworkSource = .folderImage
@@ -4325,22 +4396,19 @@ final class LibraryViewModel: ObservableObject {
             newMetadata.artwork = asset
             return LoadedTrack(track: newTrack, metadata: newMetadata, recordMarkers: loaded.recordMarkers)
         }
+        // Onto the store's records as they are now: the run is long, and an
+        // older copy would undo a tag edit. Tracks the store does not hold
+        // (Prep Crate, playlist) are not added to it.
+        let store = currentTrackStore()
+        for path in assetByPath.keys {
+            if let stored = store.track(path: path) { store.upsert(applyArtwork(stored)) }
+        }
+        persistTrackStore()
+        crateTracksCache.removeAll()
         localIndex = buildIndex(localIndex.allTracks.map(applyArtwork))
         prepCrateTracks = prepCrateTracks.map(applyArtwork)
         index = buildIndex(index.allTracks.map(applyArtwork))
         NotificationCenter.default.post(name: NSNotification.Name("CrateDiggerArtworkImported"), object: nil)
-    }
-
-    /// Role-based filename for an imported image (cover.jpg, back.jpg, …).
-    /// Base names come from `ArtworkRole.suggestedFilenameBase` so every
-    /// import path writes the same on-disk vocabulary.
-    nonisolated private static func suggestedArtworkFilename(role: ArtworkRole, index: Int, ext: String) -> String {
-        let base = role.suggestedFilenameBase
-        switch role {
-        case .bookletPage:   return String(format: "\(base)_%02d.\(ext)", index + 1)
-        case .ignore, .auto: return "\(base)_\(index + 1).\(ext)"
-        default:             return index == 0 ? "\(base).\(ext)" : "\(base)_\(index + 1).\(ext)"
-        }
     }
 
     func cycleRepeatMode() {
@@ -4422,8 +4490,8 @@ final class LibraryViewModel: ObservableObject {
     }
 
     private func checkScrobbleProgress(current: Double, duration: Double) {
-        // Streams are never scrobbled.
-        guard !isRadioMode else { return }
+        // Streams are never scrobbled. A library track is, whatever list is on screen.
+        guard !isStreamActive else { return }
 
         // Accumulate real listened time from tick deltas. A seek produces a
         // jump far larger than the ~0.2s tick interval and adds nothing.
@@ -4876,7 +4944,9 @@ final class LibraryViewModel: ObservableObject {
                 appAlert = .error(title: "Can’t Create Crate", message: reason)
                 return false
             }
-            saveCrateTracks([], name: safeName)
+            // Refreshing after a failed save finds no crate and comes back
+            // here for Personal Crate, forever.
+            guard saveCrateTracks([], name: safeName) else { return false }
             refreshAvailableCrates()
             return true
         }
@@ -5193,12 +5263,13 @@ final class LibraryViewModel: ObservableObject {
     /// Remove an album's tracks from a single crate (matched by file path).
     /// Files on disk are untouched.
     func removeAlbumFromCrate(_ album: Album, crateName: String) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let paths = Set(album.tracks.map { $0.track.fileURL.standardizedFileURL.path })
         var tracks = loadCrateTracks(name: crateName)
         let before = tracks.count
         tracks.removeAll { paths.contains($0.track.fileURL.standardizedFileURL.path) }
         guard tracks.count != before else { return }
-        saveCrateTracks(tracks, name: crateName)
+        guard saveCrateTracks(tracks, name: crateName) else { return }
         refreshCrateCounts()
         selectSource(currentSource)
         appAlert = .info(title: "Removed from Crate", message: "“\(album.title)” removed from \(crateName).")
@@ -5207,12 +5278,13 @@ final class LibraryViewModel: ObservableObject {
     /// Remove all of an artist's tracks from a single crate (matched by file path).
     /// Files on disk are untouched.
     func removeArtistFromCrate(_ artist: Artist, crateName: String) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let paths = Set(artist.albums.flatMap { $0.tracks }.map { $0.track.fileURL.standardizedFileURL.path })
         var tracks = loadCrateTracks(name: crateName)
         let before = tracks.count
         tracks.removeAll { paths.contains($0.track.fileURL.standardizedFileURL.path) }
         guard tracks.count != before else { return }
-        saveCrateTracks(tracks, name: crateName)
+        guard saveCrateTracks(tracks, name: crateName) else { return }
         refreshCrateCounts()
         selectSource(currentSource)
         appAlert = .info(title: "Removed from Crate", message: "“\(artist.name)” removed from \(crateName).")
@@ -5227,6 +5299,7 @@ final class LibraryViewModel: ObservableObject {
     func moveTracksToCrate(_ tracks: [LoadedTrack], toCrate target: String) {
         guard case .localCrate(let source) = currentSource, source != target else { return }
         guard !tracks.isEmpty else { return }
+        guard !refuseWhileLibraryDisconnected() else { return }
         let paths = Set(tracks.map { $0.track.fileURL.standardizedFileURL.path })
 
         // Add references to the target crate (dedup keeps it idempotent).
@@ -5239,21 +5312,23 @@ final class LibraryViewModel: ObservableObject {
         // Remove the same references from the source crate.
         var src = loadCrateTracks(name: source)
         src.removeAll { paths.contains($0.track.fileURL.standardizedFileURL.path) }
-        saveCrateTracks(src, name: source)
+        let removed = saveCrateTracks(src, name: source)
 
         refreshCrateCounts()
         selectSource(currentSource)
+        guard removed else { return }
         appAlert = .info(title: "Moved to Crate",
                          message: "Moved \(tracks.count) \(tracks.count == 1 ? "track" : "tracks") from “\(source)” to “\(target).”")
     }
 
     func removeTrackFromCrate(_ track: LoadedTrack, crateName: String) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let path = track.track.fileURL.standardizedFileURL.path
         var tracks = loadCrateTracks(name: crateName)
         let before = tracks.count
         tracks.removeAll { $0.track.fileURL.standardizedFileURL.path == path }
         guard tracks.count != before else { return }
-        saveCrateTracks(tracks, name: crateName)
+        guard saveCrateTracks(tracks, name: crateName) else { return }
         refreshCrateCounts()
         selectSource(currentSource)
         appAlert = .info(title: "Removed from Crate", message: "“\(track.track.title)” removed from \(crateName).")
@@ -5280,7 +5355,8 @@ final class LibraryViewModel: ObservableObject {
 
     /// Drop a track from the in-memory library and every crate; keep the file.
     func unloadTrackFromLibrary(_ track: LoadedTrack) {
-        purgeTracksFromLibraryState(paths: [track.track.fileURL.standardizedFileURL.path])
+        guard !refuseWhileLibraryDisconnected() else { return }
+        guard purgeTracksFromLibraryState(paths: [track.track.fileURL.standardizedFileURL.path]) else { return }
         appAlert = .info(
             title: "Removed",
             message: "“\(track.track.title)” removed from the library. The file was left on disk."
@@ -5289,10 +5365,11 @@ final class LibraryViewModel: ObservableObject {
 
     /// Move a track's file to the Trash, then drop it from library + crates.
     func trashTrackFile(_ track: LoadedTrack) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let cleanup = LibraryCleanupService()
         do {
             try cleanup.deleteTracks([track], useTrash: true)
-            purgeTracksFromLibraryState(paths: [track.track.fileURL.standardizedFileURL.path])
+            guard purgeTracksFromLibraryState(paths: [track.track.fileURL.standardizedFileURL.path]) else { return }
             appAlert = .info(title: "Moved to Trash", message: "“\(track.track.title)” moved to the Trash.")
         } catch {
             appAlert = .error(title: "Trash Failed", message: error.localizedDescription)
@@ -5323,28 +5400,31 @@ final class LibraryViewModel: ObservableObject {
 
     /// Drop an album from the in-memory library and every crate; keep the files.
     func unloadAlbumFromLibrary(_ album: Album) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let paths = Set(album.tracks.map { $0.track.fileURL.standardizedFileURL.path })
-        purgeTracksFromLibraryState(paths: paths)
+        guard purgeTracksFromLibraryState(paths: paths) else { return }
         appAlert = .info(
             title: "Removed",
             message: "“\(album.title)” removed from the library. Files were left on disk."
         )
     }
 
-    /// Move an album's files to the Trash, then drop it from library + crates.
+    /// Move an album's files to the Trash, then drop from library + crates
+    /// whatever really went.
     func trashAlbumFiles(_ album: Album) {
-        let cleanup = LibraryCleanupService()
-        do {
-            try cleanup.deleteTracks(album.tracks, useTrash: true)
-            let paths = Set(album.tracks.map { $0.track.fileURL.standardizedFileURL.path })
-            purgeTracksFromLibraryState(paths: paths)
-            let n = album.tracks.count
-            appAlert = .info(
-                title: "Moved to Trash",
-                message: "“\(album.title)” (\(n) track\(n == 1 ? "" : "s")) moved to the Trash."
-            )
-        } catch {
-            appAlert = .error(title: "Trash Failed", message: error.localizedDescription)
+        guard !refuseWhileLibraryDisconnected() else { return }
+        let outcome = LibraryCleanupService().trashTracks(album.tracks)
+        let gone = outcome.trashed + outcome.alreadyGone
+        let paths = Set(gone.map { $0.track.fileURL.standardizedFileURL.path })
+        if !paths.isEmpty, !purgeTracksFromLibraryState(paths: paths) { return }
+        let problems = trashProblems(outcome)
+        let count = "\(gone.count) of \(album.tracks.count) track\(album.tracks.count == 1 ? "" : "s")"
+        if problems.isEmpty {
+            appAlert = .info(title: "Moved to Trash", message: "“\(album.title)” (\(count)) moved to the Trash.")
+        } else {
+            appAlert = .error(title: "Some Files Were Not Moved",
+                              message: (["“\(album.title)”: \(count) moved to the Trash."] + listing(problems))
+                                .joined(separator: "\n"))
         }
     }
 
@@ -5367,41 +5447,42 @@ final class LibraryViewModel: ObservableObject {
 
         Task { [weak self] in
             guard let self else { return }
-            do {
-                let organizer = LibraryOrganizerService()
-                let moved = try await organizer.organize(
-                    tracks: tracks,
-                    destinationFolder: dest,
-                    copyOnly: false,
-                    organiseByAlbumArtist: self.prefs.organiseByAlbumArtist
-                ) { count, total in
-                    Task { @MainActor in
-                        self.scanProgress = ScanProgress(folderName: "Moving “\(title)”…", filesProbed: count, totalCandidates: total, isRunning: true)
-                    }
+            let result = await LibraryOrganizerService().organizeReportingFailures(
+                tracks: tracks,
+                destinationFolder: dest,
+                copyOnly: false,
+                organiseByAlbumArtist: self.prefs.organiseByAlbumArtist
+            ) { count, total in
+                Task { @MainActor in
+                    self.scanProgress = ScanProgress(folderName: "Moving “\(title)”…", filesProbed: count, totalCandidates: total, isRunning: true)
                 }
-                await MainActor.run {
-                    self.scanProgress = .idle
-                    // organize() returns the updated tracks in input order, so
-                    // map each old path to its relocated track.
-                    var byOldPath: [String: LoadedTrack] = [:]
-                    for (old, new) in zip(tracks, moved) {
-                        byOldPath[old.track.fileURL.standardizedFileURL.path] = new
-                    }
-                    self.rewriteTrackPaths(byOldPath)
+            }
+            await MainActor.run {
+                self.scanProgress = .idle
+                // The result holds every input track in input order, moved or
+                // not, so map each old path to where its track is now.
+                var byOldPath: [String: LoadedTrack] = [:]
+                for (old, new) in zip(tracks, result.tracks) {
+                    byOldPath[old.track.fileURL.standardizedFileURL.path] = new
+                }
+                guard self.rewriteTrackPaths(byOldPath) else { return }
+                if result.failures.isEmpty {
                     self.appAlert = .info(title: "Album Moved", message: "“\(title)” moved to \(dest.path).")
-                }
-            } catch {
-                await MainActor.run {
-                    self.scanProgress = .idle
-                    self.appAlert = .error(title: "Move Failed", message: error.localizedDescription)
+                } else {
+                    self.appAlert = .error(
+                        title: "Album Moved (with issues)",
+                        message: "\(result.failures.count) file(s) stayed where they were. Check permissions and free space at the destination, then move the album again.\n"
+                            + result.failures.prefix(5).joined(separator: "\n"))
                 }
             }
         }
     }
 
     /// Remove tracks (matched by file path) from the local index, prep crate,
-    /// and every saved crate. Does NOT touch files on disk.
-    func purgeTracksFromLibraryState(paths: Set<String>) {
+    /// and every saved crate. Does NOT touch files on disk. Returns false when
+    /// the index could not be saved.
+    @discardableResult
+    func purgeTracksFromLibraryState(paths: Set<String>) -> Bool {
         let remaining = localIndex.allTracks.filter {
             !paths.contains($0.track.fileURL.standardizedFileURL.path)
         }
@@ -5415,21 +5496,27 @@ final class LibraryViewModel: ObservableObject {
             store.remove(path: path)
             plays.remove(path: path)
         }
+        var saved = true
         for crateName in availableCrates {
             var tracks = loadCrateTracks(name: crateName)
             let before = tracks.count
             tracks.removeAll { paths.contains($0.track.fileURL.standardizedFileURL.path) }
-            if tracks.count != before { saveCrateTracks(tracks, name: crateName, persistStore: false) }
+            if tracks.count != before, !saveCrateTracks(tracks, name: crateName, persistStore: false) {
+                saved = false
+            }
         }
-        persistTrackStore()
+        if !persistTrackStore() { saved = false }
         persistListeningStore()
         refreshCrateCounts()
         selectSource(currentSource)
+        return saved
     }
 
     /// Rewrite stored file paths (old path → relocated track) across the local
-    /// index, prep crate, and every crate after files are moved on disk.
-    private func rewriteTrackPaths(_ byOldPath: [String: LoadedTrack]) {
+    /// index, prep crate, and every crate after files are moved on disk. Returns
+    /// false when the index could not be saved.
+    @discardableResult
+    private func rewriteTrackPaths(_ byOldPath: [String: LoadedTrack]) -> Bool {
         let newLocal = localIndex.allTracks.map {
             byOldPath[$0.track.fileURL.standardizedFileURL.path] ?? $0
         }
@@ -5437,15 +5524,10 @@ final class LibraryViewModel: ObservableObject {
         prepCrateTracks = prepCrateTracks.map {
             byOldPath[$0.track.fileURL.standardizedFileURL.path] ?? $0
         }
-        // Repoint the shared store first (dropping the now-dead old keys), then
-        // rewrite memberships. One store write total — per-crate saves re-encode
-        // the whole store and froze the UI for seconds on a library move.
+        // One store write total — per-crate saves re-encode the whole store and
+        // froze the UI for seconds on a library move.
         let store = currentTrackStore()
-        let newKeys = Set(byOldPath.values.map { TrackStore.key(for: $0.track.fileURL) })
-        for (oldPath, new) in byOldPath {
-            store.upsert(new)
-            if !newKeys.contains(oldPath) { store.remove(path: oldPath) }
-        }
+        for new in byOldPath.values { store.upsert(new) }
         // Carry listening history and any download link across the same
         // moves: this mover has no other choke point in common with
         // updateTrackURLsInIndex, so both live here instead.
@@ -5462,6 +5544,7 @@ final class LibraryViewModel: ObservableObject {
         if streams.contains(where: { $0.downloadedPath != nil }) {
             for (old, new) in movedKeys { streams = streamStore.repointDownload(from: old, to: new) }
         }
+        var saved = followMovedFiles(movedKeys)
         for crateName in availableCrates {
             var tracks = loadCrateTracks(name: crateName)
             var modified = false
@@ -5471,11 +5554,19 @@ final class LibraryViewModel: ObservableObject {
                     modified = true
                 }
             }
-            if modified { saveCrateTracks(tracks, name: crateName, persistStore: false) }
+            if modified, !saveCrateTracks(tracks, name: crateName, persistStore: false) { saved = false }
         }
-        persistTrackStore()
+        // The dead old keys go last: each save clears the crate cache, so the
+        // next crate resolves its old paths through the store. They stay if a
+        // crate still names them.
+        if saved {
+            let newKeys = Set(byOldPath.values.map { TrackStore.key(for: $0.track.fileURL) })
+            for oldPath in byOldPath.keys where !newKeys.contains(oldPath) { store.remove(path: oldPath) }
+        }
+        if !persistTrackStore() { saved = false }
         refreshCrateCounts()
         selectSource(currentSource)
+        return saved
     }
 
     func addURLsToCrate(_ urls: [URL], crateName: String) {
@@ -5544,61 +5635,92 @@ final class LibraryViewModel: ObservableObject {
             
             Task { [weak self] in
                 guard let self else { return }
-                let organizer = LibraryOrganizerService()
-                do {
-                    let updatedTracks = try await organizer.organize(
-                        tracks: tracks,
-                        destinationFolder: destURL,
-                        copyOnly: !self.prefs.deleteOriginalsAfterCopy,
-                        organiseByAlbumArtist: self.prefs.organiseByAlbumArtist
-                    ) { [weak self] count, total in
-                        Task { @MainActor in
-                            self?.scanProgress = ScanProgress(
-                                folderName: "Copying to library...",
-                                filesProbed: count,
-                                totalCandidates: total,
-                                isRunning: true
-                            )
-                        }
+                let movesOriginals = self.prefs.deleteOriginalsAfterCopy
+                let result = await LibraryOrganizerService().organizeReportingFailures(
+                    tracks: tracks,
+                    destinationFolder: destURL,
+                    copyOnly: !movesOriginals,
+                    organiseByAlbumArtist: self.prefs.organiseByAlbumArtist
+                ) { [weak self] count, total in
+                    Task { @MainActor in
+                        self?.scanProgress = ScanProgress(
+                            folderName: "Copying to library...",
+                            filesProbed: count,
+                            totalCandidates: total,
+                            isRunning: true
+                        )
                     }
-                    
-                    await MainActor.run {
-                        // The organizer just moved/copied these onto new paths.
-                        // Anything keyed by path (listening history, a
-                        // Downloads link) has to follow, the same as every
-                        // other mover that changes a track's file path,
-                        // otherwise a Downloads commit with copy-on-import on
-                        // (the default) silently loses play history and
-                        // orphans the stream's downloadedPath. Paired by
-                        // track id, which withFileURL preserves, rather than
-                        // by array position: organize() never reorders or
-                        // drops entries (its own doc comment guarantees one
-                        // output per input), but id matching is what
-                        // updateTrackURLsInIndex does and does not depend on
-                        // that guarantee holding forever.
-                        self.repointDownloadRelatedState(from: tracks, to: updatedTracks)
-                        if self.appendTracksToCrateFile(updatedTracks, crateName: crateName), fromPrepCrate {
-                            self.removeCommittedFromPrepCrate(tracks)
-                        }
-                        self.revealAfterCommit(updatedTracks, crateName: crateName,
-                                               fromPrepCrate: fromPrepCrate)
-                        self.finishImportStatus(count: tracks.count, crateName: crateName)
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.scanProgress = .idle
-                        self.appAlert = .error(title: "Copy Failed", message: "Failed to copy files: \(error.localizedDescription)")
-                    }
+                }
+
+                await MainActor.run {
+                    self.finishCopyOnImport(tracks, result: result, into: destURL,
+                                            crateName: crateName, fromPrepCrate: fromPrepCrate,
+                                            movedOriginals: movesOriginals)
                 }
             }
         } else {
             // Index files in place
-            if appendTracksToCrateFile(tracks, crateName: crateName), fromPrepCrate {
+            let saved = appendTracksToCrateFile(tracks, crateName: crateName)
+            if saved, fromPrepCrate {
                 removeCommittedFromPrepCrate(tracks)
             }
             revealAfterCommit(tracks, crateName: crateName, fromPrepCrate: fromPrepCrate)
-            finishImportStatus(count: tracks.count, crateName: crateName)
+            finishImportStatus(count: saved ? tracks.count : 0, crateName: crateName)
         }
+    }
+
+    /// Repoint whatever the copy moved, file what landed, then report what
+    /// didn't. A track that failed is not filed, and stays staged.
+    private func finishCopyOnImport(_ tracks: [LoadedTrack], result: LibraryOrganizerService.OrganizeResult,
+                                    into libraryFolder: URL, crateName: String,
+                                    fromPrepCrate: Bool, movedOriginals: Bool) {
+        let stranded: Set<UUID> = result.failures.isEmpty
+            ? []
+            : FolderContainment.leftOutside(tracks, after: result.tracks, into: libraryFolder)
+        var filed = result.tracks.filter { !stranded.contains($0.track.id) }
+        let committed = tracks.filter { !stranded.contains($0.track.id) }
+
+        // Anything keyed by path (listening history, a Downloads link) has to
+        // follow, the same as every other mover.
+        if movedOriginals {
+            // The originals are gone, so staged and filed references follow
+            // too, even if filing into this crate fails below.
+            var byOldPath: [String: LoadedTrack] = [:]
+            for (old, new) in zip(tracks, result.tracks) where old.track.fileURL != new.track.fileURL {
+                let oldKey = TrackStore.key(for: old.track.fileURL)
+                // The library's own record keeps its id and markers.
+                let record = currentTrackStore().track(path: oldKey) ?? old
+                byOldPath[oldKey] = LoadedTrack(track: record.track.withFileURL(new.track.fileURL),
+                                                metadata: record.metadata,
+                                                recordMarkers: record.recordMarkers)
+            }
+            if !byOldPath.isEmpty { rewriteTrackPaths(byOldPath) }
+            // File that same record, or the fresh scan would replace it.
+            let records = Dictionary(byOldPath.values.map { (TrackStore.key(for: $0.track.fileURL), $0) },
+                                     uniquingKeysWith: { first, _ in first })
+            filed = filed.map { records[TrackStore.key(for: $0.track.fileURL)] ?? $0 }
+        } else {
+            repointDownloadRelatedState(from: tracks, to: result.tracks)
+        }
+
+        let saved = filed.isEmpty || appendTracksToCrateFile(filed, crateName: crateName)
+        if saved, fromPrepCrate {
+            // Both forms: a moved original has already been repointed in staging.
+            removeCommittedFromPrepCrate(committed + filed)
+        }
+        revealAfterCommit(filed, crateName: crateName, fromPrepCrate: fromPrepCrate)
+        finishImportStatus(count: saved ? filed.count : 0, crateName: crateName)
+
+        // A failed crate save has its own alert, which must not be covered.
+        guard saved, !result.failures.isEmpty else { return }
+        var message = "\(result.failures.count) file(s) could not be organised into the Music Folder. Check that they are readable and the folder has room, then add them again."
+        if !stranded.isEmpty {
+            message += fromPrepCrate
+                ? " Those left behind are still in the Prep Crate."
+                : " Those left behind were not added to “\(crateName)”."
+        }
+        appAlert = .error(title: "Copy Failed",
+                          message: message + "\n" + result.failures.prefix(5).joined(separator: "\n"))
     }
 
     /// Carry listening history and a Downloads link across a copy-on-import
@@ -5625,6 +5747,7 @@ final class LibraryViewModel: ObservableObject {
         if streams.contains(where: { $0.downloadedPath != nil }) {
             for (old, new) in movedKeys { streams = streamStore.repointDownload(from: old, to: new) }
         }
+        followMovedFiles(movedKeys)
     }
 
     /// Committing staged tracks files them OUT of the Prep Crate — once an album
@@ -5689,89 +5812,98 @@ final class LibraryViewModel: ObservableObject {
     }
 
     /// Select and scroll-reveal the album containing `trackID` in the current
-    /// `index`. Setting `selectedAlbumID` drives the browser's ScrollViewReader to
-    /// center the row; `selectedArtistID` keeps the Album column on the right
-    /// artist in the full three-column layout. No-op if the track isn't found.
-    /// Point the album selection at the album a freshly selected track belongs
-    /// to, when the browser is listing tracks from more than one.
-    ///
-    /// The inspector reads `selectedAlbum`, and the flat table (a playlist, or
-    /// the Track layout) lists every album at once — so clicking a playlist row
-    /// left the inspector describing whichever album happened to be selected in
-    /// the Album column it doesn't show. Playing from a playlist then showed
-    /// the wrong cover, title and specs for the track you were hearing.
-    ///
-
+    /// `index`. No-op if the track isn't found.
     private func revealAlbum(containingTrackID trackID: UUID?) {
         guard let trackID, let loaded = browsedIndex.allTracks.first(where: { $0.track.id == trackID }) else { return }
         revealTrack(loaded)
     }
 
-    func updateTrackURLInIndex(oldURL: URL, newTrack: LoadedTrack) {
-        // When a track's file path changes (tag edit + auto-organise), drop the
-        // stale store key and let the shared funnel update the Prep Crate and
-        // every crate that references it — patching only saved crates left
-        // staged tracks pointing at the pre-move path.
+    /// Returns false when a crate, the index or a playlist could not be saved.
+    @discardableResult
+    func updateTrackURLInIndex(oldURL: URL, newTrack: LoadedTrack) -> Bool {
+        // When a track's file path changes (tag edit + auto-organise), the
+        // shared funnel updates the Prep Crate and every crate that references
+        // it, then drops the stale store key.
         let oldKey = TrackStore.key(for: oldURL)
         let newKey = TrackStore.key(for: newTrack.track.fileURL)
+        var followed = true
         if oldKey != newKey {
-            currentTrackStore().remove(path: oldKey)
             // History is keyed by path, so a retag that moves the file has to
             // carry it or the user silently loses their play counts.
             currentListeningStore().repoint(from: oldKey, to: newKey)
             persistListeningStore()
             streams = streamStore.repointDownload(from: oldKey, to: newKey)
+            followed = followMovedFiles([oldKey: newKey])
+            // A track in a playlist and no crate is only remembered here.
+            let store = currentTrackStore()
+            if store.track(path: oldKey) != nil { store.upsert(newTrack) }
         }
-        replaceTrackEverywhere(matchingPath: oldURL.path, with: newTrack)
+        let saved = replaceTrackEverywhere(matchingPath: oldURL.path, with: newTrack)
+        return saved && followed
     }
 
     /// Batch variant of `updateTrackURLInIndex`: repoint many tracks in one pass,
     /// loading + saving each crate at most once. Matches by stable track id (the
     /// relocated tracks keep their id via `withFileURL`), so a whole moved folder
-    /// re-attaches without rewriting every crate per file.
-    func updateTrackURLsInIndex(_ newTracks: [LoadedTrack]) {
-        guard !newTracks.isEmpty else { return }
+    /// re-attaches without rewriting every crate per file. Returns false when a
+    /// crate, the index or a playlist could not be saved.
+    @discardableResult
+    func updateTrackURLsInIndex(_ newTracks: [LoadedTrack]) -> Bool {
+        guard !newTracks.isEmpty else { return true }
         let byID = Dictionary(newTracks.map { ($0.track.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Where each moved track was, as old path to new path.
+        var movedKeys: [String: String] = [:]
+        var seenIDs = Set<UUID>()
+        func noteMove(from old: LoadedTrack) {
+            guard let replacement = byID[old.track.id] else { return }
+            seenIDs.insert(old.track.id)
+            let oldKey = TrackStore.key(for: old.track.fileURL)
+            let newKey = TrackStore.key(for: replacement.track.fileURL)
+            if oldKey != newKey { movedKeys[oldKey] = newKey }
+        }
         // The staging area holds tracks too — leaving it stale points staged
         // entries at pre-move paths (unplayable until rescan).
         for i in prepCrateTracks.indices {
             if let replacement = byID[prepCrateTracks[i].track.id] {
+                noteMove(from: prepCrateTracks[i])
                 prepCrateTracks[i] = replacement
             }
         }
         let store = currentTrackStore()
         var staleKeys = Set<String>()
-        // The same moves, kept as pairs. staleKeys alone cannot say which old
-        // path belongs to which track, and a whole relocated folder produces
-        // many at once.
-        // ponytail: only walks saved crates, so a track that lives only in the
-        // Prep Crate gets no listening repoint here. Pre-existing gap (the
-        // track store's own stale-key cleanup above has it too); upgrade path
-        // is to walk prepCrateTracks in the same pass.
-        var movedKeys: [String: String] = [:]
+        var saved = true
         for crateName in availableCrates {
             var tracks = loadCrateTracks(name: crateName)
             var modified = false
             for i in 0..<tracks.count {
                 if let replacement = byID[tracks[i].track.id] {
                     let oldKey = TrackStore.key(for: tracks[i].track.fileURL)
-                    let newKey = TrackStore.key(for: replacement.track.fileURL)
-                    if oldKey != newKey {
-                        staleKeys.insert(oldKey)
-                        movedKeys[oldKey] = newKey
-                    }
+                    if oldKey != TrackStore.key(for: replacement.track.fileURL) { staleKeys.insert(oldKey) }
+                    noteMove(from: tracks[i])
                     tracks[i] = replacement
                     modified = true
                 }
             }
-            if modified {
-                saveCrateTracks(tracks, name: crateName, persistStore: false)
-            }
+            if modified, !saveCrateTracks(tracks, name: crateName, persistStore: false) { saved = false }
+        }
+        // A track that no crate and not the Prep Crate holds (a playlist or
+        // the queue may) is only remembered by the store.
+        for old in store.allTracks where !seenIDs.contains(old.track.id) {
+            guard let replacement = byID[old.track.id],
+                  TrackStore.key(for: old.track.fileURL) != TrackStore.key(for: replacement.track.fileURL)
+            else { continue }
+            let oldKey = TrackStore.key(for: old.track.fileURL)
+            movedKeys[oldKey] = TrackStore.key(for: replacement.track.fileURL)
+            staleKeys.insert(oldKey)
+            store.upsert(replacement)
         }
         // Drop dead old-path keys, then persist the store once for the batch.
-        let liveKeys = Set(newTracks.map { TrackStore.key(for: $0.track.fileURL) })
-        for key in staleKeys.subtracting(liveKeys) { store.remove(path: key) }
-        persistTrackStore()
+        // They stay if a crate still names them.
+        if saved {
+            let liveKeys = Set(newTracks.map { TrackStore.key(for: $0.track.fileURL) })
+            for key in staleKeys.subtracting(liveKeys) { store.remove(path: key) }
+        }
+        if !persistTrackStore() { saved = false }
 
         // Carry listening history across the same moves, so a relocated folder
         // keeps its play counts. One save for the whole batch. Order-independent
@@ -5787,7 +5919,9 @@ final class LibraryViewModel: ObservableObject {
         if streams.contains(where: { $0.downloadedPath != nil }) {
             for (old, new) in movedKeys { streams = streamStore.repointDownload(from: old, to: new) }
         }
+        if !followMovedFiles(movedKeys) { saved = false }
         selectSource(currentSource)
+        return saved
     }
 
     func moveLibrary() {
@@ -5829,7 +5963,7 @@ final class LibraryViewModel: ObservableObject {
                 allTracksInLib.append(contentsOf: self.loadCrateTracks(name: name))
             }
             let uniqueTracksInLib = LibraryViewModel.deduplicate(tracks: allTracksInLib).filter {
-                $0.track.fileURL.path.hasPrefix(currentURL.path)
+                FolderContainment.contains($0.track.fileURL, in: currentURL)
             }
 
             let organizer = LibraryOrganizerService()
@@ -5860,13 +5994,17 @@ final class LibraryViewModel: ObservableObject {
                 // batch helper loads/saves each crate once (the old
                 // per-track × per-crate loop re-encoded the whole store
                 // thousands of times on a large move).
-                self.updateTrackURLsInIndex(updatedTracks)
+                let followed = self.updateTrackURLsInIndex(updatedTracks)
                 self.scanProgress = .idle
                 do {
                     let data = try PreferencesStore.makeBookmark(for: newURL)
                     self.prefs.managedLibraryFolderBookmark = data
                     NotificationCenter.default.post(name: NSNotification.Name("CrateDiggerLibraryFolderChanged"), object: newURL)
-                    if result.failures.isEmpty {
+                    if !followed {
+                        self.appAlert = .error(
+                            title: "Library Moved, Lists Not Updated",
+                            message: "The files are at the new location, but a crate, playlist or the library index couldn't be written and still points at the old one. Check that the disk has room and those folders can be written to, then use Locate Folder… in CLEANUP on the tracks listed as missing.")
+                    } else if result.failures.isEmpty {
                         self.appAlert = .error(title: "Library Moved", message: "Successfully moved library files to the new location.")
                     } else {
                         self.appAlert = .error(title: "Library Moved (with issues)",
@@ -6013,7 +6151,7 @@ final class LibraryViewModel: ObservableObject {
             allTracks.append(contentsOf: loadCrateTracks(name: name))
         }
         let tracksOutside = LibraryViewModel.deduplicate(tracks: allTracks).filter {
-            !$0.track.fileURL.path.hasPrefix(libraryFolderURL.path)
+            !FolderContainment.contains($0.track.fileURL, in: libraryFolderURL)
         }
 
         guard !tracksOutside.isEmpty else {
@@ -6047,9 +6185,13 @@ final class LibraryViewModel: ObservableObject {
             await MainActor.run {
                 // Batch crate rewrite: loads/saves each crate once (the old
                 // per-track × per-crate loop re-encoded the whole store per hit).
-                self.updateTrackURLsInIndex(result.tracks)
+                let followed = self.updateTrackURLsInIndex(result.tracks)
                 self.scanProgress = .idle
-                if result.failures.isEmpty {
+                if !followed {
+                    self.appAlert = .error(
+                        title: "Consolidation Incomplete",
+                        message: "The files were copied into the library folder, but a crate, playlist or the library index couldn't be written and still points at the originals. Keep the originals, check that the disk has room and those folders can be written to, then consolidate again.")
+                } else if result.failures.isEmpty {
                     self.appAlert = .error(title: "Consolidation Complete", message: "Successfully consolidated \(tracksOutside.count) external tracks into your library folder.")
                 } else {
                     self.appAlert = .error(title: "Consolidated (with issues)",

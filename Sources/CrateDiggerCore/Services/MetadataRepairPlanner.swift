@@ -84,6 +84,40 @@ public enum MetadataRepairPlanner {
         return MetadataRepairOutcome(metadata: merged, filledFields: filled, conflicts: conflicts)
     }
 
+    /// `repair` for one file of the FIX TAGS local pass. `fileTags` are the
+    /// tags the file itself carries, so nothing read from its name is offered
+    /// as the file's value, with two exceptions about the track number: a blank
+    /// one is filled from the name as a scan does, and a duplicated one (every
+    /// track an "11") is checked against the name, since the file's tag only
+    /// echoes it. `probed` is what a chosen conflict is adopted from.
+    public static func repair(
+        stored: ConversionMetadata,
+        fileTags: ConversionMetadata,
+        fileName: String,
+        hasDuplicateNumber: Bool
+    ) -> (outcome: MetadataRepairOutcome, probed: ConversionMetadata) {
+        var probed = fileTags
+        if let named = MetadataNormalization.trackNumber(fromFilename: fileName) {
+            if probed.trackNumber == nil, stored.trackNumber == nil {
+                probed.trackNumber = named
+            } else if hasDuplicateNumber, let number = stored.trackNumber, named != number,
+                      probed.trackNumber == nil || probed.trackNumber == number {
+                probed.trackNumber = named
+            }
+        }
+        return (repair(stored: stored, probed: probed), probed)
+    }
+
+    /// `current` with those of `fields` that are still blank in it taken from
+    /// `repaired`: an edit made while the files were being read stays.
+    public static func filling(
+        _ fields: [MetadataRepairField],
+        from repaired: ConversionMetadata,
+        intoBlanksOf current: ConversionMetadata
+    ) -> ConversionMetadata {
+        adopt(fields.filter { value(of: $0, in: current) == nil }, from: repaired, into: current)
+    }
+
     /// Apply the file's value for the chosen conflict fields (the review sheet's
     /// "use file value" checkboxes).
     public static func adopt(_ fields: [MetadataRepairField], from probed: ConversionMetadata, into stored: ConversionMetadata) -> ConversionMetadata {
@@ -130,5 +164,24 @@ public enum MetadataRepairPlanner {
         case .year: target.year = source.year
         case .genre: target.genre = source.genre
         }
+    }
+}
+
+public extension Array where Element == MetadataFieldConflict {
+    /// The conflicts left once `written` have gone into both the file and the
+    /// library.
+    func dropping(_ written: Set<MetadataRepairField>) -> [MetadataFieldConflict] {
+        filter { !written.contains($0.field) }
+    }
+}
+
+public extension ConversionMetadata {
+    /// A scan's metadata without the title and track number it may have read
+    /// from the file name, for a file whose own tags can't be probed.
+    func withoutNameGuesses(fileName: String) -> ConversionMetadata {
+        var out = self
+        if out.title == fileName { out.title = nil }
+        if out.trackNumber == MetadataNormalization.trackNumber(fromFilename: fileName) { out.trackNumber = nil }
+        return out
     }
 }

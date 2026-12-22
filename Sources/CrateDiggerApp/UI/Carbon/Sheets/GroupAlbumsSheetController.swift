@@ -261,10 +261,7 @@ private struct GroupAlbumsSheetView: View {
     /// "12 tracks · 44:32"
     private func statsLine(_ album: Album) -> String {
         let count = album.tracks.count
-        let total = Int(album.tracks.reduce(0) { $0 + $1.track.durationSeconds })
-        let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60)
-        let length = h > 0 ? String(format: "%d:%02d:%02d", h, m, s)
-                           : String(format: "%d:%02d", m, s)
+        let length = album.tracks.reduce(0) { $0 + $1.track.durationSeconds }.asClockHMS
         return "\(count) track\(count == 1 ? "" : "s") · \(length)"
     }
 

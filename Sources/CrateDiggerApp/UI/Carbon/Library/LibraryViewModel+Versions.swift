@@ -209,8 +209,10 @@ extension LibraryViewModel {
             }
             // ponytail: a sibling-folder move on the same volume is a rename per
             // file — synchronous on the main actor is fine at album scale.
-            updateTrackURLsInIndex(updated)
+            let saved = updateTrackURLsInIndex(updated)
             selectSource(currentSource)
+            // A failed save has already said so.
+            guard saved else { return }
             appAlert = .info(title: "Folder Split",
                              message: "Moved \(updated.count) \(movingCodec) file\(updated.count == 1 ? "" : "s") to “\(trimmed)”. It now shows as its own version — select both and Group to link them.")
         } catch {

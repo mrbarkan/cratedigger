@@ -1,8 +1,8 @@
 import Foundation
 
 extension Bundle {
-    /// This target's SwiftPM resource bundle (fonts, themes, starter album),
-    /// or `nil` when it isn't there.
+    /// Every SwiftPM resource bundle beside the binary (fonts, themes, starter
+    /// album), in a stable order; empty when there is none.
     ///
     /// Deliberately **not** `Bundle.module`. For an *executable* target SwiftPM
     /// generates an accessor that looks in exactly two places — next to the
@@ -12,11 +12,8 @@ extension Bundle {
     /// trapped on every launch of the shipped app (the 1.5.5 crash-on-launch).
     ///
     /// Scanning for `*.bundle` instead of naming it also survives a package
-    /// rename, and returning `nil` degrades to system fonts / no built-in
+    /// rename, and returning none degrades to system fonts / no built-in
     /// themes rather than killing the app.
-    static let crateDiggerResources: Bundle? = crateDiggerResourceBundles.first
-
-    /// **Every** resource bundle beside the binary, in a stable order.
     ///
     /// A `swift build` tree can hold several: the app's own, plus one per test
     /// target the moment anyone runs the suite. `contentsOfDirectory` returns

@@ -29,6 +29,21 @@ enum ReleaseProviderSupport {
         return URLSession(configuration: config)
     }
 
+    /// A query URL. `URLComponents` leaves "+" as it is, and these services
+    /// read one as a space, which loses a band called "+44".
+    static func searchURL(_ base: String, _ items: [URLQueryItem]) -> URL? {
+        var components = URLComponents(string: base)
+        components?.queryItems = items
+        let query = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        components?.percentEncodedQuery = query
+        return components?.url
+    }
+
+    /// A request dropped because the user stopped the run: not a failure.
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
     static func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -68,10 +83,13 @@ public actor MusicBrainzReleaseClient: ReleaseMetadataProvider {
     private let session: URLSession
     /// The app-wide gate: MusicBrainz's limit is per client, not per feature.
     private let gate: MusicBrainzGate
+    /// How long everyone holds off after a 503 before the one retry.
+    private let retryPause: Duration
 
-    public init(session: URLSession? = nil, gate: MusicBrainzGate = .shared) {
+    public init(session: URLSession? = nil, gate: MusicBrainzGate = .shared, retryPause: Duration = .seconds(2)) {
         self.session = session ?? ReleaseProviderSupport.makeSession()
         self.gate = gate
+        self.retryPause = retryPause
     }
 
     public func searchReleases(query: ReleaseQuery, detailLimit: Int) async throws -> [ReleaseCandidate] {
@@ -84,10 +102,12 @@ public actor MusicBrainzReleaseClient: ReleaseMetadataProvider {
         var candidates: [ReleaseCandidate] = []
         for release in releases.prefix(detailLimit) {
             // A detail lookup that fails shouldn't lose the candidate outright:
-            // the search result alone still scores on artist/album/track-count.
-            if let detailed = try? await detail(for: release) {
-                candidates.append(detailed)
-            } else {
+            // the search result still names it, and the scorer ranks a release
+            // with no track list as unchecked.
+            do {
+                candidates.append(try await detail(for: release))
+            } catch where !ReleaseProviderSupport.isCancellation(error) {
+                AppLog.library.warning("MusicBrainz track list failed: \(String(describing: error), privacy: .public)")
                 candidates.append(release.asCandidate(tracks: []))
             }
         }
@@ -108,13 +128,11 @@ public actor MusicBrainzReleaseClient: ReleaseMetadataProvider {
         }
         guard !parts.isEmpty else { return nil }
 
-        var components = URLComponents(string: "\(host)/release/")
-        components?.queryItems = [
+        return ReleaseProviderSupport.searchURL("\(host)/release/", [
             URLQueryItem(name: "query", value: parts.joined(separator: " AND ")),
             URLQueryItem(name: "fmt", value: "json"),
             URLQueryItem(name: "limit", value: "10")
-        ]
-        return components?.url
+        ])
     }
 
     /// Quote a term for Lucene, escaping the characters that would otherwise
@@ -188,11 +206,16 @@ public actor MusicBrainzReleaseClient: ReleaseMetadataProvider {
         (detail.media?.count).flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// Spaced by the app-wide MusicBrainz gate.
+    /// Spaced by the app-wide MusicBrainz gate. A 503 (its rate limiter, or a
+    /// busy server) is tried once more after everyone has held off.
     private func get<T: Decodable>(_ url: URL) async throws -> T {
         try await gate.wait()
-
-        let (data, response) = try await session.data(for: ReleaseProviderSupport.request(url))
+        var (data, response) = try await session.data(for: ReleaseProviderSupport.request(url))
+        if (response as? HTTPURLResponse)?.statusCode == 503 {
+            await gate.holdOff(retryPause)
+            try await gate.wait()
+            (data, response) = try await session.data(for: ReleaseProviderSupport.request(url))
+        }
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw ReleaseLookupError.badStatus(http.statusCode)
         }
@@ -314,7 +337,13 @@ public struct ITunesReleaseClient: ReleaseMetadataProvider {
         var candidates: [ReleaseCandidate] = []
         for album in albums.prefix(detailLimit) {
             guard let id = album.collectionId else { continue }
-            let tracks = (try? await songs(collectionID: id)) ?? []
+            var tracks: [ReleaseTrack] = []
+            do {
+                tracks = try await songs(collectionID: id)
+            } catch where !ReleaseProviderSupport.isCancellation(error) {
+                // Kept without its track list, which the scorer ranks as unchecked.
+                AppLog.library.warning("iTunes track list failed: \(String(describing: error), privacy: .public)")
+            }
             candidates.append(album.asCandidate(tracks: tracks))
         }
         return candidates
@@ -329,14 +358,12 @@ public struct ITunesReleaseClient: ReleaseMetadataProvider {
         let searchTerm = term.isEmpty ? fallbackTerm : term
         guard !searchTerm.isEmpty else { return nil }
 
-        var components = URLComponents(string: "https://itunes.apple.com/search")
-        components?.queryItems = [
+        return ReleaseProviderSupport.searchURL("https://itunes.apple.com/search", [
             URLQueryItem(name: "term", value: searchTerm),
             URLQueryItem(name: "media", value: "music"),
             URLQueryItem(name: "entity", value: "album"),
             URLQueryItem(name: "limit", value: "10")
-        ]
-        return components?.url
+        ])
     }
 
     private func songs(collectionID: Int) async throws -> [ReleaseTrack] {

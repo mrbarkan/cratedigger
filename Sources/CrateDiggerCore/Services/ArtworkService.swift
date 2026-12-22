@@ -327,25 +327,9 @@ public final class ArtworkService: ArtworkPreparing {
 
     private func folderArtwork(for trackURL: URL) -> ArtworkAsset? {
         let folderURL = trackURL.deletingLastPathComponent()
-        let candidates = [
-            "cover.jpg", "cover.jpeg", "cover.png",
-            "folder.jpg", "folder.jpeg", "folder.png",
-            "front.jpg", "front.jpeg", "front.png"
-        ]
-
-        let subfolders = [
-            "",
-            "Artwork",
-            "artwork",
-            "Art",
-            "art",
-            "Covers",
-            "covers"
-        ]
-
-        for subfolder in subfolders {
+        for subfolder in AlbumFolderCover.subfolders {
             let baseFolder = subfolder.isEmpty ? folderURL : folderURL.appendingPathComponent(subfolder)
-            for name in candidates {
+            for name in AlbumFolderCover.names {
                 let url = baseFolder.appendingPathComponent(name)
                 if fileManager.fileExists(atPath: url.path),
                    let data = try? Data(contentsOf: url),

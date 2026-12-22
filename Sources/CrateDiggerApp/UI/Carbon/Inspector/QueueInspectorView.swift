@@ -62,7 +62,7 @@ struct QueueInspectorView: View {
         let count = model.upNextTracks.count
         guard count > 0 else { return "—" }
         let seconds = model.upNextTracks.reduce(0) { $0 + $1.track.durationSeconds }
-        return seconds > 0 ? "\(count) · \(Self.durationLabel(seconds))" : "\(count)"
+        return seconds > 0 ? "\(count) · \(seconds.asClockHMS)" : "\(count)"
     }
 
     // MARK: - List
@@ -103,14 +103,6 @@ struct QueueInspectorView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    static func durationLabel(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds.rounded()))
-        let minutes = total / 60
-        return minutes >= 60
-            ? String(format: "%d:%02d:%02d", minutes / 60, minutes % 60, total % 60)
-            : String(format: "%d:%02d", minutes, total % 60)
     }
 }
 
@@ -167,7 +159,7 @@ private struct QueueRow: View {
                 .buttonStyle(.carbonHover)
                 .carbonTip("Remove from queue")
             } else if loaded.track.durationSeconds > 0 {
-                Text(QueueInspectorView.durationLabel(loaded.track.durationSeconds))
+                Text(loaded.track.durationSeconds.asClockHMS)
                     .font(CarbonFont.mono(9.5))
                     .foregroundStyle(theme.ink4)
             }

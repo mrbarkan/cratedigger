@@ -2,7 +2,7 @@ import AppKit
 import CrateDiggerCore
 
 /// Library-file management (File → Library): import a `.cdlib` crate, export the
-/// current crate, and back up all crate indexes into a single dated `.zip`.
+/// current crate, and back up the crates index folder into a single dated `.zip`.
 @MainActor
 extension LibraryViewModel {
 
@@ -17,6 +17,7 @@ extension LibraryViewModel {
     /// self-contained — a bare `.cdcrate` membership list is just paths and
     /// means nothing without this machine's shared TrackStore.
     func importLibraryFile() {
+        guard !refuseWhileLibraryDisconnected() else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -45,7 +46,7 @@ extension LibraryViewModel {
             let data = try Data(contentsOf: src)
             let tracks = try JSONDecoder().decode([LoadedTrack].self, from: data)
             ingestArtwork(from: tracks)
-            saveCrateTracks(tracks, name: name)
+            guard saveCrateTracks(tracks, name: name) else { return }
             refreshAvailableCrates()
             appAlert = .info(title: "Imported", message: "Added crate “\(name)” with \(tracks.count) track\(tracks.count == 1 ? "" : "s").")
         } catch {
@@ -80,9 +81,10 @@ extension LibraryViewModel {
         }
     }
 
-    /// Back up every `.cdlib` crate index into a single dated `.zip`. The audio
-    /// files in the Local Library are separate and not included.
+    /// Back up the whole crates index folder into a single dated `.zip`. The
+    /// audio files in the Local Library are separate and not included.
     func backUpLibrary() {
+        guard !refuseWhileCopyingLibraryFiles() else { return }
         let cratesDir = cratesDirectoryURL
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
@@ -95,23 +97,39 @@ extension LibraryViewModel {
         panel.prompt = "Back Up"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let dest = panel.url else { return }
-        do {
-            try? FileManager.default.removeItem(at: dest)
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            proc.arguments = ["-c", "-k", "--keepParent", cratesDir.path, dest.path]
-            try proc.run()
-            proc.waitUntilExit()
-            if proc.terminationStatus == 0 {
-                let count = availableCrates.count
-                appAlert = .info(
-                    title: "Library Backed Up",
-                    message: "Saved \(count) crate index file\(count == 1 ? "" : "s") to “\(dest.lastPathComponent)”.")
-            } else {
-                appAlert = .error(title: "Backup Failed", message: "Couldn't create the backup archive.")
+
+        let count = availableCrates.count
+        isCopyingLibraryFiles = true
+        showOLEDNotice("BACKING UP…")
+        Task {
+            defer { isCopyingLibraryFiles = false }
+            do {
+                let status = try await BlockingWork.run { () -> Int32 in
+                    try? FileManager.default.removeItem(at: dest)
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    proc.arguments = ["-c", "-k", "--keepParent", cratesDir.path, dest.path]
+                    try proc.run()
+                    proc.waitUntilExit()
+                    return proc.terminationStatus
+                }
+                if status == 0 {
+                    appAlert = .info(
+                        title: "Library Backed Up",
+                        message: "Saved \(count) crate index file\(count == 1 ? "" : "s") to “\(dest.lastPathComponent)”.")
+                } else {
+                    appAlert = .error(title: "Backup Failed",
+                                      message: "Couldn't create the backup archive. Check that the destination is writable and has room, then back up again.")
+                }
+            } catch {
+                appAlert = .error(title: "Backup Failed", message: error.localizedDescription)
             }
-        } catch {
-            appAlert = .error(title: "Backup Failed", message: error.localizedDescription)
         }
+    }
+
+    /// Stops a second backup or export while one is still copying.
+    func refuseWhileCopyingLibraryFiles() -> Bool {
+        if isCopyingLibraryFiles { showOLEDNotice("STILL COPYING…") }
+        return isCopyingLibraryFiles
     }
 }

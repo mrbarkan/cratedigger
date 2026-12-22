@@ -126,7 +126,7 @@ struct RadioInfoView: View {
             specRow("Type", isLive ? "Live Stream" : stream.kind.rawValue.capitalized)
             specRow("Codec", isNative ? (isLive ? "HLS" : "AAC · M4A") : "Embedded")
             specRow("Bitrate", isNative ? "VBR" : "—")
-            specRow("Sample", isNative ? "48.0 kHz" : "—")
+            specRow("Sample", isNative ? "48 kHz" : "—")
             specRow("Latency", isLive ? (isNative ? "~2.4 s" : "—") : "—")
             specRow("Added", addedString)
         }

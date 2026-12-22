@@ -348,5 +348,405 @@ final class LibraryCleanupServiceTests: XCTestCase {
             XCTAssertTrue(service.findDuplicates(in: index, mode: .strict, ignoring: [sig]).isEmpty)
         }
     }
+
+    // MARK: - Fixtures for ranking, grouping and the trash plan
+
+    /// A library entry, with a stub file on disk unless `file` is false.
+    private func entry(
+        _ path: URL, title: String = "Song", artist: String = "Band", album: String = "Record",
+        duration: Double = 200, format: String = "mp3", bitrate: Int? = 320, rate: Int? = 44_100,
+        depth: Int? = nil, track: Int? = nil, disc: Int? = nil, content: String? = nil, file: Bool = true
+    ) throws -> LoadedTrack {
+        if file {
+            try FileManager.default.createDirectory(
+                at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try (content ?? "stub \(path.lastPathComponent)").write(to: path, atomically: true, encoding: .utf8)
+        }
+        return LoadedTrack(
+            track: AudioTrack(
+                fileURL: path, title: title, artist: artist, album: album, durationSeconds: duration,
+                formatName: format, bitrateKbps: bitrate, sampleRateHz: rate, bitDepth: depth,
+                trackNumber: track, discNumber: disc),
+            metadata: ConversionMetadata())
+    }
+
+    private func groups(
+        _ tracks: [LoadedTrack], mode: DuplicateScanMode = .strict,
+        service: LibraryCleanupService = LibraryCleanupService()
+    ) -> [DuplicateGroup] {
+        service.findDuplicates(in: LibraryIndex.build(from: tracks), mode: mode)
+    }
+
+    private func path(_ track: LoadedTrack) -> String { TrackStore.key(for: track.track.fileURL) }
+
+    private func lookup(_ tracks: [LoadedTrack]) -> (String) -> LoadedTrack? {
+        let records = Dictionary(tracks.map { (path($0), $0) }, uniquingKeysWith: { a, _ in a })
+        return { records[$0] }
+    }
+
+    private let driveOut = LibraryCleanupService(isVolumeMounted: { $0 != "NoSuchDrive" })
+    private let onMissingDrive = URL(fileURLWithPath: "/Volumes/NoSuchDrive/Music/song.flac")
+
+    // MARK: - Ranking
+
+    func testMissingLosslessCopyNeverOutranksPresentLossyOne() throws {
+        try withTemporaryDirectory(prefix: "CleanupMissingBest") { dir in
+            let flac = try entry(dir.appendingPathComponent("song.flac"), format: "FLAC", bitrate: 900, file: false)
+            let mp3 = try entry(dir.appendingPathComponent("song.mp3"))
+            let found = groups([flac, mp3])
+            XCTAssertEqual(found.count, 1)
+            XCTAssertEqual(path(found[0].bestTrack), path(mp3))
+            XCTAssertEqual(found[0].missingPaths, [path(flac)])
+        }
+    }
+
+    func testGroupWithNoPresentCopyIsNotAGroup() throws {
+        try withTemporaryDirectory(prefix: "CleanupAllMissing") { dir in
+            let a = try entry(dir.appendingPathComponent("a.flac"), file: false)
+            let b = try entry(dir.appendingPathComponent("b.mp3"), file: false)
+            XCTAssertTrue(groups([a, b]).isEmpty)
+        }
+    }
+
+    func testCopyOnAnUnmountedDriveIsLeftOut() throws {
+        try withTemporaryDirectory(prefix: "CleanupOffline") { dir in
+            let offline = try entry(onMissingDrive, format: "FLAC", bitrate: 900, file: false)
+            let a = try entry(dir.appendingPathComponent("a.mp3"))
+            let b = try entry(dir.appendingPathComponent("b.mp3"), bitrate: 128)
+            XCTAssertTrue(groups([offline, a], service: driveOut).isEmpty)
+            let found = groups([offline, a, b], service: driveOut)
+            XCTAssertEqual(found.map { $0.members.map { path($0) } }, [[path(a), path(b)]])
+        }
+    }
+
+    private func best(_ tracks: [LoadedTrack]) -> String? {
+        groups(tracks).first.map { path($0.bestTrack) }
+    }
+
+    func testDSDOutranksHiResPCM() throws {
+        try withTemporaryDirectory(prefix: "CleanupDSD") { dir in
+            let dsd = try entry(dir.appendingPathComponent("song.dsf"), format: "DSD64",
+                                bitrate: 5645, rate: 352_800)
+            let flac = try entry(dir.appendingPathComponent("song.flac"), format: "FLAC",
+                                 bitrate: 9000, rate: 352_800, depth: 24)
+            XCTAssertEqual(best([flac, dsd]), path(dsd))
+        }
+    }
+
+    func testBitDepthBeatsBitrateAmongLosslessCopies() throws {
+        try withTemporaryDirectory(prefix: "CleanupDepth") { dir in
+            let wav = try entry(dir.appendingPathComponent("a16.wav"), format: "PCM_S16LE", bitrate: 1411, depth: 16)
+            let flac = try entry(dir.appendingPathComponent("a24.flac"), format: "FLAC", bitrate: 700, depth: 24)
+            XCTAssertEqual(best([wav, flac]), path(flac))
+        }
+    }
+
+    func testUnknownBitDepthIsNotALoss() throws {
+        try withTemporaryDirectory(prefix: "CleanupUnknownDepth") { dir in
+            let old = try entry(dir.appendingPathComponent("old.flac"), format: "FLAC",
+                                bitrate: 1000, rate: 48_000, depth: nil)
+            let new = try entry(dir.appendingPathComponent("new.flac"), format: "FLAC",
+                                bitrate: 900, rate: 44_100, depth: 16)
+            XCTAssertEqual(best([new, old]), path(old))
+        }
+    }
+
+    func testSampleRateBeatsBitrateAmongLosslessCopies() throws {
+        try withTemporaryDirectory(prefix: "CleanupRate") { dir in
+            let low = try entry(dir.appendingPathComponent("low.wav"), format: "PCM_S24LE",
+                                bitrate: 4600, rate: 96_000, depth: 24)
+            let high = try entry(dir.appendingPathComponent("high.flac"), format: "FLAC",
+                                 bitrate: 3000, rate: 192_000, depth: 24)
+            XCTAssertEqual(best([low, high]), path(high))
+        }
+    }
+
+    // MARK: - Same file twice
+
+    func testTwoSpellingsOfOneFileAreNotDuplicates() throws {
+        try withTemporaryDirectory(prefix: "CleanupAlias") { dir in
+            let real = try entry(dir.appendingPathComponent("Music/x.mp3"))
+            let link = dir.appendingPathComponent("Linked")
+            try FileManager.default.createSymbolicLink(
+                at: link, withDestinationURL: dir.appendingPathComponent("Music"))
+            let alias = try entry(link.appendingPathComponent("x.mp3"), file: false)
+            XCTAssertTrue(groups([real, alias]).isEmpty)
+        }
+    }
+
+    func testTrashingAFileAlsoMovesItsOtherSpellings() throws {
+        try withTemporaryDirectory(prefix: "CleanupAliasPlan") { dir in
+            let flac = try entry(dir.appendingPathComponent("song.flac"), format: "FLAC", bitrate: 900)
+            let mp3 = try entry(dir.appendingPathComponent("Music/x.mp3"))
+            let link = dir.appendingPathComponent("Linked")
+            try FileManager.default.createSymbolicLink(
+                at: link, withDestinationURL: dir.appendingPathComponent("Music"))
+            let alias = try entry(link.appendingPathComponent("x.mp3"), file: false)
+            let found = groups([flac, mp3, alias])
+            XCTAssertEqual(found.first?.members.count, 2)
+
+            let shown = found[0].worstTracks[0]
+            let other = path(shown) == path(mp3) ? alias : mp3
+            let plan = LibraryCleanupService().planTrash(
+                groups: found, ticked: [path(shown)], currentRecord: lookup([flac, mp3, alias]))
+            XCTAssertEqual(plan.trash.map { path($0) }, [path(shown)])
+
+            let done = plan.changes(afterTrashing: plan.trash)
+            XCTAssertEqual(done.purge, [path(shown), path(other)])
+            XCTAssertEqual(done.repoint.mapValues { path($0) },
+                           [path(shown): path(flac), path(other): path(flac)])
+            XCTAssertTrue(plan.changes(afterTrashing: []).purge.isEmpty)
+        }
+    }
+
+    // MARK: - Which tracks are the same recording
+
+    func testStrictKeepsDifferentTrackAndDiscNumbersApart() throws {
+        try withTemporaryDirectory(prefix: "CleanupNumbers") { dir in
+            let four = try entry(dir.appendingPathComponent("4.mp3"), title: "Interlude", duration: 42, track: 4)
+            let nine = try entry(dir.appendingPathComponent("9.mp3"), title: "Interlude", duration: 43, track: 9)
+            XCTAssertTrue(groups([four, nine]).isEmpty)
+            XCTAssertEqual(groups([four, nine], mode: .broad).count, 1)
+
+            let one = try entry(dir.appendingPathComponent("d1.mp3"), title: "Intro", track: 1, disc: 1)
+            let two = try entry(dir.appendingPathComponent("d2.mp3"), title: "Intro", track: 1, disc: 2)
+            XCTAssertTrue(groups([one, two]).isEmpty)
+
+            let untagged = try entry(dir.appendingPathComponent("copy.mp3"), title: "Intro")
+            XCTAssertEqual(groups([one, untagged]).count, 1)
+        }
+    }
+
+    func testUntaggedFilesPairOnlyByExactSize() throws {
+        try withTemporaryDirectory(prefix: "CleanupUntagged") { dir in
+            func rip(_ name: String, duration: Double, content: String) throws -> LoadedTrack {
+                try entry(dir.appendingPathComponent(name), title: "Track 01", artist: "", album: "",
+                          duration: duration, content: content)
+            }
+            let a = try rip("A/Track 01.wav", duration: 214, content: "one song")
+            let b = try rip("B/Track 01.wav", duration: 215, content: "another song")
+            XCTAssertTrue(groups([a, b]).isEmpty)
+            XCTAssertTrue(groups([a, b], mode: .broad).isEmpty)
+
+            let copy = try rip("C/Track 01.wav", duration: 214, content: "one song")
+            XCTAssertEqual(groups([a, b, copy]).map { Set($0.members.map { path($0) }) },
+                           [[path(a), path(copy)]])
+        }
+    }
+
+    func testAClusterNeverSpansMoreThanTwoSeconds() throws {
+        try withTemporaryDirectory(prefix: "CleanupChain") { dir in
+            let chain = try [200.0, 202, 204, 206].map {
+                try entry(dir.appendingPathComponent("\(Int($0)).mp3"), duration: $0)
+            }
+            let found = groups(chain)
+            XCTAssertEqual(found.count, 2)
+            XCTAssertTrue(found.allSatisfy { $0.members.count == 2 })
+        }
+    }
+
+    // MARK: - Groups the owner has to judge
+
+    func testMonoAndStereoAreListedForReview() throws {
+        try withTemporaryDirectory(prefix: "CleanupMono") { dir in
+            let mono = try entry(dir.appendingPathComponent("m.mp3"), title: "Song (Mono)")
+            let stereo = try entry(dir.appendingPathComponent("s.mp3"), title: "Song (Stereo)")
+            let found = groups([mono, stereo])
+            XCTAssertEqual(found.map(\.needsReview), [true])
+            XCTAssertTrue(found[0].defaultTickedPaths.isEmpty)
+        }
+    }
+
+    func testEditionsAreListedForReviewAndRemastersAreNot() throws {
+        try withTemporaryDirectory(prefix: "CleanupEdition") { dir in
+            let plain = try entry(dir.appendingPathComponent("a.mp3"), album: "Nevermind")
+            let deluxe = try entry(dir.appendingPathComponent("b.mp3"), album: "Nevermind (Deluxe Edition)")
+            XCTAssertEqual(groups([plain, deluxe]).map(\.needsReview), [true])
+
+            let remaster = try entry(dir.appendingPathComponent("c.mp3"), album: "Nevermind (Remastered)",
+                                     bitrate: 128)
+            let found = groups([plain, remaster])
+            XCTAssertEqual(found.map(\.needsReview), [false])
+            XCTAssertEqual(found[0].defaultTickedPaths, [path(remaster)])
+        }
+    }
+
+    // MARK: - Trash plan
+
+    /// A lossless best copy and two lossy ones, all on disk.
+    private func threeCopies(_ dir: URL) throws -> [LoadedTrack] {
+        [try entry(dir.appendingPathComponent("song.flac"), format: "FLAC", bitrate: 900),
+         try entry(dir.appendingPathComponent("high.mp3")),
+         try entry(dir.appendingPathComponent("low.mp3"), bitrate: 128)]
+    }
+
+    func testPlanRepointsToTheCurrentRecordOfTheKeptCopy() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlan") { dir in
+            let tracks = try threeCopies(dir)
+            let found = groups(tracks)
+            let retagged = try entry(tracks[0].track.fileURL, title: "New Title", format: "FLAC", file: false)
+
+            let plan = LibraryCleanupService().planTrash(
+                groups: found, ticked: found[0].defaultTickedPaths,
+                currentRecord: lookup([retagged, tracks[1], tracks[2]]))
+
+            XCTAssertEqual(plan.trash.map { path($0) }, [path(tracks[1]), path(tracks[2])])
+            XCTAssertEqual(plan.repoint[path(tracks[1])]?.track.title, "New Title")
+            XCTAssertTrue(plan.deadPaths.isEmpty)
+            XCTAssertTrue(plan.skipped.isEmpty)
+            XCTAssertEqual(plan.songsLosingEveryCopy, 0)
+        }
+    }
+
+    func testPlanRefusesWhenTheKeptCopyHasSinceGone() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanGone") { dir in
+            let tracks = try threeCopies(dir)
+            let found = groups(tracks)
+            try FileManager.default.removeItem(at: tracks[0].track.fileURL)
+
+            let plan = LibraryCleanupService().planTrash(
+                groups: found, ticked: found[0].defaultTickedPaths, currentRecord: lookup(tracks))
+            XCTAssertTrue(plan.trash.isEmpty)
+            XCTAssertTrue(plan.repoint.isEmpty)
+            XCTAssertEqual(plan.skipped.map(\.reason), [.keptCopyUnavailable, .keptCopyUnavailable])
+        }
+    }
+
+    func testPlanSkipsAGroupWhoseMemberLeftTheLibrary() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanChanged") { dir in
+            let tracks = try threeCopies(dir)
+            let found = groups(tracks)
+            let plan = LibraryCleanupService().planTrash(
+                groups: found, ticked: found[0].defaultTickedPaths,
+                currentRecord: lookup([tracks[1], tracks[2]]))
+            XCTAssertTrue(plan.trash.isEmpty)
+            XCTAssertEqual(plan.skipped.map(\.reason), [.libraryChanged, .libraryChanged])
+        }
+    }
+
+    func testPlanRepointsAndPurgesADeadRowWithoutTrashingIt() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanDead") { dir in
+            let tracks = try threeCopies(dir)
+            try FileManager.default.removeItem(at: tracks[1].track.fileURL)
+            let found = groups(tracks)
+
+            let plan = LibraryCleanupService().planTrash(
+                groups: found, ticked: found[0].defaultTickedPaths, currentRecord: lookup(tracks))
+            XCTAssertEqual(plan.trash.map { path($0) }, [path(tracks[2])])
+            XCTAssertEqual(plan.deadPaths, [path(tracks[1])])
+            let done = plan.changes(afterTrashing: [])
+            XCTAssertEqual(done.purge, [path(tracks[1])])
+            XCTAssertEqual(done.repoint.mapValues { path($0) }, [path(tracks[1]): path(tracks[0])])
+        }
+    }
+
+    func testPlanLeavesAFileWhoseDriveHasBeenUnplugged() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanUnplugged") { dir in
+            let here = try entry(dir.appendingPathComponent("a.flac"), format: "FLAC", bitrate: 900)
+            let away = try entry(onMissingDrive, file: false)
+            let group = DuplicateGroup(bestTrack: here, worstTracks: [away])
+            let plan = driveOut.planTrash(
+                groups: [group], ticked: [path(away)], currentRecord: lookup([here, away]))
+            XCTAssertTrue(plan.trash.isEmpty)
+            XCTAssertTrue(plan.changes(afterTrashing: []).purge.isEmpty)
+            XCTAssertEqual(plan.skipped.map(\.reason), [.driveDisconnected])
+        }
+    }
+
+    func testPlanNeverTrashesTheFileItKeeps() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanSame") { dir in
+            let real = try entry(dir.appendingPathComponent("Music/x.mp3"))
+            let link = dir.appendingPathComponent("Linked")
+            try FileManager.default.createSymbolicLink(
+                at: link, withDestinationURL: dir.appendingPathComponent("Music"))
+            let alias = try entry(link.appendingPathComponent("x.mp3"), file: false)
+            let plan = LibraryCleanupService().planTrash(
+                groups: [DuplicateGroup(bestTrack: real, worstTracks: [alias])],
+                ticked: [path(alias)], currentRecord: lookup([real, alias]))
+            XCTAssertTrue(plan.trash.isEmpty)
+            XCTAssertEqual(plan.skipped.map(\.reason), [.sameFileAsKeptCopy])
+        }
+    }
+
+    func testPlanCountsSongsThatWouldKeepNoCopy() throws {
+        try withTemporaryDirectory(prefix: "CleanupPlanAll") { dir in
+            let tracks = try threeCopies(dir)
+            let plan = LibraryCleanupService().planTrash(
+                groups: groups(tracks), ticked: Set(tracks.map { path($0) }), currentRecord: lookup(tracks))
+            XCTAssertEqual(plan.trash.count, 3)
+            XCTAssertTrue(plan.repoint.isEmpty)
+            XCTAssertEqual(plan.songsLosingEveryCopy, 1)
+        }
+    }
+
+    // MARK: - Ticks
+
+    func testTicksStartFromTheGroupsAndKeepTheOwnersChoices() throws {
+        try withTemporaryDirectory(prefix: "CleanupTicks") { dir in
+            let tracks = try threeCopies(dir)
+            let found = groups(tracks)
+            var ticks = DuplicateTicks()
+            XCTAssertEqual(ticks.ticked(in: found), [path(tracks[1]), path(tracks[2])])
+
+            ticks.set(false, path: path(tracks[1]), in: found)
+            ticks.set(true, path: path(tracks[0]), in: found)
+            XCTAssertEqual(ticks.ticked(in: found), [path(tracks[0]), path(tracks[2])])
+            XCTAssertTrue(ticks.ticked(in: []).isEmpty)
+        }
+    }
+
+    func testAFileThatBecomesBestIsNotTickedByAnOlderChoice() throws {
+        try withTemporaryDirectory(prefix: "CleanupTicksStale") { dir in
+            let tracks = try threeCopies(dir)
+            let before = groups(tracks)
+            var ticks = DuplicateTicks()
+            ticks.set(false, path: path(tracks[1]), in: before)
+            ticks.set(true, path: path(tracks[1]), in: before)
+
+            let after = [DuplicateGroup(bestTrack: tracks[1], worstTracks: [tracks[2]])]
+            XCTAssertEqual(ticks.ticked(in: after), [path(tracks[2])])
+        }
+    }
+
+    // MARK: - Trashing and copying file by file
+
+    func testTrashingReportsEachFileSeparately() throws {
+        try withTemporaryDirectory(prefix: "CleanupPerFile") { dir in
+            let locked = try entry(dir.appendingPathComponent("locked/a.mp3"))
+            let fine = try entry(dir.appendingPathComponent("b.mp3"))
+            let gone = try entry(dir.appendingPathComponent("c.mp3"), file: false)
+            let away = try entry(onMissingDrive, file: false)
+            let folder = dir.appendingPathComponent("locked").path
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
+
+            let outcome = driveOut.trashTracks([locked, fine, gone, away], useTrash: false)
+            XCTAssertEqual(outcome.trashed, [fine])
+            XCTAssertEqual(outcome.failed.map(\.track), [locked])
+            XCTAssertEqual(outcome.alreadyGone, [gone])
+            XCTAssertEqual(outcome.offline, [away])
+        }
+    }
+
+    func testDeleteTracksRefusesADisconnectedDriveBeforeTouchingAnything() throws {
+        try withTemporaryDirectory(prefix: "CleanupDeleteOffline") { dir in
+            let fine = try entry(dir.appendingPathComponent("b.mp3"))
+            let away = try entry(onMissingDrive, file: false)
+            XCTAssertThrowsError(try driveOut.deleteTracks([fine, away], useTrash: false))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: fine.track.fileURL.path))
+        }
+    }
+
+    func testCopyingSkipsAndCountsMissingSources() throws {
+        try withTemporaryDirectory(prefix: "CleanupCopyMissing") { dir in
+            let gone = try entry(dir.appendingPathComponent("gone.mp3"), file: false)
+            let fine = try entry(dir.appendingPathComponent("fine.mp3"))
+            let out = dir.appendingPathComponent("out")
+            let outcome = try LibraryCleanupService().copyTracks([gone, fine], to: out)
+            XCTAssertEqual(outcome.copied, 1)
+            XCTAssertEqual(outcome.missing, [gone.track.fileURL])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("fine.mp3").path))
+        }
+    }
 }
 #endif

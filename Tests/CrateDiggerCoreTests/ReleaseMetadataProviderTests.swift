@@ -188,11 +188,59 @@ final class ReleaseMetadataProviderTests: XCTestCase {
             (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
         }
         do {
-            _ = try await MusicBrainzReleaseClient(session: session, gate: MusicBrainzGate(interval: .zero)).release(id: "mbid-technique")
+            _ = try await MusicBrainzReleaseClient(
+                session: session, gate: MusicBrainzGate(interval: .zero), retryPause: .zero
+            ).release(id: "mbid-technique")
             XCTFail("expected a throw")
         } catch {
             // Expected: DEEP SCAN treats it as "this candidate didn't load".
         }
+    }
+
+    private func answer(statuses: [Int], body: String) {
+        var remaining = statuses
+        MockURLProtocol.handler = { request in
+            let status = remaining.isEmpty ? 200 : remaining.removeFirst()
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (response, Data((status == 200 ? body : "{}").utf8))
+        }
+    }
+
+    func testMusicBrainzRetriesA503Once() async throws {
+        answer(statuses: [503], body: musicBrainzByID)
+        let client = MusicBrainzReleaseClient(
+            session: session, gate: MusicBrainzGate(interval: .zero), retryPause: .zero
+        )
+
+        let release = try await client.release(id: "mbid-technique")
+
+        XCTAssertEqual(release?.title, "Technique")
+        XCTAssertEqual(MockURLProtocol.requestedURLs.count, 2)
+    }
+
+    func testMusicBrainzGivesUpAfterASecond503() async {
+        answer(statuses: [503, 503], body: musicBrainzByID)
+        let client = MusicBrainzReleaseClient(
+            session: session, gate: MusicBrainzGate(interval: .zero), retryPause: .zero
+        )
+
+        do {
+            _ = try await client.release(id: "mbid-technique")
+            XCTFail("expected a throw")
+        } catch {
+            XCTAssertEqual(MockURLProtocol.requestedURLs.count, 2)
+        }
+    }
+
+    func testAPlusInASearchIsSentAsAPlus() throws {
+        let band = ReleaseQuery(artist: "+44", album: "When Your Heart Stops Beating")
+        for url in [ITunesReleaseClient.searchURL(for: band), MusicBrainzReleaseClient.searchURL(for: band)] {
+            let encoded = try XCTUnwrap(url).absoluteString
+            XCTAssertTrue(encoded.contains("%2B44"), encoded)
+        }
+        // Here the "+" is the separator the service expects.
+        let detail = try XCTUnwrap(MusicBrainzReleaseClient.detailURL(releaseID: "x")).absoluteString
+        XCTAssertTrue(detail.contains("recordings+artist-credits"), detail)
     }
 
     /// XCTUnwrap can't be applied to an async expression directly.

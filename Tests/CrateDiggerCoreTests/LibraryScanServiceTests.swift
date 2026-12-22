@@ -123,6 +123,46 @@ final class LibraryScanServiceTests: XCTestCase {
     }
 }
 
+/// Ogg and Opus keep their tags on the audio stream, not the container.
+final class LibraryScanServiceStreamTagTests: XCTestCase {
+    private struct StreamTagProbe: MetadataProbing {
+        let formatTags: [String: String]
+        let streamTags: [String: String]
+
+        func probe(url: URL) throws -> ProbedMetadata {
+            ProbedMetadata(
+                formatTags: formatTags,
+                streams: [ProbedStreamMetadata(index: 0, codecType: "audio", codecName: "opus",
+                                               tags: streamTags, dispositions: [:])]
+            )
+        }
+    }
+
+    func testStreamTagsAreReadBeneathContainerTags() async throws {
+        try await withTemporaryDirectory(prefix: "LibraryScanStreamTagTests") { tempDir in
+            let file = tempDir.appendingPathComponent("song.opus")
+            try "dummy audio".write(to: file, atomically: true, encoding: .utf8)
+            let scanner = LibraryScanService(
+                artworkService: ArtworkService(),
+                remoteArtworkService: nil,
+                metadataProbe: StreamTagProbe(
+                    formatTags: ["TITLE": "Container Title"],
+                    streamTags: ["title": "Stream Title", "artist": "Stream Artist",
+                                 "album_artist": "Stream Album Artist", "handler_name": "SoundHandler"]
+                )
+            )
+
+            let tracks = await scanner.scanFolder(file)
+            let loaded = try XCTUnwrap(tracks.first)
+
+            XCTAssertEqual(loaded.track.title, "Container Title")
+            XCTAssertEqual(loaded.track.artist, "Stream Artist")
+            XCTAssertEqual(loaded.metadata.albumArtist, "Stream Album Artist")
+            XCTAssertEqual(loaded.metadata.customTagPairs, [], "stream bookkeeping is not a tag")
+        }
+    }
+}
+
 final class LibraryScanServiceDSDTests: XCTestCase {
     /// Fake probe that reports a DSD64 audio stream, like ffprobe does for .dsf.
     private final class DSDProbe: MetadataProbing {

@@ -74,11 +74,18 @@ public actor AcoustIDClient {
 
     private let session: URLSession
     private let apiKey: String
+    private let requestInterval: TimeInterval
     private var lastRequestAt: Date?
 
     public init(session: URLSession? = nil, apiKey: String = applicationKey) {
+        self.init(session: session, apiKey: apiKey, minimumRequestInterval: Self.minimumRequestInterval)
+    }
+
+    /// Tests pass no interval.
+    init(session: URLSession?, apiKey: String, minimumRequestInterval: TimeInterval) {
         self.session = session ?? ReleaseProviderSupport.makeSession()
         self.apiKey = apiKey
+        self.requestInterval = minimumRequestInterval
     }
 
     /// The recordings AcoustID believes this fingerprint is, best result first.
@@ -86,8 +93,8 @@ public actor AcoustIDClient {
     public func recordings(for fingerprint: AudioFingerprint) async throws -> [AcoustIDRecording] {
         if let lastRequestAt {
             let elapsed = Date().timeIntervalSince(lastRequestAt)
-            if elapsed < Self.minimumRequestInterval {
-                try await Task.sleep(nanoseconds: UInt64((Self.minimumRequestInterval - elapsed) * 1_000_000_000))
+            if elapsed < requestInterval {
+                try await Task.sleep(nanoseconds: UInt64((requestInterval - elapsed) * 1_000_000_000))
             }
         }
         lastRequestAt = Date()
@@ -174,24 +181,18 @@ public actor AcoustIDClient {
     ///
     /// Each file gets one vote per release however many of its recordings
     /// appear there, so a track whose recording is listed on forty
-    /// compilations cannot outvote the album everybody agrees on. Ties keep
-    /// first-seen order, which is AcoustID's own relevance ordering.
+    /// compilations cannot outvote the album everybody agrees on. Ties keep the
+    /// order AcoustID listed them in, so the same answer ranks the same way.
     public static func rankReleases(_ perFileRecordings: [[AcoustIDRecording]]) -> [String] {
         var votes: [String: Int] = [:]
         var firstSeen: [String: Int] = [:]
-        var seq = 0
 
         for recordings in perFileRecordings {
-            var ballot: Set<String> = []
-            for recording in recordings {
-                ballot.formUnion(recording.releaseIDs)
-            }
-            for releaseID in ballot where !releaseID.isEmpty {
+            var voted: Set<String> = []
+            for releaseID in recordings.flatMap(\.releaseIDs)
+            where !releaseID.isEmpty && voted.insert(releaseID).inserted {
                 votes[releaseID, default: 0] += 1
-                if firstSeen[releaseID] == nil {
-                    firstSeen[releaseID] = seq
-                    seq += 1
-                }
+                if firstSeen[releaseID] == nil { firstSeen[releaseID] = firstSeen.count }
             }
         }
 
@@ -203,16 +204,20 @@ public actor AcoustIDClient {
         }
     }
 
-    /// How many of `perFileRecordings` place a recording on `releaseID`, as a
-    /// share of the files that AcoustID recognised at all. This is DEEP SCAN's
-    /// confidence: it is measured on the audio, not on the tags the audio is
-    /// there to correct.
-    public static func voteShare(of releaseID: String, in perFileRecordings: [[AcoustIDRecording]]) -> Double {
-        guard !perFileRecordings.isEmpty else { return 0 }
-        let agreeing = perFileRecordings.filter { recordings in
+    /// How many of `perFileRecordings` place a recording on `releaseID`.
+    public static func agreeingFiles(for releaseID: String, in perFileRecordings: [[AcoustIDRecording]]) -> Int {
+        perFileRecordings.filter { recordings in
             recordings.contains { $0.releaseIDs.contains(releaseID) }
         }.count
-        return Double(agreeing) / Double(perFileRecordings.count)
+    }
+
+    /// `agreeingFiles` as a share of the files that AcoustID recognised at all.
+    /// This is DEEP SCAN's score: it is measured on the audio, not on the tags
+    /// the audio is there to correct. How much of the album that is, is a
+    /// separate question (`AudioEvidence`).
+    public static func voteShare(of releaseID: String, in perFileRecordings: [[AcoustIDRecording]]) -> Double {
+        guard !perFileRecordings.isEmpty else { return 0 }
+        return Double(agreeingFiles(for: releaseID, in: perFileRecordings)) / Double(perFileRecordings.count)
     }
 
     // MARK: Wire format

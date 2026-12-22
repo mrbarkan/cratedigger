@@ -105,11 +105,11 @@ final class DeviceTransferDoorTests: XCTestCase {
         XCTAssertNil(record.backupFile, "Replace keeps no copy of the old audio, as a Replace delete keeps none")
     }
 
-    func testConversionDestinationsAllChecked() throws {
+    func testAudioDestinationIsCheckedBeforeARun() throws {
         let good = url("\(album)/02 - Silver Soul.mp3")
-        XCTAssertNoThrow(try door.checkConversionDestinations([good]))
-        XCTAssertThrowsError(try door.checkConversionDestinations([good, url("iPod_Control/Music/x.mp3")]))
-        XCTAssertThrowsError(try door.checkConversionDestinations([good, url("Music/R.E.M./x.mp3")])) { error in
+        XCTAssertNoThrow(try door.checkAudioDestination(good))
+        XCTAssertThrowsError(try door.checkAudioDestination(url("iPod_Control/Music/x.mp3")))
+        XCTAssertThrowsError(try door.checkAudioDestination(url("Music/R.E.M./x.mp3"))) { error in
             XCTAssertEqual(error as? DeviceTransferDoorError, .forbidden("a name ending in a dot or a space"))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: good.path), "a check writes nothing")

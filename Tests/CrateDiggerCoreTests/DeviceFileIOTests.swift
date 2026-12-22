@@ -150,29 +150,29 @@ final class DeviceFileIOTests: XCTestCase {
     }
 
     func testProvenAppleDoubleAcceptsARealTwin() throws {
-        XCTAssertTrue(DeviceFileIO.isProvenAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes())))
-        XCTAssertTrue(DeviceFileIO.isProvenAppleDouble(try file("._y.m4a", FakeIPod.appleDoubleBytes(size: 26))))
-        XCTAssertTrue(DeviceFileIO.isProvenAppleDouble(try file("._z.m4a", FakeIPod.appleDoubleBytes(size: 128 * 1024))))
+        XCTAssertNotNil(DeviceFileIO.proveAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes())))
+        XCTAssertNotNil(DeviceFileIO.proveAppleDouble(try file("._y.m4a", FakeIPod.appleDoubleBytes(size: 26))))
+        XCTAssertNotNil(DeviceFileIO.proveAppleDouble(try file("._z.m4a", FakeIPod.appleDoubleBytes(size: 128 * 1024))))
     }
 
     func testProvenAppleDoubleRefusesLookAlike() throws {
         let twin = try file("._x.m4a", Data([0, 0, 0, 0x20]) + Data("ftypM4A ".utf8) + Data(count: 64))
-        XCTAssertFalse(DeviceFileIO.isProvenAppleDouble(twin))
+        XCTAssertNil(DeviceFileIO.proveAppleDouble(twin))
     }
 
     func testProvenAppleDoubleRefusesOversize() throws {
-        XCTAssertFalse(DeviceFileIO.isProvenAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes(size: 129 * 1024))))
+        XCTAssertNil(DeviceFileIO.proveAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes(size: 129 * 1024))))
     }
 
     func testProvenAppleDoubleRefusesTinySymlinkAndFifo() throws {
-        XCTAssertFalse(DeviceFileIO.isProvenAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes(size: 10))))
+        XCTAssertNil(DeviceFileIO.proveAppleDouble(try file("._x.m4a", FakeIPod.appleDoubleBytes(size: 10))))
         let real = try file("real", FakeIPod.appleDoubleBytes())
         let link = dir.appendingPathComponent("._link.m4a")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
-        XCTAssertFalse(DeviceFileIO.isProvenAppleDouble(link))
+        XCTAssertNil(DeviceFileIO.proveAppleDouble(link))
         let fifo = dir.appendingPathComponent("._fifo.m4a")
         XCTAssertEqual(mkfifo(fifo.path, 0o644), 0)
-        XCTAssertFalse(DeviceFileIO.isProvenAppleDouble(fifo))
+        XCTAssertNil(DeviceFileIO.proveAppleDouble(fifo))
     }
 
     func testRemoveMissingFileIsNotAnError() throws {

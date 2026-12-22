@@ -195,6 +195,71 @@ final class PlaybackServiceTests: XCTestCase {
         XCTAssertEqual(service.state, .playing)
     }
 
+    /// The sleep timer pauses on a track change, while the track is loading.
+    func testPauseWhileLoadingIsNotUndoneWhenTheItemIsReady() async {
+        let engine = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine)
+
+        service.load(queue: [item("A")], startIndex: 0, autoPlay: true)
+        service.pause()
+        engine.simulateReady()
+        await pumpMainQueue()
+
+        XCTAssertEqual(service.state, .paused)
+        XCTAssertEqual(engine.playCalls, 0)
+    }
+
+    func testPlayWhileLoadingStartsOnlyOnceTheItemIsReady() async {
+        let engine = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine)
+
+        service.load(queue: [item("A")], startIndex: 0, autoPlay: false)
+        service.play()
+        XCTAssertEqual(service.state, .loading)
+        XCTAssertEqual(engine.playCalls, 0)
+
+        engine.simulateReady()
+        await pumpMainQueue()
+
+        XCTAssertEqual(service.state, .playing)
+        XCTAssertEqual(engine.playCalls, 1)
+    }
+
+    func testTheToggleDuringLoadingPausesAndThenPlaysAgain() async {
+        let engine = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine)
+
+        service.load(queue: [item("A")], startIndex: 0, autoPlay: true)
+        service.togglePlayPause()
+        XCTAssertEqual(service.state, .paused)
+        service.togglePlayPause()
+        XCTAssertEqual(service.state, .loading)
+
+        engine.simulateReady()
+        await pumpMainQueue()
+        XCTAssertEqual(service.state, .playing)
+        XCTAssertEqual(engine.playCalls, 1)
+    }
+
+    /// The engine may still hold the track before the failed one, so resuming
+    /// it would play that track under the failed one's name.
+    func testPlayAfterAFailureLoadsTheTrackAgain() async {
+        let engine = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine)
+
+        service.load(queue: [item("A")], startIndex: 0, autoPlay: true)
+        engine.simulateFailure("Corrupt file")
+        await pumpMainQueue()
+        guard case .failed = service.state else { return XCTFail("expected a failure") }
+        let loads = engine.replacedURLs.count
+
+        service.play()
+
+        XCTAssertEqual(service.state, .loading)
+        XCTAssertEqual(engine.replacedURLs.count, loads + 1)
+        XCTAssertEqual(engine.playCalls, 0)
+    }
+
     // MARK: - Queue editing (Play Next / Play Last)
 
     private func item(_ name: String) -> PlaybackQueueItem {
@@ -433,6 +498,27 @@ final class PlaybackServiceTests: XCTestCase {
         service.setVolume(0.25)
         XCTAssertEqual(engine.volume, 0.25)
         XCTAssertEqual(native.volume, 0.25)
+    }
+
+    func testRepointQueueFollowsMovedFilesWithoutTouchingWhatPlays() async {
+        let engine = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine)
+        let queue = ["/tmp/a.flac", "/tmp/b.flac"].map {
+            PlaybackQueueItem(url: URL(fileURLWithPath: $0), title: $0, artist: "", album: "", durationSeconds: 100)
+        }
+        service.load(queue: queue, startIndex: 0, autoPlay: true)
+        engine.simulateReady()
+        await pumpMainQueue()
+
+        service.repointQueue(["/tmp/a.flac": "/new/a.flac", "/tmp/b.flac": "/new/b.flac"])
+
+        XCTAssertEqual(service.queue.map(\.url.path), ["/new/a.flac", "/new/b.flac"])
+        XCTAssertEqual(service.queue.map(\.title), ["/tmp/a.flac", "/tmp/b.flac"])
+        XCTAssertEqual(service.currentIndex, 0)
+        XCTAssertEqual(service.state, .playing)
+        XCTAssertEqual(engine.replacedURLs.count, 1)
+        XCTAssertEqual(engine.pauseCalls, 0)
+        XCTAssertEqual(engine.preparedURL?.path, "/new/b.flac")
     }
 }
 

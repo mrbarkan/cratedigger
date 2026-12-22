@@ -71,6 +71,10 @@ final class YouTubeEmbedStreamEngine: NSObject, RadioPlaybackEngine {
     func stop() {
         webView?.stopLoading()
         webView?.loadHTMLString("<html><body style='background:#000'></body></html>", baseURL: nil)
+        // It sits in the window's content view, which would keep it (and its
+        // web content process) after this engine is gone.
+        webView?.removeFromSuperview()
+        webView = nil
         onStateChange?(.idle)
     }
 

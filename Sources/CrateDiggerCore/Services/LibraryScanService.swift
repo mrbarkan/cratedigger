@@ -60,6 +60,11 @@ public final class LibraryScanService {
     public static let defaultSupportedExtensions: Set<String> =
         ["mp3", "aac", "m4a", "flac", "wav", "aiff", "ogg", "opus", "caf", "dsf", "dff"]
 
+    /// Every extension that means music, whether or not a scan picks it up: a
+    /// file with one of these is never a disposable or "supporting" file.
+    public static let knownAudioExtensions: Set<String> =
+        defaultSupportedExtensions.union(["aif", "aifc", "wma", "alac"])
+
     private let supportedExtensions: Set<String>
 
     public init(
@@ -280,7 +285,7 @@ public final class LibraryScanService {
         var metadata: ConversionMetadata
         if let probedMetadata {
             metadata = MetadataNormalization.normalize(
-                formatTags: probedMetadata.formatTags,
+                formatTags: Self.mergedTags(of: probedMetadata),
                 fallback: avMetadata,
                 artwork: artwork
             )
@@ -342,6 +347,26 @@ public final class LibraryScanService {
         )
 
         return LoadedTrack(track: track, metadata: metadata)
+    }
+
+    /// What a stream says about itself rather than about the music. MP4 puts
+    /// these on every audio stream, and they would otherwise become custom tags.
+    private static let streamBookkeepingKeys: Set<String> =
+        ["language", "handlername", "vendorid", "encoder", "creationtime"]
+
+    /// The container's tags plus the audio stream's, which is where Ogg and
+    /// Opus keep theirs. The container wins where both name a tag.
+    private static func mergedTags(of probed: ProbedMetadata) -> [String: String] {
+        func normalized(_ key: String) -> String {
+            key.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        var tags = probed.formatTags
+        let taken = Set(tags.filter { !$0.value.isEmpty }.keys.map(normalized))
+        for (key, value) in probed.primaryAudioStream?.tags ?? [:]
+        where !taken.contains(normalized(key)) && !streamBookkeepingKeys.contains(normalized(key)) {
+            tags[key] = value
+        }
+        return tags
     }
 
     /// ffprobe blocks its thread outright (subprocess spawn + `waitUntilExit` +

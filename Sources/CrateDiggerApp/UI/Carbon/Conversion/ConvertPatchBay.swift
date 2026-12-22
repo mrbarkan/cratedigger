@@ -164,8 +164,9 @@ struct ConvertPatchBay: View {
                 size: .medium,
                 displayText: artworkDimensionLabel
             )
-            .disabled(model.conversionSelection.artworkMode == .none)
-            .opacity(model.conversionSelection.artworkMode == .none ? 0.5 : 1)
+            // Only a re-embed reads the size; Keep copies the cover as it is.
+            .disabled(model.conversionSelection.artworkMode != .compatReembed)
+            .opacity(model.conversionSelection.artworkMode != .compatReembed ? 0.5 : 1)
         }
     }
 

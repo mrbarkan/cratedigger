@@ -285,7 +285,7 @@ private struct RadioRow: View {
     private var durationBadge: String {
         if stream.isLive { return "LIVE" }
         if let d = stream.durationSeconds, d > 0 {
-            return String(format: "%d:%02d", Int(d) / 60, Int(d) % 60)
+            return d.asClockHMS
         }
         switch stream.kind {
         case .playlist: return "LIST"

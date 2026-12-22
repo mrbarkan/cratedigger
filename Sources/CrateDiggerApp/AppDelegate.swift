@@ -81,15 +81,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.terminate(nil)
     }
 
-    /// A quit while covers are still being embedded waits for them: cutting
-    /// ffmpeg off mid-file leaves that track without its new art (and, before
-    /// the temporary files were hidden, an empty "track" beside it).
+    /// A quit while files are being rewritten waits for them. A cover embed cut
+    /// off mid-file leaves that track without its new art, and a tag write cut
+    /// off before its index update leaves the library showing the old tags. A
+    /// tag batch ends after the file it is on.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model = mainWindowController?.model, model.artworkEmbedsRunning > 0 else { return .terminateNow }
-        model.onArtworkEmbedsFinished = { NSApp.reply(toApplicationShouldTerminate: true) }
+        guard let model = mainWindowController?.model,
+              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 else { return .terminateNow }
+        let quitWhenDone = { [weak model] in
+            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0 else { return }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        model.onArtworkEmbedsFinished = quitWhenDone
+        model.onTagWritesFinished = quitWhenDone
+        model.tagWriteStop.stop()
         // Say why the app is still open; it quits by itself when they end.
-        model.showOLEDNotice("FINISHING COVERS", seconds: 600)
-        AppLog.library.notice("Quit waits for \(model.artworkEmbedsRunning) cover embed(s) to finish")
+        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE" : "FINISHING COVERS", seconds: 600)
+        AppLog.library.notice(
+            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s) and \(model.tagWritesRunning) tag write(s) to finish"
+        )
         return .terminateLater
     }
 

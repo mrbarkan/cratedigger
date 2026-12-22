@@ -2,7 +2,7 @@ import Foundation
 
 /// Persistence for the user's radio/stream sources. Stores the list as a small
 /// JSON blob in `PreferencesStore` (app-global config — unlike crates, which are
-/// per-folder `.cdlib` files). Corrupt or missing data reads as an empty list.
+/// per-folder `.cdcrate` files). Corrupt or missing data reads as an empty list.
 public final class StreamStore {
     private let prefs: PreferencesStore
     private let encoder = JSONEncoder()

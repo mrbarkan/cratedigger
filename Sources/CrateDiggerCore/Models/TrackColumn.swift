@@ -108,9 +108,7 @@ public enum TrackColumn: String, Codable, Sendable, CaseIterable, Hashable, Iden
         case .bitrate:
             return track.track.bitrateKbps.map { "\($0) kbps" } ?? ""
         case .sampleRate:
-            return track.track.sampleRateHz.map { rate in
-                String(format: "%.1f kHz", Double(rate) / 1000)
-            } ?? ""
+            return track.track.sampleRateHz.map(AudioEncodingSettings.kilohertz) ?? ""
         case .discNumber:
             return track.track.discNumber.map(String.init) ?? ""
         }

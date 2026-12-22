@@ -1,3 +1,4 @@
+import AppKit
 import CrateDiggerCore
 import Foundation
 
@@ -24,6 +25,38 @@ struct RecordDividerDraftRow: Identifiable, Hashable {
     }
 
     var durationSeconds: Double { max(0, endSeconds - startSeconds) }
+
+    /// Whether the title is anything but what a scan (or a split of one) puts
+    /// there, so a re-scan would lose something.
+    var hasTypedTitle: Bool {
+        title.range(of: #"^(Track \d+)?( \(2\))*$"#, options: .regularExpression) == nil
+    }
+}
+
+extension Array where Element == RecordDividerDraftRow {
+    /// Move one boundary of the row at `i`, keeping the boundaries ordered. A
+    /// neighbour that shares the boundary moves with it. One with a gap between
+    /// (a skipped track, which saved markers leave out) stays where it is and
+    /// only limits the move.
+    mutating func nudgeBoundary(at i: Int, isStart: Bool, by delta: Double) {
+        guard indices.contains(i) else { return }
+        let row = self[i]
+        if isStart {
+            let previous = i > 0 ? self[i - 1] : nil
+            let shared = previous.map { abs($0.endSeconds - row.startSeconds) < 0.01 } ?? false
+            let lower = previous.map { shared ? $0.startSeconds + 1 : $0.endSeconds } ?? 0
+            let value = Swift.min(Swift.max(row.startSeconds + delta, lower), row.endSeconds - 1)
+            self[i].startSeconds = value
+            if shared { self[i - 1].endSeconds = value }
+        } else {
+            let next = i < count - 1 ? self[i + 1] : nil
+            let shared = next.map { abs($0.startSeconds - row.endSeconds) < 0.01 } ?? false
+            let upper = next.map { shared ? $0.endSeconds - 1 : $0.startSeconds } ?? .greatestFiniteMagnitude
+            let value = Swift.min(Swift.max(row.endSeconds + delta, row.startSeconds + 1), upper)
+            self[i].endSeconds = value
+            if shared { self[i + 1].startSeconds = value }
+        }
+    }
 }
 
 /// Record Divider behaviour: launch a scan, review/edit the detected tracks, and
@@ -40,7 +73,8 @@ extension LibraryViewModel {
         track.track.durationSeconds > 0 && resolvedFfmpegURL() != nil
     }
 
-    /// Open the review sheet for `track` and kick off the first scan.
+    /// Open the review sheet for `track`: its saved tracks to edit, or a first
+    /// scan when it has none.
     func beginRecordDivider(for track: LoadedTrack) {
         guard let ffmpeg = resolvedFfmpegURL() else {
             appAlert = .error(
@@ -58,8 +92,9 @@ extension LibraryViewModel {
         recordDividerRows = (track.recordMarkers ?? []).map { RecordDividerDraftRow(marker: $0) }
         recordDividerSensitivity = 0.4
         recordDividerHint = nil
+        recordDividerIsScanning = false
         showingRecordDividerSheet = true
-        runRecordDividerScan(ffmpeg: ffmpeg, track: track)
+        if recordDividerRows.isEmpty { runRecordDividerScan(ffmpeg: ffmpeg, track: track) }
     }
 
     /// The ffmpeg binary to use (custom Settings path overrides the PATH search).
@@ -71,9 +106,18 @@ extension LibraryViewModel {
     // MARK: - Scanning
 
     /// Re-detect with the current sensitivity, replacing the rows. Boundaries (and
-    /// therefore titles) reset — manual edits are discarded.
+    /// therefore titles) reset — manual edits are discarded, typed titles only
+    /// after asking.
     func rescanRecordDivider() {
         guard let track = recordDividerTrack, let ffmpeg = resolvedFfmpegURL() else { return }
+        if recordDividerRows.contains(where: \.hasTypedTitle) {
+            let alert = NSAlert()
+            alert.messageText = "Scan this record again?"
+            alert.informativeText = "The scan replaces this list, and your titles go back to Track 01, Track 02 and so on."
+            alert.addButton(withTitle: "Re-scan")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
         runRecordDividerScan(ffmpeg: ffmpeg, track: track)
     }
 
@@ -95,7 +139,10 @@ extension LibraryViewModel {
             }.value
 
             await MainActor.run {
-                guard let self, self.recordDividerTrack?.track.id == track.track.id else { return }
+                // Not scanning means the sheet was closed and reopened on
+                // saved tracks, which this older scan must not replace.
+                guard let self, self.recordDividerIsScanning,
+                      self.recordDividerTrack?.track.id == track.track.id else { return }
                 self.recordDividerIsScanning = false
                 switch outcome {
                 case .success(let markers):
@@ -126,23 +173,10 @@ extension LibraryViewModel {
         recordDividerRows[i].title = title
     }
 
-    /// Nudge a boundary. `isStart` moves the row's start (and the previous row's
-    /// end); otherwise its end (and the next row's start). Boundaries stay ordered.
+    /// Nudge a boundary. See `nudgeBoundary`.
     func recordDividerNudge(_ id: UUID, isStart: Bool, by delta: Double) {
         guard let i = rowIndex(id) else { return }
-        if isStart {
-            let lower = i > 0 ? recordDividerRows[i - 1].startSeconds + 1 : 0
-            let upper = recordDividerRows[i].endSeconds - 1
-            let value = min(max(recordDividerRows[i].startSeconds + delta, lower), upper)
-            recordDividerRows[i].startSeconds = value
-            if i > 0 { recordDividerRows[i - 1].endSeconds = value }
-        } else {
-            let next = i < recordDividerRows.count - 1 ? recordDividerRows[i + 1].endSeconds - 1 : .greatestFiniteMagnitude
-            let lower = recordDividerRows[i].startSeconds + 1
-            let value = min(max(recordDividerRows[i].endSeconds + delta, lower), next)
-            recordDividerRows[i].endSeconds = value
-            if i < recordDividerRows.count - 1 { recordDividerRows[i + 1].startSeconds = value }
-        }
+        recordDividerRows.nudgeBoundary(at: i, isStart: isStart, by: delta)
     }
 
     /// Merge a row into the following one (removes the boundary between them). The

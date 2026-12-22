@@ -209,6 +209,9 @@ extension LibraryViewModel {
         // Radio always uses the Now Playing OLED.
         oledView = .nowPlaying
 
+        // Any FIX panel on screen is about an earlier attempt.
+        streamFailure = nil
+
         let engine = ensureRadioEngine()
         engine.play(stream)
         engine.setVolume(VolumeCurve.playerVolume(forPosition: playbackVolume))

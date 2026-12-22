@@ -215,19 +215,12 @@ private struct TimeReadout: View {
 
     var body: some View {
         Text(model.isStreamActive || model.playbackDuration <= 0
-             ? timeString(model.displayedCurrentTime)
-             : "\(timeString(model.displayedCurrentTime)) / \(timeString(model.playbackDuration))")
+             ? model.displayedCurrentTime.asElapsedClock
+             : "\(model.displayedCurrentTime.asElapsedClock) / \(model.playbackDuration.asElapsedClock)")
             .font(CarbonFont.mono(13, weight: .semibold))
             .tracking(1.2)
             .foregroundStyle(theme.orange)
             .monospacedDigit()
             .fixedSize()
-    }
-
-    private func timeString(_ seconds: Double) -> String {
-        let t = Int(max(0, seconds))
-        return t >= 3600
-            ? String(format: "%d:%02d:%02d", t / 3600, (t % 3600) / 60, t % 60)
-            : String(format: "%d:%02d", t / 60, t % 60)
     }
 }

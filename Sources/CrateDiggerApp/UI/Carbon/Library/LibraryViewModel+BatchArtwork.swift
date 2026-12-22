@@ -33,89 +33,150 @@ extension LibraryViewModel {
         let artistName: String
         let albumTitle: String
         let folder: URL
-        let trackIDs: [UUID]
-        let filePaths: [String]
-        /// Longest edge of the cover this album already has, if any. The fetch
-        /// refuses to write anything smaller.
-        let currentLongEdge: Int?
-        /// A folder image whose size still has to be read off disk.
+        let trackURLs: [URL]
+        let embeddedLongEdge: Int?
+        /// The booklet's front picture, whose size still has to be read off disk.
         let coverFileURL: URL?
+        /// Longest edge of the art embedded or in the booklet, measured before
+        /// the fetch. The folder's own pictures are read again at the write.
+        var albumLongEdge: Int?
+    }
+
+    /// Why a run left albums alone.
+    private struct CoverSkips: Sendable {
+        var streamed = 0
+        var discOrDevice = 0
+        var unreachable = 0
+        var sharedFolder = 0
+        var unnamed = 0
+        var unreadable = 0
+
+        var lines: [String] {
+            [
+                (sharedFolder, "In a folder with other albums, where one cover.jpg would show on all of them. Give each album its own folder"),
+                (unnamed, "With no artist or album name. Run Fix Tags first"),
+                (unreadable, "With a cover picture that can't be read. Replace or remove it, then try again"),
+                (unreachable, "On a disconnected drive, or the folder has moved. Reconnect or relocate it"),
+                (discOrDevice, "On a disc or a device, where covers can't be added here. For a device, use FIX ART"),
+                (streamed, "Streamed from a server, with no folder to write to")
+            ]
+            .filter { $0.0 > 0 }
+            .map { "\($0.1): \($0.0)." }
+        }
     }
 
     /// Which albums a cover run is for.
     enum CoverFetchPolicy {
-        /// Albums with no cover at all. Fast: nothing to measure.
+        /// Albums with no cover at all.
         case missingOnly
-        /// Also albums whose best cover is a thumbnail. Costs one header read
-        /// per folder image, so it runs off the main actor first.
+        /// Also albums whose best cover is a thumbnail.
         case missingOrLowResolution
     }
 
     func searchAndAddCovers(for albums: [Album], policy: CoverFetchPolicy = .missingOnly) {
         guard !refuseWhileLibraryDisconnected() else { return }
+        guard !isFetchingCovers else {
+            showOLEDNotice("STILL FETCHING COVERS")
+            return
+        }
         // Flatten version groups to their member pressings — a group has no folder
         // of its own to write into; each pressing does.
-        let candidates: [CoverTarget] = albums
-            .flatMap { $0.versions ?? [$0] }
-            .compactMap { album in
-                guard let first = album.tracks.first?.track.fileURL, first.isFileURL else { return nil }
-                let embedded = album.tracks
-                    .compactMap(\.track.artworkDimensions)
-                    .map(\.longEdge)
-                    .max()
-                return CoverTarget(
-                    albumID: album.id,
-                    artistName: album.artistName,
-                    albumTitle: album.title,
-                    folder: first.deletingLastPathComponent(),
-                    trackIDs: album.tracks.map { $0.track.id },
-                    filePaths: album.tracks.map { $0.track.fileURL.path },
-                    currentLongEdge: embedded,
-                    coverFileURL: album.booklet?.frontCoverURL
-                )
+        let pressings = albums.flatMap { $0.versions ?? [$0] }
+        var skips = CoverSkips()
+        let candidates: [CoverTarget] = pressings.compactMap { album in
+            guard let first = album.tracks.first?.track.fileURL else { return nil }
+            guard first.isFileURL else {
+                skips.streamed += 1
+                return nil
             }
+            // A disc cannot be written, and a device only through its write door.
+            guard !isOnDiscOrDevice(first) else {
+                skips.discOrDevice += 1
+                return nil
+            }
+            return CoverTarget(
+                albumID: album.id,
+                artistName: album.artistName,
+                albumTitle: album.title,
+                folder: first.deletingLastPathComponent(),
+                trackURLs: album.tracks.map(\.track.fileURL),
+                embeddedLongEdge: album.tracks.compactMap(\.track.artworkDimensions).map(\.longEdge).max(),
+                coverFileURL: album.booklet?.frontCoverURL
+            )
+        }
+        // Whether a folder is one album's own is judged against everything filed
+        // there, not only the albums asked about.
+        let library = allCratesTracks() + prepCrateTracks + pressings.flatMap(\.tracks)
 
-        switch policy {
-        case .missingOnly:
-            let targets = candidates.filter { $0.currentLongEdge == nil && $0.coverFileURL == nil }
-            run(targets: targets,
-                maxDimension: Self.batchCoverMaxDimension,
-                emptyMessage: "Every album you selected already has a cover.")
-
-        case .missingOrLowResolution:
-            // Measuring folder images means a header read each — cheap, but not
-            // thousands of them on the main actor.
-            let activity = beginActivity("Checking artwork…")
-            Task.detached(priority: .userInitiated) {
-                let measured = candidates.map { target -> CoverTarget in
-                    guard let coverURL = target.coverFileURL,
-                          let size = ArtworkQuality.pixelSize(ofImageAt: coverURL)
-                    else { return target }
-                    return CoverTarget(
-                        albumID: target.albumID, artistName: target.artistName,
-                        albumTitle: target.albumTitle, folder: target.folder,
-                        trackIDs: target.trackIDs, filePaths: target.filePaths,
-                        currentLongEdge: max(size.longEdge, target.currentLongEdge ?? 0),
-                        coverFileURL: coverURL
-                    )
-                }
-                let needing = measured.filter {
-                    ArtworkQuality.verdict(longEdges: [$0.currentLongEdge ?? 0]).needsWork
-                }
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.endActivity(activity)
-                    self.run(targets: needing,
-                             maxDimension: Self.libraryCoverMaxDimension,
-                             emptyMessage: "Every album already has artwork of at least \(ArtworkQuality.minimumLongEdge) px.")
-                }
+        isFetchingCovers = true
+        // Measuring means a header read per picture, too many for the main actor.
+        let activity = beginActivity("Checking artwork…")
+        Task.detached(priority: .userInitiated) { [skips] in
+            let (targets, skips) = Self.coverTargets(candidates, policy: policy, library: library, skips: skips)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.endActivity(activity)
+                self.run(targets: targets, policy: policy, skips: skips)
             }
         }
     }
 
-    private func run(targets: [CoverTarget], maxDimension: Int, emptyMessage: String) {
+    private func isOnDiscOrDevice(_ url: URL) -> Bool {
+        MountedDevice.containing(url, in: mountedDevices) != nil
+            || mountedCDs.contains { url.path.hasPrefix($0.volumeURL.path + "/") }
+    }
+
+    /// The candidates that need a cover and may be given one in their folder.
+    private nonisolated static func coverTargets(
+        _ candidates: [CoverTarget], policy: CoverFetchPolicy, library: [LoadedTrack], skips: CoverSkips
+    ) -> ([CoverTarget], CoverSkips) {
+        var skips = skips
+        var targets: [CoverTarget] = []
+        let shared = AlbumFolderCover.sharedFolders(in: library)
+        for var target in candidates {
+            if policy == .missingOnly, target.embeddedLongEdge != nil || target.coverFileURL != nil { continue }
+            guard FileManager.default.fileExists(atPath: target.folder.path) else {
+                skips.unreachable += 1
+                continue
+            }
+            let booklet = target.coverFileURL.flatMap { ArtworkQuality.pixelSize(ofImageAt: $0)?.longEdge }
+            target.albumLongEdge = [target.embeddedLongEdge, booklet].compactMap { $0 }.max()
+            let inFolder = AlbumFolderCover.existing(in: target.folder)
+            switch policy {
+            case .missingOnly:
+                if inFolder.longEdge != nil { continue }
+            case .missingOrLowResolution:
+                let edges = [target.albumLongEdge ?? 0, inFolder.longEdge ?? 0]
+                guard ArtworkQuality.verdict(longEdges: edges).needsWork else { continue }
+            }
+            if inFolder.hasUnreadable {
+                skips.unreadable += 1
+            } else if AlbumFolderCover.isPlaceholder(artist: target.artistName, album: target.albumTitle) {
+                skips.unnamed += 1
+            } else if shared.contains(target.folder.standardizedFileURL.path) {
+                skips.sharedFolder += 1
+            } else {
+                targets.append(target)
+            }
+        }
+        return (targets, skips)
+    }
+
+    private enum CoverFetch: Sendable {
+        case written(ArtworkAsset, replaced: Bool)
+        /// No match, or nothing larger than what the album has.
+        case noneBetter
+        case failed
+    }
+
+    private func run(targets: [CoverTarget], policy: CoverFetchPolicy, skips: CoverSkips) {
         guard !targets.isEmpty else {
-            appAlert = .info(title: "Nothing to do", message: emptyMessage)
+            isFetchingCovers = false
+            let fine = policy == .missingOnly
+                ? "Every album you selected already has a cover. If one doesn't show, rescan its folder."
+                : "Every album already has artwork of at least \(ArtworkQuality.minimumLongEdge) px."
+            appAlert = .info(title: "Nothing to do",
+                             message: skips.lines.isEmpty ? fine : skips.lines.joined(separator: "\n"))
             return
         }
 
@@ -123,12 +184,18 @@ extension LibraryViewModel {
 
         let service = remoteArtworkService
         let concurrency = Self.batchCoverConcurrency
+        // The library-repair pass keeps what it finds; a selection's covers are
+        // written device-ready.
+        let maxDimension = policy == .missingOnly ? Self.batchCoverMaxDimension : Self.libraryCoverMaxDimension
 
         // @MainActor on the Task: `found` and albumsFetchingArtwork are then
         // plain main-actor state, with no inout-across-await or sendability
         // puzzle to solve.
         Task { @MainActor [weak self] in
             var found: [(target: CoverTarget, asset: ArtworkAsset)] = []
+            var replaced = 0
+            var noneBetter = 0
+            var failed = 0
 
             // Chunked rather than a sliding window: one barrier per chunk costs a
             // little throughput on a network-bound batch and buys a loop anyone
@@ -139,60 +206,81 @@ extension LibraryViewModel {
                 start += concurrency
 
                 let results = await withTaskGroup(
-                    of: (CoverTarget, ArtworkAsset?).self
-                ) { group -> [(CoverTarget, ArtworkAsset?)] in
+                    of: (CoverTarget, CoverFetch).self
+                ) { group -> [(CoverTarget, CoverFetch)] in
                     for target in chunk {
                         group.addTask {
                             (target, await Self.fetchAndWriteCover(
-                                target: target, service: service, maxDimension: maxDimension
+                                target: target, service: service,
+                                maxDimension: maxDimension, onlyWhereNone: policy == .missingOnly
                             ))
                         }
                     }
-                    var collected: [(CoverTarget, ArtworkAsset?)] = []
+                    var collected: [(CoverTarget, CoverFetch)] = []
                     for await result in group { collected.append(result) }
                     return collected
                 }
 
-                for (target, asset) in results {
+                for (target, result) in results {
                     self?.albumsFetchingArtwork.remove(target.albumID)
-                    if let asset { found.append((target, asset)) }
+                    switch result {
+                    case .written(let asset, let didReplace):
+                        found.append((target, asset))
+                        if didReplace { replaced += 1 }
+                    case .noneBetter:
+                        noneBetter += 1
+                    case .failed:
+                        failed += 1
+                    }
                 }
             }
 
             guard let self else { return }
+            self.isFetchingCovers = false
             self.applyBatchCovers(found)
+
+            var lines: [String] = []
+            if replaced > 0 {
+                lines.append("Older cover.jpg files replaced and moved to the Trash: \(replaced).")
+            }
+            if noneBetter > 0 {
+                lines.append("No better cover found: \(noneBetter). Try Search Online in the ART tab.")
+            }
+            if failed > 0 {
+                lines.append("Could not be fetched or saved: \(failed). Check your connection and that the folders can be written to, then try again.")
+            }
+            lines += skips.lines
             let matched = found.count
-            let missed = targets.count - matched
             self.appAlert = .info(
-                title: matched == 0 ? "No covers found" : "Added \(matched) cover\(matched == 1 ? "" : "s")",
-                message: missed == 0
-                    ? "All \(matched) album\(matched == 1 ? "" : "s") matched."
-                    : "\(missed) album\(missed == 1 ? "" : "s") had no better cover to offer — try the ART tab's Search Online for those."
+                title: matched == 0 ? "No covers added" : "Added \(matched) cover\(matched == 1 ? "" : "s")",
+                message: lines.isEmpty ? "Every album matched." : lines.joined(separator: "\n")
             )
         }
     }
 
     /// Off the main actor: match, downscale, write `cover.jpg` + manifest.
-    /// Returns nil for a no-match or any write failure — both are counted, not alerted.
+    /// Failures are counted, not alerted one by one.
     private nonisolated static func fetchAndWriteCover(
         target: CoverTarget,
         service: RemoteArtworkService,
-        maxDimension: Int
-    ) async -> ArtworkAsset? {
+        maxDimension: Int,
+        onlyWhereNone: Bool
+    ) async -> CoverFetch {
         do {
-            let remote = try await service.fetchArtwork(artist: target.artistName, album: target.albumTitle)
+            // Nobody sees the picture before it is written, so the hit has to be
+            // the album asked for.
+            let remote = try await service.fetchArtwork(
+                artist: target.artistName, album: target.albumTitle, requireMatch: true)
             let sized = try ArtworkService().prepareCompatibleArtwork(
                 asset: remote, profile: .generic, maxDimension: maxDimension
             )
-            guard !sized.data.isEmpty else { return nil }
-            // Never trade down. iTunes will answer almost any query with
-            // *something*, and a 300 px result over a 480 px cover is a
-            // downgrade wearing a repair's clothes.
-            guard ArtworkQuality.isUpgrade(from: target.currentLongEdge,
-                                           to: sized.dimensions.longEdge) else { return nil }
+            guard !sized.data.isEmpty else { return .noneBetter }
 
-            let coverURL = target.folder.appendingPathComponent("cover.jpg")
-            try sized.data.write(to: coverURL, options: .atomic)
+            let result = try AlbumFolderCover.write(
+                sized.data, longEdge: sized.dimensions.longEdge, into: target.folder,
+                albumLongEdge: target.albumLongEdge, onlyWhereNone: onlyWhereNone,
+                moveToTrash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
+            guard result != .kept else { return .noneBetter }
 
             var manifest = ArtworkManifest.load(from: target.folder) ?? ArtworkManifest()
             manifest.roles["cover.jpg"] = .cover
@@ -201,38 +289,46 @@ extension LibraryViewModel {
             // Re-hash the bytes we actually wrote — prepareCompatibleArtwork
             // re-encodes, so the remote asset's hash no longer addresses them.
             let hash = SHA256.hash(data: sized.data).compactMap { String(format: "%02x", $0) }.joined()
-            return ArtworkAsset(
+            return .written(ArtworkAsset(
                 source: .folderImage,
                 hash: hash,
                 dimensions: sized.dimensions,
                 data: sized.data
-            )
+            ), replaced: result == .replaced)
+        } catch RemoteArtworkService.FetchError.noResults {
+            return .noneBetter
         } catch {
             AppLog.library.warning(
                 "Batch cover fetch failed for \(target.albumTitle): \(String(describing: error))"
             )
-            return nil
+            return .failed
         }
     }
 
     /// Rebuild the indexes **once** for the whole batch.
     ///
-    /// applyImportedArtwork rebuilds all three indexes per call, which is fine for
-    /// one album and a freeze for a hundred at 14k tracks — hence this variant.
+    /// Rebuilding all three indexes per album would freeze the app for a hundred
+    /// albums at 14k tracks.
     /// The actual index rewrite lives in `applyFolderCovers` back in
     /// LibraryViewModel.swift: `index`/`localIndex` are `private(set)`, writable
     /// only from the file that declares them.
     private func applyBatchCovers(_ found: [(target: CoverTarget, asset: ArtworkAsset)]) {
         guard !found.isEmpty else { return }
 
-        var assetByTrackID: [UUID: ArtworkAsset] = [:]
+        var assetByPath: [String: ArtworkAsset] = [:]
         for (target, asset) in found {
             artworkService.ingest(asset)
-            indexDiskCache.invalidate(albumFolderPath: target.folder.path, filePaths: target.filePaths)
-            for id in target.trackIDs { assetByTrackID[id] = asset }
+            indexDiskCache.invalidate(albumFolderPath: target.folder.path,
+                                      filePaths: target.trackURLs.map(\.path))
+            for url in target.trackURLs { assetByPath[TrackStore.key(for: url)] = asset }
         }
 
-        applyFolderCovers(assetByTrackID)
+        applyFolderCovers(assetByPath)
+
+        // Fixed albums leave the audit list, so FIX ALL does not fetch them again.
+        let fixed = Set(found.map(\.target.albumID))
+        artworkAudit.removeAll { fixed.contains($0.id) }
+        artworkAuditAlbums.removeAll { fixed.contains($0.id) }
     }
 }
 
@@ -256,28 +352,29 @@ struct ArtworkAuditRow: Identifiable, Sendable, Equatable {
 @MainActor
 extension LibraryViewModel {
 
-    /// Sweep the whole local library for albums with no cover, or a cover too
-    /// small to look at. Reads image headers only, off the main actor.
+    /// Sweep every crate for albums with no cover, or a cover too small to look
+    /// at. Reads image headers only, off the main actor.
     func auditLibraryArtwork() {
         guard !isAuditingArtwork else { return }
         isAuditingArtwork = true
 
-        let albums = index.artists.flatMap(\.albums).flatMap { $0.versions ?? [$0] }
+        let albums = allCratesIndex().artists.flatMap(\.albums).flatMap { $0.versions ?? [$0] }
         // Only what the probe needs, so nothing non-Sendable crosses over.
-        let probes: [(id: String, coverURL: URL?, embedded: Int?)] = albums.map { album in
+        let probes: [(id: String, folder: URL?, coverURL: URL?, embedded: Int?)] = albums.map { album in
             (album.id,
+             album.tracks.first?.track.fileURL.deletingLastPathComponent(),
              album.booklet?.frontCoverURL,
              album.tracks.compactMap(\.track.artworkDimensions).map(\.longEdge).max())
         }
 
         Task.detached(priority: .utility) {
             let best: [String: Int] = probes.reduce(into: [:]) { result, probe in
-                var edge = probe.embedded ?? 0
-                if let coverURL = probe.coverURL,
-                   let size = ArtworkQuality.pixelSize(ofImageAt: coverURL) {
-                    edge = max(edge, size.longEdge)
-                }
-                result[probe.id] = edge
+                // Nothing to look at, or to fix: its drive is out, or it moved.
+                guard let folder = probe.folder,
+                      FileManager.default.fileExists(atPath: folder.path) else { return }
+                let booklet = probe.coverURL.flatMap { ArtworkQuality.pixelSize(ofImageAt: $0)?.longEdge }
+                result[probe.id] = [probe.embedded, booklet, AlbumFolderCover.existing(in: folder).longEdge]
+                    .compactMap { $0 }.max() ?? 0
             }
 
             await MainActor.run { [weak self] in
@@ -285,7 +382,7 @@ extension LibraryViewModel {
                 var rows: [ArtworkAuditRow] = []
                 var flagged: [Album] = []
                 for album in albums {
-                    let edge = best[album.id] ?? 0
+                    guard let edge = best[album.id] else { continue }
                     let verdict = ArtworkQuality.verdict(longEdges: [edge])
                     guard verdict.needsWork else { continue }
                     rows.append(ArtworkAuditRow(id: album.id,

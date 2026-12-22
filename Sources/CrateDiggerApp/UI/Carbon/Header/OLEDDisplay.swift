@@ -1488,14 +1488,6 @@ private enum LibraryNowPlayingCells {
         // NOW cells describe the *playing* file only; browser selection
         // stays off the glass (the Inspector is where selection lives).
         let track = model.nowPlayingTrack
-        let ext = track?.track.fileURL.pathExtension.uppercased() ?? ""
-        // The codec as well as the extension: ALAC lives in an .m4a, the same
-        // container as lossy AAC, so the extension alone called it LOSSY. The
-        // extension still has to count, because ffprobe names a WAV or AIFF
-        // codec PCM_S16LE and the like.
-        let codec = track?.track.formatName?.uppercased() ?? ""
-        let lossless = ["FLAC", "WAV", "AIFF", "AIF"].contains(ext)
-            || VersionLabel.isLossless(codec) || codec.hasPrefix("PCM")
 
         let trackVal: String
         let trackSub: String
@@ -1510,21 +1502,29 @@ private enum LibraryNowPlayingCells {
         trackSub = total > 0 ? "\(total) Total" : "—"
 
         let bitrate = track?.track.bitrateKbps.map { "\($0) kbps" } ?? "—"
-        let sample: String = {
-            guard let hz = track?.track.sampleRateHz else { return "—" }
-            return hz % 1000 == 0 ? "\(hz / 1000) kHz" : String(format: "%.1f kHz", Double(hz) / 1000.0)
-        }()
+        let sample = track?.track.sampleRateHz.map(AudioEncodingSettings.kilohertz) ?? "—"
         let size: String = {
             guard let url = track?.track.fileURL,
                   let v = try? url.resourceValues(forKeys: [.fileSizeKey]), let s = v.fileSize else { return "—" }
             return String(format: "%.1f MB", Double(s) / 1_048_576.0)
         }()
 
-        // With nothing loaded there is no file to call lossy or constant, so
-        // these subs go blank with their values rather than describe nothing.
-        let formatSub = track == nil ? "—" : (lossless ? "Lossless" : "Lossy")
-        let bitrateSub = track == nil ? "—" : (lossless ? "Lossless" : "Constant")
-        let sampleSub = track == nil ? "—" : (["FLAC", "ALAC"].contains(codec) ? "16-bit" : "Audio")
+        // With nothing loaded, or a file whose quality is unknown, there is
+        // nothing to call lossy or constant, so these subs stay blank.
+        let formatSub: String
+        let bitrateSub: String
+        switch track.map({ AudioQuality.of($0.track) }) {
+        case .hiRes?, .lossless?:
+            (formatSub, bitrateSub) = ("Lossless", "Lossless")
+        case .lossyHigh?, .lossyStandard?, .lossyLow?:
+            (formatSub, bitrateSub) = ("Lossy", "Constant")
+        case .unknown?, nil:
+            (formatSub, bitrateSub) = ("—", "—")
+        }
+        // DSD is left out: ffprobe reports 8 bits for its 1-bit stream.
+        let isDSD = track?.track.formatName?.hasPrefix("DSD") == true
+        let depth = isDSD ? nil : track?.track.bitDepth
+        let sampleSub = track == nil ? "—" : (depth.map { "\($0)-bit" } ?? "Audio")
 
         return [
             OLEDCellData(key: "Track", value: trackVal, sub: trackSub),
@@ -1672,9 +1672,7 @@ private struct ConversionPane: View {
     private var estimateNow: String {
         let s = model.conversionQueueDurationSeconds
         guard s > 0 else { return "~—" }
-        let total = Int(s.rounded()), h = total / 3600, m = (total % 3600) / 60, sec = total % 60
-        if h > 0 { return String(format: "~%d:%02d:%02d", h, m, sec) }
-        return String(format: "~%d:%02d", m, sec)
+        return "~" + s.asClockHMS
     }
 
     private var sourceFormatPrimary: String {
@@ -1734,8 +1732,7 @@ private struct ConversionPane: View {
 
     private var sampleValue: String {
         guard let hz = encoding.sampleRateHz ?? encoding.format.fixedSampleRateHz else { return "SOURCE" }
-        if hz % 1000 == 0 { return "\(hz / 1000) kHz" }
-        return String(format: "%.1f kHz", Double(hz) / 1000.0)
+        return AudioEncodingSettings.kilohertz(hz)
     }
 
     private var sampleSub: String {
@@ -2535,17 +2532,12 @@ private struct DevicesPane: View {
     private var connected: (profile: ExternalDeviceProfile, device: MountedDevice)? {
         let mounted = model.mountedDevices
         guard !mounted.isEmpty, !profiles.isEmpty else { return nil }
-        func match(_ dev: MountedDevice) -> ExternalDeviceProfile? {
-            profiles.first { p in
-                (p.rootDisplayPath.map { $0 == dev.volumeURL.path } ?? false)
-                    || p.name.caseInsensitiveCompare(dev.name) == .orderedSame
-            }
-        }
         if case .device(let path) = model.currentSource,
-           let dev = mounted.first(where: { $0.volumeURL.path == path }), let p = match(dev) {
+           let dev = mounted.first(where: { $0.volumeURL.path == path }),
+           let p = model.deviceProfile(for: dev) {
             return (p, dev)
         }
-        for dev in mounted { if let p = match(dev) { return (p, dev) } }
+        for dev in mounted { if let p = model.deviceProfile(for: dev) { return (p, dev) } }
         return nil
     }
 

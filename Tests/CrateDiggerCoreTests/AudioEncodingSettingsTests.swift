@@ -85,5 +85,11 @@ final class AudioEncodingSettingsTests: XCTestCase {
         let wav = AudioEncodingSettings(format: .wav, sampleRateHz: 48_000, bitDepth: 24)
         XCTAssertEqual(wav.estimatedKbps(sourceSampleRateHz: 44_100), 2304, accuracy: 0.01)
     }
+
+    func testSampleRateLabelKeepsTheFraction() {
+        XCTAssertEqual(AudioEncodingSettings.kilohertz(44_100), "44.1 kHz")
+        XCTAssertEqual(AudioEncodingSettings.kilohertz(48_000), "48 kHz")
+        XCTAssertEqual(AudioEncodingSettings.kilohertz(88_200), "88.2 kHz")
+    }
 }
 #endif

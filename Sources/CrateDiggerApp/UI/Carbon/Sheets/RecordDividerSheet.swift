@@ -145,7 +145,7 @@ struct RecordDividerSheet: View {
             edgeStepper(label: row.startSeconds.asClockHMS, id: row.id, isStart: true)
             edgeStepper(label: row.endSeconds.asClockHMS, id: row.id, isStart: false)
 
-            Text(row.durationSeconds.asClock)
+            Text(row.durationSeconds.asClockHMS)
                 .font(CarbonFont.mono(8.5))
                 .foregroundStyle(theme.ink4)
                 .frame(width: 48, alignment: .trailing)

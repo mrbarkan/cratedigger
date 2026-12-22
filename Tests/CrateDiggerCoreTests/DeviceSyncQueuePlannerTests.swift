@@ -394,20 +394,65 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
 
         XCTAssertEqual(output.pathExtension, "mp3")
         XCTAssertTrue(output.path.hasPrefix(runRoot.path), "on the Mac, in this run's folder")
-        XCTAssertEqual(runner.outputs.count, 1)
-        XCTAssertTrue(runner.outputs.allSatisfy { $0.hasSuffix(".mp3") }, "\(runner.outputs)")
-        XCTAssertFalse(runner.outputs.contains { $0.hasSuffix(".m4a") })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertEqual(runner.runs.count, 1)
+        // ffmpeg writes a temporary file, so the muxer is named: the destination's.
+        XCTAssertEqual(runner.runs.first.map { Array($0.suffix(3).dropLast()) }, ["-f", "mp3"])
+    }
+
+    // MARK: - Retargeting a queue at the current format
+
+    private func queueEntry(_ path: String, isStaged: Bool = false) -> DeviceSyncQueueEntry {
+        let track = LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: "/Library/x.flac"), title: "x"),
+                                metadata: ConversionMetadata(title: "x"))
+        return DeviceSyncQueueEntry(track: track, destinationRelativePath: path,
+                                    isStaged: isStaged, sourceModifiedAt: .distantPast)
+    }
+
+    func testUnbakedEntriesTakeTheNewExtensionAndBakedOnesKeepTheirs() {
+        let entries = [
+            queueEntry("Music/R.E.M/Murmur/01 Radio.m4a"),
+            queueEntry("Music/R.E.M/Murmur/02 Pilgrimage.m4a", isStaged: true),
+            queueEntry("Music/R.E.M/Murmur/03 Laughing.MP3"),
+        ]
+
+        let result = DeviceSyncQueuePlanner.retargeted(entries, toExtension: "mp3")
+
+        XCTAssertEqual(result.map(\.destinationRelativePath), [
+            "Music/R.E.M/Murmur/01 Radio.mp3",
+            "Music/R.E.M/Murmur/02 Pilgrimage.m4a",
+            "Music/R.E.M/Murmur/03 Laughing.MP3",
+        ])
+        XCTAssertEqual(result.map(\.id), entries.map(\.id))
+    }
+
+    func testRetargetedPathsStayUnique() {
+        let entries = [
+            queueEntry("Music/A/01 Song.flac"),
+            queueEntry("Music/A/01 Song.m4a"),
+            queueEntry("Music/A/01 song.mp3", isStaged: true),
+        ]
+
+        let result = DeviceSyncQueuePlanner.retargeted(entries, toExtension: "mp3")
+
+        XCTAssertEqual(result.map(\.destinationRelativePath), [
+            "Music/A/01 Song (2).mp3",
+            "Music/A/01 Song (3).mp3",
+            "Music/A/01 song.mp3",
+        ])
     }
 }
 
-/// Records the output path (ffmpeg's last argument) of every run.
+/// Records every run's arguments and leaves a file at the output path
+/// (ffmpeg's last argument).
 private final class OutputRecordingRunner: CommandRunning, @unchecked Sendable {
     private let lock = NSLock()
-    private var recorded: [String] = []
-    var outputs: [String] { lock.withLock { recorded } }
+    private var recorded: [[String]] = []
+    var runs: [[String]] { lock.withLock { recorded } }
 
     func run(executableURL: URL, arguments: [String]) throws -> CommandOutput {
-        lock.withLock { recorded.append(arguments.last ?? "") }
+        lock.withLock { recorded.append(arguments) }
+        try Data("mp3".utf8).write(to: URL(fileURLWithPath: arguments.last ?? ""))
         return CommandOutput(terminationStatus: 0, standardOutput: "", standardError: "")
     }
 }

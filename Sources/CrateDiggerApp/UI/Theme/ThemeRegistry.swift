@@ -66,7 +66,7 @@ public final class ThemeRegistry: ObservableObject {
     /// bundle — which of the two holds the built-in themes depends entirely on
     /// how the app was launched.
     public init(loader: ThemeLoaderService? = nil) {
-        // Not a default argument: `Bundle.crateDiggerResources` is internal to
+        // Not a default argument: `Bundle.crateDiggerResourceBundles` is internal to
         // this target and can't appear in a public signature.
         #if DEBUG
         // The screenshot tour's demo library keeps a themes folder of its own,

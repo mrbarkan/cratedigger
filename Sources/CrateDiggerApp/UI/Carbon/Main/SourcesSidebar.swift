@@ -33,9 +33,11 @@ struct SourcesSidebar: View {
                         selected: model.currentSource == .prepCrate,
                         action: { model.selectSource(.prepCrate) }
                     )
-                    .contextMenu {
-                        if !model.selectedTracksForCrateAdd().isEmpty {
-                            Button("Add \(model.selectedTracksForCrateAdd().count) selected to \(model.targetCrateName)") {
+                    // Lazy: resolving the selection is a pass over the whole source.
+                    .lazyContextMenu {
+                        let selected = model.selectedTracksForCrateAdd()
+                        if !selected.isEmpty {
+                            Button("Add \(selected.count) selected to \(model.targetCrateName)") {
                                 model.addSelectionToCrate(crateName: model.targetCrateName)
                             }
                             Divider()

@@ -548,7 +548,7 @@ struct ArtworkGalleryView: View {
 
     private func formatDuration(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "--:--" }
-        return seconds.asClock
+        return seconds.asClockHMS
     }
 
     // MARK: - Online Artwork Search

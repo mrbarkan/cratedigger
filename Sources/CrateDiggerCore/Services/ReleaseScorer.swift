@@ -70,6 +70,9 @@ public enum ReleaseScorer {
     private static let durationToleranceSeconds: Double = 5
     /// Past this the tracks are unrelated, not merely a different edition.
     private static let durationMismatchSeconds: Double = 30
+    /// The most a release with no track list can score: worth showing, never
+    /// high enough to be applied unseen.
+    private static let uncheckedScoreCap = MetadataMatchService.unattendedApplyScore - 0.01
 
     // MARK: - Scoring
 
@@ -80,6 +83,8 @@ public enum ReleaseScorer {
     /// line up. Components the query can't speak to (an untagged album name, a
     /// source with no durations) drop out of the mean rather than scoring zero —
     /// otherwise a perfectly good match for an untagged rip would be buried.
+    /// A release with no track list is capped, since dropping the title and
+    /// runtime components would otherwise raise it above one that was checked.
     public static func score(_ candidate: ReleaseCandidate, against query: ReleaseQuery) -> Double {
         var components: [(value: Double, weight: Double)] = []
 
@@ -101,7 +106,8 @@ public enum ReleaseScorer {
 
         let totalWeight = components.reduce(0) { $0 + $1.weight }
         guard totalWeight > 0 else { return 0 }
-        return components.reduce(0) { $0 + $1.value * $1.weight } / totalWeight
+        let mean = components.reduce(0) { $0 + $1.value * $1.weight } / totalWeight
+        return candidate.tracks.isEmpty ? min(mean, uncheckedScoreCap) : mean
     }
 
     /// Mean similarity of each queried track title to its best match on the
@@ -134,15 +140,17 @@ public enum ReleaseScorer {
         return max(0, Double(releaseCount) / Double(selectionCount) * 0.5)
     }
 
-    /// Mean per-track runtime agreement over tracks we can pair up by number.
+    /// Mean per-track runtime agreement over tracks we can pair up by disc and
+    /// number. A file with a number and no disc takes the closest runtime among
+    /// the tracks at that position.
     /// `nil` when either side lacks durations.
     private static func durationAgreement(_ candidate: ReleaseCandidate, _ query: ReleaseQuery) -> Double? {
         var scores: [Double] = []
         for queryTrack in query.tracks {
             guard let duration = queryTrack.durationSeconds, duration > 0 else { continue }
-            let releaseTrack = queryTrack.trackNumber.flatMap { number in
-                candidate.tracks.first { $0.position == number }
-            } ?? bestDurationMatch(duration, in: candidate.tracks)
+            let atPosition = candidate.tracks.filter { $0.position == queryTrack.trackNumber }
+            let releaseTrack = atPosition.first { $0.discNumber == queryTrack.discNumber }
+                ?? bestDurationMatch(duration, in: atPosition.isEmpty ? candidate.tracks : atPosition)
             guard let releaseDuration = releaseTrack?.durationSeconds, releaseDuration > 0 else { continue }
 
             let delta = abs(releaseDuration - duration)
@@ -172,37 +180,43 @@ public enum ReleaseScorer {
     ///
     /// Pairing prefers, in order: the recording the audio was fingerprinted as
     /// (DEEP SCAN only), the track's own number, the closest title (with runtime
-    /// as the tie-breaker), and finally selection order. Each release track is
-    /// claimed at most once, so two files that look alike can't both become
-    /// track 1.
+    /// as the tie-breaker), and, for a file with no title of its own, selection
+    /// order where the runtimes agree. Each release track is claimed at most
+    /// once, so two files that look alike can't both become track 1. A file that
+    /// fits nowhere stays unpaired: a bonus or stray track keeps its title and
+    /// number.
     ///
     /// `recordingIDs` maps a track's id to the MusicBrainz recording MBIDs
-    /// AcoustID identified its audio as. It is empty for an ordinary text
-    /// match, which leaves the behaviour below exactly as it was.
+    /// AcoustID identified its audio as, and is empty for a tag match.
+    /// `heardElsewhere` names the files AcoustID recognised and lists on other
+    /// releases only. A recognised file whose recordings are not on this release
+    /// is never paired by number or order, and one that was also heard elsewhere
+    /// and fits by nothing else gets no changes at all.
     public static func proposals(
         from candidate: ReleaseCandidate,
         for tracks: [LoadedTrack],
-        recordingIDs: [UUID: Set<String>] = [:]
+        recordingIDs: [UUID: Set<String>] = [:],
+        heardElsewhere: Set<UUID> = []
     ) -> [TrackTagProposal] {
         var available = candidate.tracks
-        var pairings: [(index: Int, releaseTrack: ReleaseTrack?)] = []
+        var pairings: [Int: ReleaseTrack] = [:]
 
         // Pass 0: the recording the audio actually is. This is the whole reason
         // DEEP SCAN can be trusted on an untagged rip: with no number and no
         // title to match on, every later pass is guessing, but a fingerprint
         // names the recording outright, so the slot is known rather than
         // inferred.
-        var numbered: [Int] = []
+        var byTags: [Int] = []
+        var recognisedButNotPlaced: [Int] = []
         for (index, track) in tracks.enumerated() {
-            guard let identified = recordingIDs[track.track.id], !identified.isEmpty,
-                  let slot = available.firstIndex(where: { releaseTrack in
-                      releaseTrack.recordingID.map(identified.contains) ?? false
-                  })
-            else {
-                numbered.append(index)
-                continue
+            let identified = recordingIDs[track.track.id] ?? []
+            if let slot = available.firstIndex(where: { $0.recordingID.map(identified.contains) ?? false }) {
+                pairings[index] = available.remove(at: slot)
+            } else if identified.isEmpty && !heardElsewhere.contains(track.track.id) {
+                byTags.append(index)
+            } else {
+                recognisedButNotPlaced.append(index)
             }
-            pairings.append((index, available.remove(at: slot)))
         }
 
         // Pass 1: explicit track numbers — the strongest signal, so let them
@@ -212,7 +226,7 @@ public enum ReleaseScorer {
         // is a review sheet quietly proposing to retitle songs into each
         // other. `numberIsContradicted` is the second opinion.
         var unmatched: [Int] = []
-        for index in numbered {
+        for index in byTags {
             let track = tracks[index]
             guard let number = track.metadata.trackNumber ?? track.track.trackNumber,
                   let slot = available.firstIndex(where: {
@@ -222,48 +236,82 @@ public enum ReleaseScorer {
                 unmatched.append(index)
                 continue
             }
-            let title = track.metadata.title ?? track.track.title
-            guard !numberIsContradicted(title: title, numberedSlot: slot, in: available) else {
+            guard !numberIsContradicted(title: title(of: track), numberedSlot: slot, in: available) else {
                 unmatched.append(index)
                 continue
             }
-            pairings.append((index, available.remove(at: slot)))
+            pairings[index] = available.remove(at: slot)
         }
 
         // Pass 2: by title, best-first, so the strongest title match claims its
         // track before a weaker one can take it.
         let titleRanked = unmatched
             .map { index -> (index: Int, best: Double) in
-                let title = tracks[index].metadata.title ?? tracks[index].track.title
-                let best = available.map { StringSimilarity.score(title, $0.title) }.max() ?? 0
-                return (index, best)
+                let name = title(of: tracks[index])
+                return (index, available.map { StringSimilarity.score(name, $0.title) }.max() ?? 0)
             }
             .sorted { $0.best > $1.best }
 
         var stillUnmatched: [Int] = []
         for (index, best) in titleRanked {
             let track = tracks[index]
-            let title = track.metadata.title ?? track.track.title
             guard best >= titleAgreementFloor,
-                  let slot = bestTitleSlot(title: title, duration: track.track.durationSeconds, in: available)
+                  let slot = bestTitleSlot(title: title(of: track), duration: track.track.durationSeconds, in: available)
             else {
                 stillUnmatched.append(index)
                 continue
             }
-            pairings.append((index, available.remove(at: slot)))
+            pairings[index] = available.remove(at: slot)
         }
 
-        // Pass 3: whatever's left, in order — a last resort for files with
-        // neither a usable number nor a recognizable title.
+        // A recognised file whose recording ID is not listed here may still be
+        // this song (one song has several IDs): a near-exact title of the same
+        // length says so.
+        for index in recognisedButNotPlaced {
+            let track = tracks[index]
+            guard let slot = available.firstIndex(where: {
+                StringSimilarity.score(title(of: track), $0.title) >= titleOverridesNumber
+                    && durationsAgree(track.track.durationSeconds, $0.durationSeconds)
+            }) else { continue }
+            pairings[index] = available.remove(at: slot)
+        }
+
+        // Pass 3: files with no title of their own, in order.
         for index in stillUnmatched.sorted() {
-            pairings.append((index, available.isEmpty ? nil : available.removeFirst()))
+            let track = tracks[index]
+            guard hasNoTitleOfItsOwn(track), let next = available.first,
+                  durationsAgree(track.track.durationSeconds, next.durationSeconds)
+            else { continue }
+            pairings[index] = available.removeFirst()
         }
 
-        return pairings
-            .sorted { $0.index < $1.index }
-            .map { pairing in
-                proposal(for: tracks[pairing.index], releaseTrack: pairing.releaseTrack, candidate: candidate)
+        return tracks.enumerated().map { index, track in
+            if pairings[index] == nil && heardElsewhere.contains(track.track.id) {
+                return TrackTagProposal(
+                    trackID: track.track.id, trackTitle: track.track.title,
+                    current: track.metadata, proposed: track.metadata,
+                    changedFields: [], isPaired: false
+                )
             }
+            return proposal(for: track, releaseTrack: pairings[index], candidate: candidate)
+        }
+    }
+
+    private static func title(of track: LoadedTrack) -> String {
+        track.metadata.title ?? track.track.title
+    }
+
+    /// Blank, or only the file's name, which is what the scan shows for an
+    /// untagged file.
+    private static func hasNoTitleOfItsOwn(_ track: LoadedTrack) -> Bool {
+        let name = title(of: track).trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileName = track.track.fileURL.deletingPathExtension().lastPathComponent
+        return name.isEmpty || name.caseInsensitiveCompare(fileName) == .orderedSame
+    }
+
+    private static func durationsAgree(_ file: Double, _ release: Double?) -> Bool {
+        guard file > 0, let release, release > 0 else { return false }
+        return abs(release - file) <= durationToleranceSeconds
     }
 
     /// Whether a file's own title says its track number is lying.
@@ -296,9 +344,7 @@ public enum ReleaseScorer {
             var score = StringSimilarity.score(title, track.title)
             // Tie-break on runtime: two same-named tracks (a reprise, a remix)
             // are told apart by how long they run.
-            if let releaseDuration = track.durationSeconds, duration > 0, releaseDuration > 0 {
-                score += abs(releaseDuration - duration) <= durationToleranceSeconds ? 0.01 : 0
-            }
+            if durationsAgree(duration, track.durationSeconds) { score += 0.01 }
             if score > bestScore {
                 bestScore = score
                 bestIndex = index
@@ -325,7 +371,6 @@ public enum ReleaseScorer {
         }
         proposed.albumArtist = candidate.artist
         proposed.album = candidate.title
-        if let totalTracks = candidate.totalTracks { proposed.trackTotal = totalTracks }
         if let year = candidate.year { proposed.year = year }
         if let genre = candidate.genre { proposed.genre = genre }
 
@@ -336,6 +381,16 @@ public enum ReleaseScorer {
         // tracks a disc number worth correcting.
         let isMultiDisc = (candidate.totalDiscs ?? 1) > 1
             || (candidate.tracks.map(\.discNumber).max() ?? 1) > 1
+        // A track total is the disc's own. On several discs that takes knowing
+        // which one the file is on; `totalTracks` counts them all.
+        if isMultiDisc {
+            if let releaseTrack {
+                proposed.trackTotal = candidate.tracks.filter { $0.discNumber == releaseTrack.discNumber }.count
+            }
+        } else if releaseTrack != nil || candidate.totalDiscs == 1, let totalTracks = candidate.totalTracks {
+            proposed.trackTotal = totalTracks
+        }
+
         if isMultiDisc || current.discNumber != nil {
             if let releaseTrack { proposed.discNumber = releaseTrack.discNumber }
             if let totalDiscs = candidate.totalDiscs { proposed.discTotal = totalDiscs }
@@ -350,7 +405,8 @@ public enum ReleaseScorer {
             trackTitle: track.track.title,
             current: current,
             proposed: proposed,
-            changedFields: changed
+            changedFields: changed,
+            isPaired: releaseTrack != nil
         )
     }
 }

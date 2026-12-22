@@ -35,7 +35,9 @@ public struct StreamResolver: @unchecked Sendable {
     private let ytdlpURL: URL?
     private let runner: CommandRunning
 
-    public init(ytdlpURL: URL?, runner: CommandRunning = ProcessCommandRunner()) {
+    /// The default runner gives yt-dlp a time limit: a wedged one (throttled
+    /// network, captcha wall) would otherwise leave the radio loading forever.
+    public init(ytdlpURL: URL?, runner: CommandRunning = ProcessCommandRunner(timeoutSeconds: 45)) {
         self.ytdlpURL = ytdlpURL
         self.runner = runner
     }
@@ -74,6 +76,12 @@ public struct StreamResolver: @unchecked Sendable {
         }
         guard let ytdlpURL else { throw StreamResolverError.toolMissing }
         let output = try runner.run(executableURL: ytdlpURL, arguments: arguments(for: stream))
+        // yt-dlp never exits with 15 itself: that is the runner's time limit
+        // ending it with SIGTERM.
+        guard output.terminationStatus != SIGTERM else {
+            throw StreamResolverError.commandFailed(
+                SIGTERM, "ERROR: yt-dlp timed out without an answer. Check the network connection and try again.")
+        }
         guard output.terminationStatus == 0 else {
             throw StreamResolverError.commandFailed(output.terminationStatus, output.standardError)
         }

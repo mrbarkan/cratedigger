@@ -9,9 +9,11 @@ private final class FakeEngine: PlaybackEngineProtocol {
     var currentTimeSeconds: Double = 0
     var durationSeconds: Double = 0
     private(set) var replacedURLs: [URL] = []
+    private(set) var playCount = 0
+    private(set) var pauseCount = 0
     func replaceCurrentItem(url: URL) { replacedURLs.append(url) }
-    func play() {}
-    func pause() {}
+    func play() { playCount += 1 }
+    func pause() { pauseCount += 1 }
     func seek(toSeconds: Double) {}
     func setVolume(_ volume: Double) {}
     func setOutputDeviceUID(_ uid: String?) {}
@@ -50,6 +52,45 @@ final class PlaybackServiceDSDTests: XCTestCase {
         // PlaybackService tests in this target use.
         await pumpMainQueue()
         XCTAssertEqual(engine.replacedURLs, [decoder.tempURL])
+    }
+
+    /// The engine still holds the previous track while the next one decodes.
+    func testThePreviousTrackIsSilentAndCannotAdvanceTheQueueDuringADecode() async {
+        let engine = FakeEngine(); let decoder = ManualDecoder()
+        let svc = PlaybackService(engine: engine, decoder: decoder)
+        svc.load(queue: [item("/x/a.flac"), item("/x/b.dsf"), item("/x/c.flac")], startIndex: 0, autoPlay: true)
+        engine.onItemReady?()
+        let pauses = engine.pauseCount
+        let plays = engine.playCount
+
+        svc.next()
+        XCTAssertEqual(engine.pauseCount, pauses + 1)
+
+        engine.onItemEnded?()
+        engine.onItemReady?()
+        svc.play()
+        XCTAssertEqual(svc.currentIndex, 1, "the old item ending must not skip the decoding track")
+        XCTAssertEqual(svc.state, .loading)
+        XCTAssertEqual(engine.playCount, plays, "the old item must not be resumed")
+
+        decoder.fireSuccess()
+        await pumpMainQueue()
+        engine.onItemReady?()
+        XCTAssertEqual(svc.state, .playing)
+        XCTAssertEqual(engine.playCount, plays + 1)
+    }
+
+    func testPauseDuringADecodeHolds() async {
+        let engine = FakeEngine(); let decoder = ManualDecoder()
+        let svc = PlaybackService(engine: engine, decoder: decoder)
+        svc.load(queue: [item("/x/a.dsf")], startIndex: 0, autoPlay: true)
+        svc.pause()
+        decoder.fireSuccess()
+        await pumpMainQueue()
+        engine.onItemReady?()
+
+        XCTAssertEqual(svc.state, .paused)
+        XCTAssertEqual(engine.playCount, 0)
     }
 
     func testStaleDecodeIsDropped() async {

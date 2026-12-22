@@ -8,9 +8,9 @@ struct LibraryCleanupView: View {
 
     @State private var activeTab = 0
 
-    /// Checked = will be trashed. Keyed by standardized file path; reseeded
-    /// (worst versions pre-checked) whenever scan results change.
-    @State private var checkedPaths: Set<String> = []
+    /// What the owner ticked and unticked for the Trash, over the defaults. Held
+    /// here so it survives a change of tab and a rescan.
+    @State private var ticks = DuplicateTicks()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +34,7 @@ struct LibraryCleanupView: View {
     private var header: some View {
         // The close affordance is gone: this is a window now, so the traffic
         // lights already do it, and a second ✕ inside the panel read as clutter.
-        CarbonPanelHeader("Library Maintenance Wells") {
+        CarbonPanelHeader("Library Maintenance · All Crates") {
             CarbonPanelButton(title: "Re-Scan", width: 92) { model.scanForCleanup() }
         }
     }
@@ -84,12 +84,13 @@ struct LibraryCleanupView: View {
         VStack(spacing: 0) {
             if model.isAuditingArtwork {
                 centeredMessage(icon: "hourglass", title: "Measuring covers",
-                                detail: "Reading image headers across the library.")
+                                detail: "Reading image headers in all crates.")
             } else if model.artworkAudit.isEmpty {
                 centeredMessage(
                     icon: "checkmark.circle",
                     title: "Nothing flagged",
-                    detail: "Scan to find albums with no cover, or a cover under \(ArtworkQuality.minimumLongEdge) px."
+                    detail: "Scan to find albums in any crate with no cover, or a cover under \(ArtworkQuality.minimumLongEdge) px."
+                        + (model.offlineTrackCount > 0 ? " Albums on disconnected drives are not checked." : "")
                 )
             } else {
                 ScrollView {
@@ -113,17 +114,22 @@ struct LibraryCleanupView: View {
                 }
                 .frame(width: 130, height: geometry.keyHeight)
 
-                KeyButton(style: model.artworkAudit.isEmpty ? .disabled : .selected,
+                KeyButton(style: canFixArtwork ? .selected : .disabled,
                           action: { model.fixAuditedArtwork() }) {
-                    Text("FIX ALL (\(model.artworkAudit.count))")
+                    Text(model.isFetchingCovers ? "FETCHING…" : "FIX ALL (\(model.artworkAudit.count))")
                 }
                 .frame(width: 130, height: geometry.keyHeight)
+                .disabled(!canFixArtwork)
                 .carbonTip("Look each flagged album up online and write the best cover found into its folder. Never replaces a cover with a smaller one.")
             }
             .padding(12)
             .background(theme.chassisHi)
             .overlay(Rectangle().fill(Color.black.opacity(0.12)).frame(height: 1), alignment: .top)
         }
+    }
+
+    private var canFixArtwork: Bool {
+        !model.artworkAudit.isEmpty && !model.isFetchingCovers
     }
 
     private var auditSummary: String {
@@ -188,7 +194,14 @@ struct LibraryCleanupView: View {
 
     private var deadTracksTab: some View {
         VStack(spacing: 0) {
-            if model.deadTracks.isEmpty {
+            // Only while there is nothing to show, or every rescan after a
+            // Locate or Remove would flash the list away.
+            if model.deadTracks.isEmpty && model.isCleanupScanning {
+                scanningView
+            } else if model.deadTracks.isEmpty && model.offlineTrackCount > 0 {
+                centeredMessage(icon: "externaldrive.badge.xmark", title: "Not everything was checked",
+                                detail: offlineNote)
+            } else if model.deadTracks.isEmpty {
                 VStack {
                     Spacer()
                     Image(systemName: "checkmark.circle")
@@ -227,6 +240,14 @@ struct LibraryCleanupView: View {
                 .scrollContentBackground(.hidden)
                 .frame(maxHeight: .infinity)
 
+                if model.offlineTrackCount > 0 {
+                    Text(offlineNote)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                }
+
                 HStack(spacing: 12) {
                     Text("These files moved, were renamed, or were deleted. Point CrateDigger at the folder they moved to and it re-links every match at once.")
                         .font(.caption)
@@ -252,22 +273,31 @@ struct LibraryCleanupView: View {
         }
     }
 
+    private var offlineNote: String {
+        "Tracks on disconnected drives, not checked: \(model.offlineTrackCount). Reconnect the drive and press Re-Scan."
+    }
+
+    private var scanningView: some View {
+        VStack {
+            Spacer()
+            ProgressView().controlSize(.large)
+            Text("Scanning…")
+                .font(CarbonFont.sans(12))
+                .foregroundColor(.secondary)
+                .padding(.top, 8)
+            Spacer()
+        }
+    }
+
     // MARK: - Duplicates Tab
 
     private var duplicatesTab: some View {
-        VStack(spacing: 0) {
+        let ticked = ticks.ticked(in: model.duplicateGroups)
+        return VStack(spacing: 0) {
             modeBar
 
             if model.isCleanupScanning {
-                VStack {
-                    Spacer()
-                    ProgressView().controlSize(.large)
-                    Text("Scanning…")
-                        .font(CarbonFont.sans(12))
-                        .foregroundColor(.secondary)
-                        .padding(.top, 8)
-                    Spacer()
-                }
+                scanningView
             } else if model.duplicateGroups.isEmpty {
                 VStack {
                     Spacer()
@@ -283,7 +313,7 @@ struct LibraryCleanupView: View {
             } else {
                 List {
                     ForEach(model.duplicateGroups) { group in
-                        duplicateGroupRow(group)
+                        duplicateGroupRow(group, ticked: ticked)
                     }
                 }
                 .listStyle(.plain)
@@ -294,30 +324,16 @@ struct LibraryCleanupView: View {
                     Button("Export Best versions") { chooseAndExport(best: true) }
                     Button("Export Dup versions") { chooseAndExport(best: false) }
                     Spacer()
-                    KeyButton(style: checkedPaths.isEmpty ? .disabled : .selected, action: trashSelected) {
-                        Text("TRASH SELECTED (\(checkedPaths.count))")
+                    KeyButton(style: ticked.isEmpty ? .disabled : .selected,
+                              action: { model.resolveDuplicates(ticked: ticked) }) {
+                        Text("TRASH SELECTED (\(ticked.count))")
                     }
                     .frame(width: 200, height: geometry.keyHeight)
-                    .disabled(checkedPaths.isEmpty)
+                    .disabled(ticked.isEmpty)
                 }
                 .padding(14)
                 .background(theme.chassisHi)
             }
-        }
-        .onChange(of: model.isCleanupScanning) { scanning in
-            // Reseed only when a scan lands — NOT on every duplicateGroups
-            // mutation, or ignoring one group would revert explicit
-            // keep/trash choices in every other group.
-            if !scanning {
-                checkedPaths = Set(model.duplicateGroups.flatMap { g in
-                    g.worstTracks.map { $0.track.fileURL.standardizedFileURL.path }
-                })
-            }
-        }
-        .onAppear {
-            checkedPaths = Set(model.duplicateGroups.flatMap { g in
-                g.worstTracks.map { $0.track.fileURL.standardizedFileURL.path }
-            })
         }
     }
 
@@ -349,39 +365,38 @@ struct LibraryCleanupView: View {
         .overlay(Rectangle().fill(Color.black.opacity(0.12)).frame(height: 1), alignment: .bottom)
     }
 
-    private func duplicateGroupRow(_ group: DuplicateGroup) -> some View {
+    private func duplicateGroupRow(_ group: DuplicateGroup, ticked: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("\(group.bestTrack.track.artist) - \(group.bestTrack.track.title)")
                     .font(CarbonFont.sans(12.5, weight: .bold))
                     .foregroundColor(theme.ink)
                 Spacer()
-                Button("NOT A DUPLICATE") {
-                    let memberPaths = ([group.bestTrack] + group.worstTracks)
-                        .map { $0.track.fileURL.standardizedFileURL.path }
-                    checkedPaths.subtract(memberPaths)
-                    model.ignoreDuplicateGroup(group)
-                }
+                Button("NOT A DUPLICATE") { model.ignoreDuplicateGroup(group) }
                     .font(CarbonFont.mono(8, weight: .bold))
                     .foregroundColor(.secondary)
                     .help("Never flag this exact set of files again")
             }
 
-            memberRow(group.bestTrack, isBest: true)
-            ForEach(group.worstTracks) { worst in
-                memberRow(worst, isBest: false)
+            if group.needsReview {
+                Text("Nothing ticked: these copies differ in words like mono, stereo or edition. Check which to lose.")
+                    .font(CarbonFont.sans(10.5))
+                    .foregroundStyle(theme.ink3)
+            }
+
+            ForEach(group.members) { member in
+                memberRow(member, in: group, ticked: ticked)
             }
         }
         .padding(.vertical, 8)
     }
 
-    private func memberRow(_ loaded: LoadedTrack, isBest: Bool) -> some View {
-        let path = loaded.track.fileURL.standardizedFileURL.path
-        let checked = checkedPaths.contains(path)
+    private func memberRow(_ loaded: LoadedTrack, in group: DuplicateGroup, ticked: Set<String>) -> some View {
+        let path = TrackStore.key(for: loaded.track.fileURL)
+        let checked = ticked.contains(path)
+        let isBest = loaded.track.id == group.bestTrack.track.id
         return HStack {
-            Button(action: {
-                if checked { checkedPaths.remove(path) } else { checkedPaths.insert(path) }
-            }) {
+            Button(action: { ticks.set(!checked, path: path, in: model.duplicateGroups) }) {
                 Image(systemName: checked ? "checkmark.square.fill" : "square")
                     .foregroundColor(checked ? .red : theme.ink3)
                     .font(.system(size: 12))
@@ -401,6 +416,11 @@ struct LibraryCleanupView: View {
                     .font(CarbonFont.mono(8, weight: .bold))
                     .foregroundColor(.red)
             }
+            if group.missingPaths.contains(path) {
+                Text("MISSING")
+                    .font(CarbonFont.mono(8, weight: .bold))
+                    .foregroundColor(.red)
+            }
             Text(specString(for: loaded))
                 .font(CarbonFont.mono(9))
             Text(loaded.track.fileURL.lastPathComponent)
@@ -411,19 +431,10 @@ struct LibraryCleanupView: View {
         .padding(.leading, 8)
     }
 
-    private func trashSelected() {
-        let selected = model.duplicateGroups.flatMap { group in
-            ([group.bestTrack] + group.worstTracks).filter {
-                checkedPaths.contains($0.track.fileURL.standardizedFileURL.path)
-            }
-        }
-        model.resolveDuplicates(selected: selected)
-    }
-
     private func specString(for track: LoadedTrack) -> String {
         let fmt = track.track.formatName ?? "Unknown"
         let rate = track.track.bitrateKbps.map { "\($0)kbps" } ?? ""
-        let sample = track.track.sampleRateHz.map { "\($0/1000)kHz" } ?? ""
+        let sample = track.track.sampleRateHz.map(AudioEncodingSettings.kilohertz) ?? ""
         return "(\([fmt, rate, sample].filter { !$0.isEmpty }.joined(separator: " · ")))"
     }
 

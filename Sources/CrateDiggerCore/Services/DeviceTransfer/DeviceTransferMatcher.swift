@@ -370,9 +370,11 @@ public struct DeviceTransferMatcher {
     /// the transfer wrote it: `DeviceWrittenArt` under the settings' art mode
     /// (copy mode: the files' own art) and folder-art switch.
     private func sentArtPixels(_ sent: [LoadedTrack], settings: ExternalDeviceTransferSettings) -> Int? {
-        DeviceWrittenArt.readBack(
+        // A container that cannot hold a picture is written without one.
+        let converted = settings.outputFormat.carriesPicture ? settings.artworkMode : ArtworkMode.none
+        return DeviceWrittenArt.readBack(
             of: sent,
-            artworkMode: settings.mode == .copyOriginals ? nil : settings.artworkMode,
+            artworkMode: settings.mode == .copyOriginals ? nil : converted,
             cap: settings.artworkMaxDimension,
             deviceProfile: settings.deviceProfile,
             writesFolderCoverArt: settings.writesFolderCoverArt

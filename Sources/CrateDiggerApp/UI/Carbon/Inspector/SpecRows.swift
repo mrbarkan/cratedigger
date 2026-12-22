@@ -149,7 +149,7 @@ struct SpecRows: View {
     private func sampleRate(for album: Album) -> String {
         let rates = Set(album.tracks.compactMap(\.track.sampleRateHz))
         guard !rates.isEmpty else { return "—" }
-        return rates.sorted().map { String(format: "%.1f kHz", Double($0) / 1000) }.joined(separator: " · ")
+        return rates.sorted().map(AudioEncodingSettings.kilohertz).joined(separator: " · ")
     }
 
     /// Listening stats are path-keyed in `ListeningStore`, never on the track.

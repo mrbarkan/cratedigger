@@ -53,16 +53,4 @@ enum AppVersion {
         let liveBuild = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? build
         return displayString(version: liveVersion, build: liveBuild)
     }
-
-    /// The running app as a semver string the update checker can compare
-    /// against GitHub release tags. Convention: prerelease tags carry the
-    /// BUILD number as the prerelease number (v1.0.0-rc.33 = build 33), so
-    /// channel + build reconstructs the tag exactly. Keep release tags on
-    /// that convention or update checks will misorder.
-    static var currentSemverString: String {
-        let bundle = Bundle.main
-        let liveVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? marketing
-        let liveBuild = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? build
-        return channel.isEmpty ? liveVersion : "\(liveVersion)-\(channel.lowercased()).\(liveBuild)"
-    }
 }

@@ -286,6 +286,9 @@ extension LibraryViewModel {
     enum ArtistPictureApplyStep {
         /// Done: the footer line.
         case finished(String)
+        /// The owner's edits were not all saved: the footer line. The sheet
+        /// keeps them, so they can be applied again.
+        case notSaved(String)
         /// Every ready picture is about to be written (M5 passed): ask first.
         case confirm(title: String, message: String)
     }
@@ -302,7 +305,7 @@ extension LibraryViewModel {
                                  profileID: UUID, changedNames: [String]) async -> ArtistPictureApplyStep {
         if !edits.isEmpty {
             guard !refuseWhileLibraryDisconnected() else {
-                return .finished("The library is disconnected, so nothing was saved.")
+                return .notSaved("The library is disconnected, so nothing was saved.")
             }
             let failure = await withArtistProfileStore { store -> String? in
                 var refused: String?
@@ -318,7 +321,7 @@ extension LibraryViewModel {
                 return refused
             }
             reloadArtistProfiles()
-            if let failure { return .finished("Not every choice was saved: \(failure)") }
+            if let failure { return .notSaved("Not every choice was saved: \(failure)") }
         }
 
         switch artistPictureWriteTarget(profileID: profileID) {

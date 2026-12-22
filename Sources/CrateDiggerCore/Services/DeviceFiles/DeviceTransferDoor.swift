@@ -81,12 +81,6 @@ public struct DeviceTransferDoor: @unchecked Sendable {
         _ = try audioPath(destination)
     }
 
-    /// Every planned output of a converting run, before it starts. Throws on
-    /// the first that may not be written.
-    public func checkConversionDestinations(_ destinations: [URL]) throws {
-        for destination in destinations { try checkAudioDestination(destination) }
-    }
-
     /// Throws `.outsideVolume` or `.forbidden` when the audio file at `url`
     /// may not be deleted as a Replace. Reads nothing but the path.
     public func checkReplacedAudioRemoval(_ url: URL) throws {

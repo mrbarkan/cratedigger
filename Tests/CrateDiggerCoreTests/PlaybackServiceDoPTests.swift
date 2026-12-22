@@ -85,6 +85,7 @@ final class PlaybackServiceDoPTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dsf) }
         let flac = URL(fileURLWithPath: "/x/song.flac")
         service.load(queue: [item(dsf), item(flac)], startIndex: 0, autoPlay: false)
+        native.onItemReady?()
         service.play()
         XCTAssertEqual(native.playCount, 1)
         XCTAssertEqual(av.playCount, 0)
@@ -95,7 +96,7 @@ final class PlaybackServiceDoPTests: XCTestCase {
         XCTAssertEqual(av.replacedURLs, [flac])
         XCTAssertGreaterThanOrEqual(native.pauseCount, 1)
         XCTAssertFalse(service.isNativeDSDActive)
-        service.play()
+        av.onItemReady?()   // it was playing, so the new track starts once ready
         XCTAssertEqual(av.playCount, 1)
     }
 

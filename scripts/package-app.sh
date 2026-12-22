@@ -137,7 +137,10 @@ resolve_tool() {
   local resolved
   resolved="$(command -v "${executable_name}" || true)"
   if [[ -z "${resolved}" ]]; then
-    echo "error: could not find ${executable_name}. Pass --${executable_name} PATH or set CRATEDIGGER_${executable_name^^}_PATH." >&2
+    # tr, not ${name^^}: macOS ships bash 3.2.
+    local variable_name
+    variable_name="CRATEDIGGER_$(printf '%s' "${executable_name}" | tr '[:lower:]' '[:upper:]')_PATH"
+    echo "error: could not find ${executable_name}. Pass --${executable_name} PATH or set ${variable_name}." >&2
     exit 1
   fi
 
@@ -275,7 +278,7 @@ fi
 
 if [[ ! -f "${ICON_SOURCE}" ]]; then
   echo "error: missing app icon at ${ICON_SOURCE}" >&2
-  echo "Run 'swift scripts/generate-brand-assets.swift' to generate the design package assets." >&2
+  echo "Run scripts/render-app-icon.sh to generate it." >&2
   exit 1
 fi
 
@@ -413,7 +416,7 @@ done < <(find "${RELEASE_DIR}" -maxdepth 1 -type d -name '*.bundle')
 # .app, so it's copied here and found at runtime through the @executable_path
 # rpath set in Package.swift. ditto, not cp: a framework is a tree of symlinks.
 SPARKLE_FRAMEWORK="$(find "${BUILD_PATH}/artifacts" "${ROOT_DIR}/.build/artifacts" \
-  -type d -name 'Sparkle.framework' -path '*macos-arm64*' 2>/dev/null | head -n 1)"
+  -type d -name 'Sparkle.framework' -path '*macos-arm64*' 2>/dev/null | head -n 1 || true)"
 if [[ -z "${SPARKLE_FRAMEWORK}" ]]; then
   echo "error: could not find Sparkle.framework — run 'swift package resolve' and retry." >&2
   exit 1

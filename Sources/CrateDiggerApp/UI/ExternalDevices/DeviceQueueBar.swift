@@ -149,10 +149,13 @@ struct DeviceQueueBar: View {
                        ? "Copy the queue to \(profile.name)"
                        : "Connect \(profile.name) to sync")
 
-            KeyButton(style: .normal, action: { model.clearSyncQueue(profileID: profile.id) }) {
+            let isSyncing = model.syncingQueueProfileID == profile.id
+            KeyButton(style: isSyncing ? .disabled : .normal,
+                      action: { model.clearSyncQueue(profileID: profile.id) }) {
                 Text("CLEAR")
             }
             .frame(width: 66, height: 22)
+            .disabled(isSyncing)
             .carbonTip("Empty the queue and delete anything staged for it")
         }
     }

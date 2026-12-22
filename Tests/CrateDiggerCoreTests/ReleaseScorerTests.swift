@@ -146,9 +146,10 @@ final class ReleaseScorerTests: XCTestCase {
         title: String,
         trackNumber: Int?,
         duration: Double = 300,
+        fileName: String? = nil,
         metadata: ((inout ConversionMetadata) -> Void)? = nil
     ) -> LoadedTrack {
-        let url = URL(fileURLWithPath: "/Music/Album/\(title).flac")
+        let url = URL(fileURLWithPath: "/Music/Album/\(fileName ?? title).flac")
         let track = AudioTrack(
             fileURL: url,
             title: title,
@@ -219,9 +220,10 @@ final class ReleaseScorerTests: XCTestCase {
     }
 
     func testFallsBackToPositionWhenNothingElseMatches() {
+        // Titles that are only the file names, on files as long as the slots.
         let tracks = [
-            loaded(title: "zzz", trackNumber: nil),
-            loaded(title: "qqq", trackNumber: nil)
+            loaded(title: "zzz", trackNumber: nil, duration: 305),
+            loaded(title: "qqq", trackNumber: nil, duration: 315)
         ]
         let proposals = ReleaseScorer.proposals(from: candidate(), for: tracks)
         XCTAssertEqual(proposals[0].proposed.trackNumber, 1)
@@ -386,15 +388,146 @@ final class ReleaseScorerTests: XCTestCase {
         XCTAssertNotEqual(proposals[1].proposed.title, "Age of Consent")
     }
 
-    func testFilesWithNoRecordingMatchFallBackToTheOldPasses() {
-        let numbered = loaded(title: "We All Stand", trackNumber: 2)
+    func testARecognisedFileOffTheReleaseStillPairsByCloseTitleAndDuration() {
+        // One song has several recording IDs, so the title may still place it.
+        let file = loaded(title: "We All Stand", trackNumber: 1, duration: 314)
         let proposals = ReleaseScorer.proposals(
             from: identifiedCandidate(),
-            for: [numbered],
-            recordingIDs: [numbered.track.id: ["rec-not-on-this-release"]]
+            for: [file],
+            recordingIDs: [file.track.id: ["rec-not-on-this-release"]]
         )
-        XCTAssertEqual(proposals[0].proposed.title, "We All Stand")
+        XCTAssertTrue(proposals[0].isPaired)
         XCTAssertEqual(proposals[0].proposed.trackNumber, 2)
+    }
+
+    func testARecognisedFileOffTheReleaseIsNeverPairedByNumberOrOrder() {
+        let numbered = loaded(title: "Blue Monday", trackNumber: 2, duration: 315)
+        let nameless = loaded(title: "zzz", trackNumber: nil, duration: 305)
+        let proposals = ReleaseScorer.proposals(
+            from: identifiedCandidate(),
+            for: [numbered, nameless],
+            recordingIDs: [numbered.track.id: ["rec-blue"], nameless.track.id: ["rec-other"]]
+        )
+        for proposal in proposals {
+            XCTAssertFalse(proposal.isPaired)
+            XCTAssertEqual(proposal.proposed.title, proposal.current.title)
+            XCTAssertEqual(proposal.proposed.trackNumber, proposal.current.trackNumber)
+        }
+    }
+
+    func testAFileHeardOnAnotherRecordGetsNoChangesAtAll() {
+        let foreign = loaded(title: "Blue Monday", trackNumber: 1)
+        let proposals = ReleaseScorer.proposals(
+            from: identifiedCandidate(),
+            for: [foreign],
+            recordingIDs: [foreign.track.id: ["rec-blue"]],
+            heardElsewhere: [foreign.track.id]
+        )
+        XCTAssertEqual(proposals[0].changedFields, [])
+        XCTAssertEqual(proposals[0].proposed, foreign.metadata)
+    }
+
+    // MARK: - Pairing by plain order
+
+    func testABonusFileIsNotGivenALeftoverTrack() {
+        let tracks = [
+            loaded(title: "Age of Consent", trackNumber: 1, duration: 305),
+            loaded(title: "The Village", trackNumber: 3, duration: 250),
+            loaded(title: "Demo Version", trackNumber: 11, duration: 315, fileName: "11 Demo Version")
+        ]
+        let bonus = ReleaseScorer.proposals(from: candidate(), for: tracks)[2]
+
+        XCTAssertFalse(bonus.isPaired)
+        XCTAssertEqual(bonus.proposed.title, "Demo Version")
+        XCTAssertEqual(bonus.proposed.trackNumber, 11)
+    }
+
+    func testPlainOrderNeedsAgreeingDurationsOnBothSides() {
+        for duration in [0.0, 120] {
+            let proposals = ReleaseScorer.proposals(
+                from: candidate(), for: [loaded(title: "zzz", trackNumber: nil, duration: duration)]
+            )
+            XCTAssertFalse(proposals[0].isPaired, "duration \(duration)")
+        }
+    }
+
+    // MARK: - Track totals
+
+    private func doubleAlbum(totalDiscs: Int? = 2) -> ReleaseCandidate {
+        ReleaseCandidate(
+            source: .musicBrainz,
+            providerID: "wall",
+            title: "The Wall",
+            artist: "Pink Floyd",
+            totalTracks: 5,
+            totalDiscs: totalDiscs,
+            tracks: [
+                ReleaseTrack(position: 1, discNumber: 1, title: "In the Flesh?", durationSeconds: 199),
+                ReleaseTrack(position: 2, discNumber: 1, title: "The Thin Ice", durationSeconds: 150),
+                ReleaseTrack(position: 1, discNumber: 2, title: "Hey You", durationSeconds: 280),
+                ReleaseTrack(position: 2, discNumber: 2, title: "Is There Anybody Out There?", durationSeconds: 160),
+                ReleaseTrack(position: 3, discNumber: 2, title: "Nobody Home", durationSeconds: 206)
+            ]
+        )
+    }
+
+    func testTrackTotalIsThePairedTracksDisc() {
+        let tracks = [
+            loaded(title: "The Thin Ice", trackNumber: 2) { $0.discNumber = 1 },
+            loaded(title: "Nobody Home", trackNumber: 3) { $0.discNumber = 2 }
+        ]
+        let proposals = ReleaseScorer.proposals(from: doubleAlbum(), for: tracks)
+
+        XCTAssertEqual(proposals.map(\.proposed.trackTotal), [2, 3])
+    }
+
+    func testTrackTotalIsLeftAloneForAnUnpairedFileOnSeveralDiscs() {
+        let file = loaded(title: "Outtake", trackNumber: 9) { $0.trackTotal = 13 }
+        let proposals = ReleaseScorer.proposals(from: doubleAlbum(), for: [file])
+
+        XCTAssertFalse(proposals[0].isPaired)
+        XCTAssertEqual(proposals[0].proposed.trackTotal, 13)
+    }
+
+    func testTrackTotalIsLeftAloneWhenTheDiscCountIsUnknown() {
+        let searchOnly = ReleaseCandidate(
+            source: .musicBrainz, providerID: "s", title: "The Wall", artist: "Pink Floyd", totalTracks: 26
+        )
+        let file = loaded(title: "Hey You", trackNumber: 1) { $0.trackTotal = 13 }
+        let proposals = ReleaseScorer.proposals(from: searchOnly, for: [file])
+
+        XCTAssertEqual(proposals[0].proposed.trackTotal, 13)
+    }
+
+    // MARK: - Scoring unchecked and multi-disc releases
+
+    func testAReleaseWithNoTrackListStaysUnderTheUnattendedBar() {
+        let unchecked = candidate(tracks: [])
+        let score = ReleaseScorer.score(unchecked, against: query())
+
+        XCTAssertLessThan(score, MetadataMatchService.unattendedApplyScore)
+        XCTAssertGreaterThanOrEqual(score, MetadataMatchService.minimumScore, "still offered")
+    }
+
+    func testDurationsAreComparedDiscByDisc() {
+        let tracks = doubleAlbum().tracks.map {
+            QueryTrack(title: $0.title, trackNumber: $0.position,
+                       discNumber: $0.discNumber, durationSeconds: $0.durationSeconds)
+        }
+        let score = ReleaseScorer.score(doubleAlbum(), against: ReleaseQuery(
+            artist: "Pink Floyd", album: "The Wall", tracks: tracks
+        ))
+        XCTAssertEqual(score, 1, accuracy: 0.0001)
+    }
+
+    func testDurationsWithNoDiscTagTakeTheClosestAtThatPosition() {
+        let tracks = doubleAlbum().tracks.map {
+            QueryTrack(title: $0.title, trackNumber: $0.position, durationSeconds: $0.durationSeconds)
+        }
+        let score = ReleaseScorer.score(doubleAlbum(), against: ReleaseQuery(
+            artist: "Pink Floyd", album: "The Wall", tracks: tracks
+        ))
+        XCTAssertEqual(score, 1, accuracy: 0.0001)
     }
 
     func testAnEmptyRecordingMapLeavesOrdinaryMatchingUnchanged() {

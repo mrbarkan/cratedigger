@@ -11,7 +11,7 @@ extension LibraryViewModel {
     /// ConversionService, then presents the summary sheet.
     @MainActor
     func runConversion(selection: ConversionOptionsSelection, presentingFrom host: NSViewController) {
-        guard !isConversionRunning else {
+        guard !isConversionRunning, !isPreparingConversion else {
             AppLog.conversion.warning("Conversion already in progress; ignoring new request")
             return
         }
@@ -39,7 +39,9 @@ extension LibraryViewModel {
             return
         }
 
+        isPreparingConversion = true
         Task { @MainActor in
+            defer { isPreparingConversion = false }
             let sourceTracks = await tracksWithHydratedArtwork(queuedTracks)
 
             let destinationRoot: URL
@@ -637,7 +639,7 @@ extension LibraryViewModel {
                 DeviceCatalogStore.writtenTrack(
                     source: $0.source,
                     destination: $0.destinationURL,
-                    preset: preset,
+                    preset: preset.asWritten,
                     writesFolderCoverArt: runProfile.usesFolderCoverArt
                 )
             },
@@ -1271,7 +1273,7 @@ extension LibraryViewModel {
     /// Nothing to press when the run it names has no work in it.
     @MainActor
     var patchBayGoEnabled: Bool {
-        guard !isDeviceBusy else { return false }
+        guard !isDeviceBusy, !isPreparingConversion else { return false }
         switch patchBayGoAction {
         case .convert, .sendToDevice:
             return !conversionQueueTracks.isEmpty
@@ -1317,6 +1319,22 @@ extension LibraryViewModel {
 // MARK: - Storage helpers
 
 extension LibraryViewModel {
+    // Static because an extension cannot store; the app has one view model.
+    private static var preparingConversion = false
+
+    /// A conversion was accepted and has not ended. Set on the press itself:
+    /// the flags `isConversionRunning` reads are set only after artwork is
+    /// read and any prompt answered, long enough for a second press to start
+    /// the same batch again. Not part of `isDeviceBusy`, which a device run
+    /// checks about itself on the way.
+    var isPreparingConversion: Bool {
+        get { Self.preparingConversion }
+        set {
+            objectWillChange.send()
+            Self.preparingConversion = newValue
+        }
+    }
+
     /// A job is writing on the conversion channel, or a device send is
     /// still finishing (deletions, covers, catalog patch) after its last write.
     var isConversionRunning: Bool {

@@ -269,9 +269,194 @@ final class MetadataMatchServiceTests: XCTestCase {
         }
 
         let service = MetadataMatchService(providers: [FakeProvider(source: .iTunes, candidates: [exact])])
-        let matches = await service.match(query: MetadataMatchService.query(for: alreadyTagged), for: alreadyTagged)
+        let result = await service.lookUp(for: alreadyTagged)
 
-        XCTAssertTrue(matches.isEmpty, "a release that changes nothing must not be offered")
+        XCTAssertTrue(result.matches.isEmpty, "a release that changes nothing must not be offered")
+        XCTAssertEqual(result.alreadyCorrect?.candidate.providerID, "exact")
+        XCTAssertEqual(result.failedSources, [])
+    }
+
+    /// The tags are a two-track pressing's; a longer edition also fits, and
+    /// would change the year and totals if it were offered.
+    func testAnExactReleaseSuppressesAWeakerEdition() async {
+        let tagged = tracks.map { track -> LoadedTrack in
+            var metadata = track.metadata
+            metadata.albumArtist = "New Order"
+            metadata.year = 1989
+            metadata.genre = "Dance-Rock"
+            metadata.trackTotal = 2
+            metadata.artist = "New Order"
+            return LoadedTrack(track: track.track, metadata: metadata)
+        }
+        var deluxe = candidate(source: .iTunes, year: 2009)
+        deluxe.totalTracks = 5
+        deluxe.tracks += (3...5).map { ReleaseTrack(position: $0, title: "Extra \($0)", durationSeconds: 100) }
+        let service = MetadataMatchService(providers: [
+            FakeProvider(source: .iTunes, candidates: [deluxe]),
+            FakeProvider(source: .musicBrainz, candidates: [candidate(source: .musicBrainz)])
+        ])
+
+        let result = await service.lookUp(for: tagged)
+
+        XCTAssertEqual(result.matches, [])
+        XCTAssertEqual(result.alreadyCorrect?.candidate.year, 1989)
+    }
+
+    func testAFailedSourceIsReported() async {
+        let service = MetadataMatchService(providers: [
+            FakeProvider(source: .musicBrainz, error: Boom()),
+            FakeProvider(source: .iTunes, candidates: [])
+        ])
+
+        let result = await service.lookUp(for: tracks)
+
+        XCTAssertEqual(result.failedSources, [.musicBrainz])
+    }
+
+    func testCancellationIsNotAFailedSource() async {
+        let service = MetadataMatchService(providers: [
+            FakeProvider(source: .musicBrainz, error: CancellationError()),
+            FakeProvider(source: .iTunes, error: URLError(.cancelled))
+        ])
+
+        let result = await service.lookUp(for: tracks)
+
+        XCTAssertEqual(result.failedSources, [])
+    }
+
+    func testAReleaseWithoutItsTrackListRanksLastAndIsNotAppliedUnseen() async {
+        var unchecked = candidate(source: .musicBrainz)
+        unchecked.tracks = []
+        let remaster = candidate(source: .iTunes, title: "Technique (Remastered 2009)")
+        let service = MetadataMatchService(providers: [
+            FakeProvider(source: .musicBrainz, candidates: [unchecked]),
+            FakeProvider(source: .iTunes, candidates: [remaster])
+        ])
+
+        let result = await service.lookUp(for: tracks)
+
+        XCTAssertEqual(result.matches.map(\.candidate.source), [.iTunes, .musicBrainz])
+        XCTAssertFalse(result.matches[1].canApplyUnattended)
+        XCTAssertEqual(result.failedSources, [.musicBrainz])
+    }
+
+    // MARK: - Unattended apply
+
+    private func match(
+        score: Double = 1,
+        tracks releaseTracks: [ReleaseTrack]? = nil,
+        knewArtist: Bool = true,
+        knewAlbum: Bool = true,
+        audio: AudioEvidence? = nil
+    ) -> ReleaseMatch {
+        var release = candidate(source: .musicBrainz)
+        if let releaseTracks { release.tracks = releaseTracks }
+        return ReleaseMatch(candidate: release, score: score, trackProposals: [],
+                            knewArtist: knewArtist, knewAlbum: knewAlbum, audio: audio)
+    }
+
+    func testUnattendedApplyNeedsScoreTrackListArtistAndAlbum() {
+        XCTAssertTrue(match().canApplyUnattended)
+        XCTAssertTrue(match(score: MetadataMatchService.unattendedApplyScore).canApplyUnattended)
+        XCTAssertFalse(match(score: 0.84).canApplyUnattended)
+        XCTAssertFalse(match(tracks: []).canApplyUnattended)
+        XCTAssertFalse(match(knewArtist: false).canApplyUnattended)
+        XCTAssertFalse(match(knewAlbum: false).canApplyUnattended)
+    }
+
+    func testUnattendedAudioApplyNeedsEnoughOfTheAlbumHeard() {
+        func audio(_ agreeing: Int, _ recognised: Int, of album: Int) -> ReleaseMatch {
+            match(knewAlbum: false, audio: AudioEvidence(
+                agreeingFiles: agreeing, recognisedFiles: recognised, albumFiles: album
+            ))
+        }
+        XCTAssertTrue(audio(3, 3, of: 3).canApplyUnattended)
+        XCTAssertTrue(audio(11, 11, of: 12).canApplyUnattended)
+        XCTAssertFalse(audio(1, 1, of: 12).canApplyUnattended)
+        XCTAssertFalse(audio(2, 2, of: 2).canApplyUnattended)
+        XCTAssertFalse(audio(10, 10, of: 12).canApplyUnattended)
+        XCTAssertFalse(audio(12, 12, of: 20).canApplyUnattended, "unsampled files count")
+    }
+
+    // MARK: - Grouping and search terms
+
+    private func file(_ path: String, tags: (inout ConversionMetadata) -> Void = { _ in }) -> LoadedTrack {
+        let url = URL(fileURLWithPath: path)
+        var metadata = ConversionMetadata()
+        tags(&metadata)
+        return LoadedTrack(
+            track: AudioTrack(fileURL: url, title: url.deletingPathExtension().lastPathComponent,
+                              artist: metadata.artist ?? "", album: metadata.album ?? "",
+                              durationSeconds: 200),
+            metadata: metadata
+        )
+    }
+
+    private func groupedPaths(_ tracks: [LoadedTrack]) -> [[String]] {
+        MetadataMatchService.partitionByAlbum(tracks).map { group in group.map(\.track.fileURL.path) }
+    }
+
+    func testUntaggedFoldersAreSeparateAlbumsAndDiscFoldersOne() {
+        let tracks = [
+            file("/M/A - X/CD1/01.flac"), file("/M/B - Y/01.flac"), file("/M/A - X/CD2/01.flac")
+        ]
+        XCTAssertEqual(groupedPaths(tracks), [
+            ["/M/A - X/CD1/01.flac", "/M/A - X/CD2/01.flac"], ["/M/B - Y/01.flac"]
+        ])
+    }
+
+    func testANumberedUntaggedFolderIsOneAlbumWhateverItIsCalled() {
+        let album = ["01.flac", "02.flac", "03.flac"].map { file("/M/Radiohead/OK Computer/\($0)") }
+        XCTAssertEqual(groupedPaths(album).count, 1)
+        let discs = [file("/M/Pink Floyd/The Wall/CD1/01.flac"), file("/M/Pink Floyd/The Wall/CD2/01.flac")]
+        XCTAssertEqual(groupedPaths(discs).count, 1)
+        // Two track 1s in one folder: a pile, not an album.
+        XCTAssertEqual(groupedPaths([file("/U/Downloads/01 a.mp3"), file("/U/Downloads/01 b.mp3")]).count, 2)
+    }
+
+    func testLooseUntaggedFilesAreLookedUpOneByOne() {
+        // A folder that does not name an album.
+        XCTAssertEqual(groupedPaths([file("/U/Downloads/a.mp3"), file("/U/Downloads/b.mp3")]).count, 2)
+        // A folder that does, holding files by different artists.
+        let mixed = [
+            file("/M/A - X/1.mp3") { $0.artist = "A" },
+            file("/M/A - X/2.mp3") { $0.artist = "B" }
+        ]
+        XCTAssertEqual(groupedPaths(mixed).count, 2)
+    }
+
+    func testQueryDropsTheDiscSuffixAndReadsTheAlbumFolderAboveADisc() {
+        let tagged = file("/M/x/1.flac") { $0.album = "The Wall (Disc 1)" }
+        XCTAssertEqual(MetadataMatchService.query(for: [tagged]).album, "The Wall")
+
+        let untagged = file("/M/Pink Floyd - The Wall/CD1/01 Hey You.flac")
+        let query = MetadataMatchService.query(for: [untagged])
+        XCTAssertEqual(query.artist, "Pink Floyd")
+        XCTAssertEqual(query.album, "The Wall")
+    }
+
+    func testASingleWithArtistAndTitleIsNotSearchedAsItsFolder() {
+        let single = file("/U/Downloads/x.mp3") {
+            $0.artist = "New Order"
+            $0.title = "Blue Monday"
+        }
+        XCTAssertNil(MetadataMatchService.query(for: [single]).album)
+        XCTAssertEqual(MetadataMatchService.query(for: [file("/M/Technique/x.mp3")]).album, "Technique")
+    }
+
+    func testACompilationWithoutAlbumArtistIsSearchedAsVariousArtists() {
+        let tracks = ["Aphex Twin", "Autechre"].enumerated().map { index, artist in
+            file("/M/AI/\(index).flac") {
+                $0.artist = artist
+                $0.album = "Artificial Intelligence"
+            }
+        }
+        XCTAssertEqual(MetadataMatchService.query(for: tracks).artist, "Various Artists")
+    }
+
+    func testQueryCarriesTheDiscNumber() {
+        let tagged = file("/M/x/1.flac") { $0.discNumber = 2 }
+        XCTAssertEqual(MetadataMatchService.query(for: [tagged]).tracks.first?.discNumber, 2)
     }
 
     func testEmptyQueryNeverHitsTheNetwork() async {

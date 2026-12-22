@@ -129,6 +129,16 @@ final class DeviceTransferMatcherTests: XCTestCase {
         XCTAssertEqual(result[0].differences, [.artSize])
     }
 
+    func testAFormatThatHoldsNoPictureIsNotComparedOnArtItCannotWrite() {
+        let sending = album("/Src/Kind of Blue", numbers: [1], art: 1400)
+        let device = album("/Device/Music/Kind of Blue", numbers: [1], art: nil)
+        var opus = convertSettings
+        opus.outputFormat = .opus
+        opus.artworkMode = .preserve
+
+        XCTAssertEqual(compare(sending, device, settings: opus).map(\.status), [.present])
+    }
+
     func testNoArtOnEitherSideIsSame() {
         let sending = album("/Src/Kind of Blue", numbers: [1], art: nil)
         let device = album("/Device/Music/Kind of Blue", numbers: [1], art: 600)

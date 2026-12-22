@@ -283,11 +283,24 @@ extension LibraryViewModel {
         return downloadedTrack(for: stream) != nil
     }
 
-    /// The downloaded file as the library knows it, wherever it is filed.
+    /// The downloaded file as the library knows it: staged in the Prep Crate,
+    /// or filed in any crate, whichever one is being browsed.
+    ///
+    /// The track store alone cannot answer, since it keeps the tracks of a
+    /// deleted crate. It is asked first all the same: an unfiled download is
+    /// not in it, so a list of rows scans no crate for one. Crates resolve from
+    /// the store, and are cached, so membership is a comparison of IDs.
     private func downloadedTrack(for stream: StreamSource) -> LoadedTrack? {
         guard let path = stream.downloadedPath else { return nil }
-        let match: (LoadedTrack) -> Bool = { $0.track.fileURL.standardizedFileURL.path == path }
-        return prepCrateTracks.first(where: match) ?? localIndex.allTracks.first(where: match)
+        if let staged = prepCrateTracks.first(where: { $0.track.fileURL.standardizedFileURL.path == path }) {
+            return staged
+        }
+        guard let stored = currentTrackStore().track(path: path) else { return nil }
+        let id = stored.track.id
+        let isFiled = availableCrates.contains { name in
+            loadCrateTracks(name: name).contains { $0.track.id == id }
+        }
+        return isFiled ? stored : nil
     }
 
     /// Trash the offline copy; the stream stays and plays online again.
@@ -331,14 +344,7 @@ extension LibraryViewModel {
         }
         purgeTracksFromLibraryState(paths: [path])
 
-        // Pausing only silences the engine; the queue still names the trashed
-        // file, so pressing play would try to resume it from the Trash. Rebuild
-        // the queue without it, landing paused on whatever is next.
-        if let idx = playbackQueue.firstIndex(where: { $0.track.fileURL.standardizedFileURL.path == path }) {
-            playbackQueue.remove(at: idx)
-            let nextIndex = min(idx, max(playbackQueue.count - 1, 0))
-            playback.load(queue: playbackQueue.map(Self.queueItem), startIndex: nextIndex, autoPlay: false)
-        }
+        dropFromQueue(path: path)
 
         // The folder was made for this download; take it too when only the
         // cover is left AND it is still that folder. A repoint (retag, auto
@@ -367,6 +373,32 @@ extension LibraryViewModel {
 
         showOLEDNotice("DOWNLOAD REMOVED")
         return true
+    }
+
+    /// Pausing only silences the engine; the queue would still name the trashed
+    /// file, and pressing play would try to resume it from the Trash.
+    private func dropFromQueue(path: String) {
+        let isRemoved = { (loaded: LoadedTrack) in loaded.track.fileURL.standardizedFileURL.path == path }
+        guard playbackQueue.contains(where: isRemoved) else { return }
+        if let current = playback.currentIndex, playbackQueue.indices.contains(current),
+           isRemoved(playbackQueue[current]) {
+            // The loaded track is the trashed one: rebuild the queue without
+            // it, landing paused on whatever is next.
+            let next = playbackQueue[..<current].filter { !isRemoved($0) }.count
+            playbackQueue.removeAll(where: isRemoved)
+            playback.load(queue: playbackQueue.map(Self.queueItem),
+                          startIndex: min(next, max(playbackQueue.count - 1, 0)), autoPlay: false)
+        } else {
+            // Another song is loaded and carries on. An entry already played
+            // stays: removing it would move that song's position without the
+            // view model hearing of it, and Previous reports it as missing.
+            let upcoming = (playback.currentIndex ?? -1) + 1
+            let offsets = IndexSet(playbackQueue.indices.filter { $0 >= upcoming && isRemoved(playbackQueue[$0]) })
+            for index in playback.removeFromQueue(at: offsets).reversed() {
+                playbackQueue.remove(at: index)
+            }
+        }
+        savePlaybackSnapshot()
     }
 
     func showDownloadInLibrary(streamID: String) {

@@ -8,7 +8,7 @@ struct MetadataRepairConflictGroup: Identifiable {
     let trackTitle: String
     let fileURL: URL
     let probed: ConversionMetadata
-    let conflicts: [MetadataFieldConflict]
+    var conflicts: [MetadataFieldConflict]
     var id: UUID { trackID }
 }
 
@@ -38,19 +38,25 @@ extension LibraryViewModel {
 
     /// One-press repair.
     ///
-    /// **With a selection** (the everyday case): re-probe every selected track,
-    /// heal blank tags from the file, then look the release up online and offer
-    /// the differences for review — the user picks which fields to overwrite.
-    /// The local probe runs first on purpose: filling blanks from the file's own
-    /// tags gives the lookup better search terms than an empty crate row would.
+    /// **With a selection** (a set in any browser column): re-read every
+    /// selected track's file, fill blank tags from it, then look the release up
+    /// online and offer the differences for review — the user picks which
+    /// fields to overwrite. The local read runs first on purpose: filling
+    /// blanks from the file's own tags gives the lookup better search terms
+    /// than an empty crate row would.
     ///
     /// **With nothing selected**: the whole source, but only tracks whose number
     /// is missing OR duplicated within its album (an album of all "11"s is as
     /// broken as one with blanks) — probing an entire library on every press is
     /// too slow, and looking every album up online would hammer the services.
-    /// This path stays local-only and never writes to the audio files.
+    /// This path stays local-only and never writes to the audio files. A
+    /// highlighted row is not a selection here: there is nearly always one, and
+    /// this path would never run.
     func repairMissingMetadata() {
         guard canRepairMetadata, !isRepairingMetadata else { return }
+        guard !refuseWhileLibraryDisconnected() else { return }
+        heldRepairConflicts = []
+        heldFixTagsReport = nil
 
         // Duplicated (disc, track#) within an album — cheap, in-memory, over the
         // whole index. Selected tracks live in this index, so their dup status
@@ -63,7 +69,7 @@ extension LibraryViewModel {
             }
         }
 
-        let hasSelection = !selectedTrackIDs.isEmpty || !selectedAlbumIDs.isEmpty || !selectedArtistIDs.isEmpty
+        let hasSelection = !(browser.selection.multiSelection?.ids.isEmpty ?? true)
         let candidates = hasSelection
             ? selectedTracksForCrateAdd()
             : index.allTracks.filter {
@@ -79,6 +85,7 @@ extension LibraryViewModel {
         showOLEDNotice("CHECKING TAGS…")
 
         let scanner = self.scanner
+        let probe = try? MetadataProbeService()
         let dupIDs = duplicatedIDs
         let total = candidates.count
         let scoped = hasSelection
@@ -90,7 +97,7 @@ extension LibraryViewModel {
         // MainActor.run.
         metadataRepairTask = Task.detached(priority: .userInitiated) {
             typealias ProbeResult = (track: LoadedTrack, outcome: MetadataRepairOutcome, probed: ConversionMetadata)?
-            var repaired: [LoadedTrack] = []
+            var repaired: [(id: UUID, outcome: MetadataRepairOutcome)] = []
             var conflictGroups: [MetadataRepairConflictGroup] = []
             var unreadable = 0
             var completed = 0
@@ -106,7 +113,7 @@ extension LibraryViewModel {
                     return
                 }
                 if result.outcome.didFill {
-                    repaired.append(Self.applying(result.outcome.metadata, to: result.track))
+                    repaired.append((result.track.track.id, result.outcome))
                 }
                 if !result.outcome.conflicts.isEmpty {
                     conflictGroups.append(MetadataRepairConflictGroup(
@@ -133,22 +140,15 @@ extension LibraryViewModel {
                         await collect(done)
                     }
                     group.addTask {
-                        guard let fresh = await scanner.reloadTrack(at: track.track.fileURL) else { return nil }
-                        var probed = fresh.metadata
-                        // The all-tracks-are-"11" case: the file's tag just
-                        // echoes the same duplicated number (the crate was
-                        // scanned from these files), so tag-vs-tag comparison
-                        // sees nothing. The filename ("03 - Song.flac") is the
-                        // remaining honest signal — offer its number as the
-                        // conflict's file value.
-                        if dupIDs.contains(track.track.id),
-                           probed.trackNumber == track.metadata.trackNumber,
-                           let inferred = MetadataNormalization.trackNumber(
-                               fromFilename: track.track.fileURL.deletingPathExtension().lastPathComponent),
-                           inferred != track.metadata.trackNumber {
-                            probed.trackNumber = inferred
-                        }
-                        return (track, MetadataRepairPlanner.repair(stored: track.metadata, probed: probed), probed)
+                        let url = track.track.fileURL
+                        guard let tags = await Self.fileTags(at: url, probe: probe, scanner: scanner) else { return nil }
+                        let result = MetadataRepairPlanner.repair(
+                            stored: track.metadata,
+                            fileTags: tags,
+                            fileName: url.deletingPathExtension().lastPathComponent,
+                            hasDuplicateNumber: dupIDs.contains(track.track.id)
+                        )
+                        return (track, result.outcome, result.probed)
                     }
                     inFlight += 1
                 }
@@ -157,49 +157,94 @@ extension LibraryViewModel {
                 }
             }
 
-            // Cancelled mid-read: keep the tags healed so far (they're already
-            // correct — throwing them away would waste the wait), and stop.
-            if Task.isCancelled {
-                let healed = repaired
-                let checked = completed
-                await MainActor.run {
-                    if !healed.isEmpty { self.updateTrackURLsInIndex(healed) }
-                    self.finishMetadataRepairCancelled(healedCount: healed.count, checked: checked)
-                }
-                return
-            }
-
+            let cancelled = Task.isCancelled
             let finalRepaired = repaired
             let finalGroups = conflictGroups
             let finalUnreadable = unreadable
-            await MainActor.run {
-                if !finalRepaired.isEmpty {
-                    self.updateTrackURLsInIndex(finalRepaired)
-                }
-                self.showOLEDNotice(finalRepaired.isEmpty ? "TAGS CHECKED" : "TAGS REPAIRED")
-            }
+            let checked = completed
 
-            guard scoped else {
-                await MainActor.run {
+            // What the online step looks up: the tracks as the library holds
+            // them once the blanks are filled. Nil ends the run here.
+            let lookup: (tracks: [LoadedTrack], healed: Int)? = await MainActor.run {
+                // The drive can go away while the files are being read.
+                guard !self.refuseWhileLibraryDisconnected() else {
                     self.isRepairingMetadata = false
+                    self.metadataRepairTask = nil
+                    return nil
+                }
+                let filled = self.fillBlankTags(finalRepaired)
+                // Cancelled mid-read: the tags healed so far are kept (they're
+                // already correct — throwing them away would waste the wait).
+                if cancelled {
+                    self.finishMetadataRepairCancelled(healedCount: filled.saved ? filled.count : 0, checked: checked)
+                    return nil
+                }
+                if filled.saved {
+                    self.showOLEDNotice(filled.count == 0 ? "TAGS CHECKED" : "TAGS REPAIRED")
+                }
+                guard scoped else {
+                    self.isRepairingMetadata = false
+                    self.metadataRepairTask = nil
                     self.metadataRepairConflicts = finalGroups
-
+                    // A failed save has already said so.
+                    guard filled.saved else { return nil }
                     var lines = ["Checked \(total) track\(total == 1 ? "" : "s") with a missing or duplicated track number."]
-                    lines.append(finalRepaired.isEmpty
+                    lines.append(filled.count == 0
                         ? "No fixes found in the files' tags."
-                        : "Filled tags on \(finalRepaired.count) track\(finalRepaired.count == 1 ? "" : "s") from the files.")
+                        : "Filled tags on \(filled.count) track\(filled.count == 1 ? "" : "s") from the files.")
                     if finalUnreadable > 0 { lines.append("\(finalUnreadable) file\(finalUnreadable == 1 ? "" : "s") couldn't be read.") }
                     if !finalGroups.isEmpty { lines.append("\(finalGroups.count) track\(finalGroups.count == 1 ? "" : "s") have tags that differ from the files — review them next.") }
                     self.appAlert = .info(title: "Tag Check Complete", message: lines.joined(separator: " "))
+                    return nil
                 }
-                return
+                return (self.currentRecords(of: candidates), filled.count)
             }
 
-            // Hand the *healed* tracks to the lookup, not the stale originals.
-            let healedByID = Dictionary(uniqueKeysWithValues: finalRepaired.map { ($0.track.id, $0) })
-            let healed = candidates.map { healedByID[$0.track.id] ?? $0 }
-            await self.matchSelectionOnline(tracks: healed, localConflicts: finalGroups, unreadable: finalUnreadable)
+            guard let lookup else { return }
+            await self.matchSelectionOnline(tracks: lookup.tracks, healedCount: lookup.healed,
+                                            localConflicts: finalGroups, unreadable: finalUnreadable)
         }
+    }
+
+    /// The tags the file itself carries, or nil when it is missing or can't be
+    /// read. Without ffprobe the scanner is the only reader, and what it takes
+    /// from the file name is left out.
+    nonisolated private static func fileTags(
+        at url: URL,
+        probe: MetadataProbeService?,
+        scanner: LibraryScanService
+    ) async -> ConversionMetadata? {
+        guard FileManager.default.isReadableFile(atPath: url.path) else { return nil }
+        if let probe {
+            return try? await BlockingWork.run { ConversionMetadata.fileTags(of: try probe.probe(url: url)) }
+        }
+        let scanned = await scanner.reloadTrack(at: url)
+        return scanned?.metadata.withoutNameGuesses(fileName: url.deletingPathExtension().lastPathComponent)
+    }
+
+    /// Fills the blanks the files answered, on each track as the library holds
+    /// it now, so an edit or a move made during the read stays. `saved` is
+    /// false when a crate or the index couldn't be written.
+    private func fillBlankTags(
+        _ repaired: [(id: UUID, outcome: MetadataRepairOutcome)]
+    ) -> (count: Int, saved: Bool) {
+        guard !repaired.isEmpty else { return (0, true) }
+        let current = libraryTracksByID()
+        let filled: [LoadedTrack] = repaired.compactMap { entry in
+            guard let record = current[entry.id] else { return nil }
+            let merged = MetadataRepairPlanner.filling(entry.outcome.filledFields,
+                                                       from: entry.outcome.metadata,
+                                                       intoBlanksOf: record.metadata)
+            return merged == record.metadata ? nil : record.retagged(with: merged)
+        }
+        return (filled.count, updateTrackURLsInIndex(filled))
+    }
+
+    /// `tracks` as the library holds them now; one it no longer holds is kept
+    /// as it was.
+    func currentRecords(of tracks: [LoadedTrack]) -> [LoadedTrack] {
+        let current = libraryTracksByID()
+        return tracks.map { current[$0.track.id] ?? $0 }
     }
 
     /// Stop an in-flight FIX TAGS run. Cooperative, like the conversion queue:
@@ -229,14 +274,12 @@ extension LibraryViewModel {
     /// The online half of FIX TAGS: partition the selection into albums (the
     /// old code collapsed everything into ONE release query — a multi-album
     /// selection got shoehorned into the majority album), look each album up,
-    /// and queue the results for sequential review.
-    ///
-    /// A dry lookup falls back to whatever the local pass found rather than
-    /// throwing that work away — being offline should cost you the online
-    /// answers, not the ones already in hand.
+    /// and queue the results for sequential review. The local pass's conflicts
+    /// wait for that review to end.
     @MainActor
     private func matchSelectionOnline(
         tracks: [LoadedTrack],
+        healedCount: Int,
         localConflicts: [MetadataRepairConflictGroup],
         unreadable: Int
     ) async {
@@ -245,8 +288,8 @@ extension LibraryViewModel {
         // (~1s each behind the MusicBrainz throttle); the OLED counter keeps
         // the wait visible rather than mysterious.
         var batches: [AlbumMatchBatch] = []
-        var noMatch: [String] = []
-        var noMatchGroups: [[LoadedTrack]] = []
+        var report = FixTagsReport()
+        report.unreadableFiles = unreadable
         let activity = beginActivity("Matching tags online…")
         defer { endActivity(activity) }
 
@@ -254,64 +297,88 @@ extension LibraryViewModel {
             // One lookup per album behind a ~1s throttle — a long selection is a
             // long wait, so honour a cancel between albums too.
             if Task.isCancelled {
-                finishMetadataRepairCancelled(healedCount: 0, checked: tracks.count)
+                finishMetadataRepairCancelled(healedCount: healedCount, checked: tracks.count)
                 return
             }
             showOLEDNotice(groups.count == 1
                            ? "MATCHING TAGS…"
                            : "MATCHING TAGS… \(i + 1)/\(groups.count)")
             let label = Self.albumLabel(for: group)
-            let matches = await matchService.match(for: group)
-            if matches.isEmpty {
-                noMatch.append(label)
-                noMatchGroups.append(group)
+            let result = await matchService.lookUp(for: group)
+            // A STOP cuts the requests off, so what came back is no answer.
+            if Task.isCancelled {
+                finishMetadataRepairCancelled(healedCount: healedCount, checked: tracks.count)
+                return
+            }
+            if let miss = FixTagsReport.Miss(result) {
+                report.add(miss, album: label, tracks: group)
             } else {
-                batches.append(AlbumMatchBatch(albumLabel: label, tracks: group, matches: matches))
+                batches.append(AlbumMatchBatch(albumLabel: label, tracks: group, matches: result.matches))
             }
         }
         isRepairingMetadata = false
+        metadataRepairTask = nil
+        heldRepairConflicts = localConflicts
+        heldFixTagsReport = report
 
-        if let first = batches.first {
-            matchQueueNoMatchLabels = noMatch
-            matchQueueNoMatchGroups = noMatchGroups
-            matchQueueProgress = groups.count > 1
-                ? MatchQueueProgress(current: 1, total: batches.count)
-                : nil
-            pendingMatchBatches = Array(batches.dropFirst())
-            currentMatchAlbumLabel = first.albumLabel
-            currentMatchTracks = first.tracks
-            metadataMatches = first.matches
-            matchRevision += 1
-            showOLEDNotice("MATCH FOUND")
+        guard let first = batches.first else {
+            presentFixTagsFollowUp()
             return
         }
-
-        if !localConflicts.isEmpty {
-            metadataRepairConflicts = localConflicts
-            return
-        }
-
-        var lines = ["No online release matched \(tracks.count == 1 ? "this track" : "these \(tracks.count) tracks") by name."]
-        lines.append("Deep Scan identifies them by their audio instead, which is the way through when the tags are blank or wrong.")
-        if unreadable > 0 { lines.append("\(unreadable) file\(unreadable == 1 ? "" : "s") couldn't be read.") }
-        matchQueueNoMatchGroups = noMatchGroups
-        appAlert = .actionable(
-            title: "No Match Found",
-            message: lines.joined(separator: " "),
-            actionTitle: "Deep Scan"
-        ) { [weak self] in
-            self?.deepScanUnmatchedAlbums()
-        }
+        matchQueueRefusedFields = []
+        matchQueueProgress = groups.count > 1
+            ? MatchQueueProgress(current: 1, total: batches.count)
+            : nil
+        pendingMatchBatches = Array(batches.dropFirst())
+        currentMatchAlbumLabel = first.albumLabel
+        currentMatchTracks = first.tracks
+        metadataMatches = first.matches
+        matchRevision += 1
+        showOLEDNotice("MATCH FOUND")
     }
 
     static func albumLabel(for group: [LoadedTrack]) -> String {
         let album = group.first?.metadata.album ?? group.first?.track.album
         let trimmed = album?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Unknown Album" : trimmed
+        if !trimmed.isEmpty { return trimmed }
+        // A file looked up on its own is named, or several would read alike.
+        if group.count == 1, let only = group.first { return only.track.fileURL.lastPathComponent }
+        return "Unknown Album"
+    }
+
+    /// What waited for the match review to end: the tag conflicts first, then,
+    /// once that sheet is closed, the albums with nothing to review. Never both
+    /// at once.
+    func presentFixTagsFollowUp() {
+        guard metadataMatches.isEmpty else { return }
+        if !heldRepairConflicts.isEmpty {
+            let groups = heldRepairConflicts
+            heldRepairConflicts = []
+            metadataRepairConflicts = groups
+            return
+        }
+        // A write still running has its own outcome to add; `finishTagWrite`
+        // comes back here.
+        guard metadataRepairConflicts.isEmpty, tagWritesRunning == 0, let report = heldFixTagsReport else { return }
+        heldFixTagsReport = nil
+        presentFixTagsReport(report)
+    }
+
+    func presentFixTagsReport(_ report: FixTagsReport) {
+        guard !report.isEmpty else { return }
+        let groups = report.deepScanGroups
+        guard !groups.isEmpty else {
+            appAlert = .info(title: report.title, message: report.message)
+            return
+        }
+        appAlert = .actionable(title: report.title, message: report.message, actionTitle: "Deep Scan") { [weak self] in
+            self?.deepScan(groups)
+        }
     }
 
     /// Pop the next album's matches into the sheet, or wrap up the queue.
     func advanceMatchQueue() {
+        abandonSheetDeepScan()
         if let next = pendingMatchBatches.first {
             pendingMatchBatches.removeFirst()
             currentMatchAlbumLabel = next.albumLabel
@@ -328,33 +395,23 @@ extension LibraryViewModel {
     }
 
     /// Closing the sheet abandons the remaining queue — the predictable
-    /// escape hatch; SKIP is the per-album pass.
+    /// escape hatch; SKIP is the per-album pass. The local pass's conflicts go
+    /// with it.
     func cancelMatchQueue() {
         pendingMatchBatches = []
+        heldRepairConflicts = []
         finishMatchQueue()
     }
 
     private func finishMatchQueue() {
+        abandonSheetDeepScan()
         metadataMatches = []
         currentMatchAlbumLabel = nil
         currentMatchTracks = []
         matchQueueProgress = nil
-        let skipped = matchQueueNoMatchLabels
-        matchQueueNoMatchLabels = []
-        guard !skipped.isEmpty else {
-            // Nothing to offer a deep scan for; don't leave a stale album's
-            // tracks behind for the next run's alert to pick up.
-            matchQueueNoMatchGroups = []
-            return
-        }
-        appAlert = .actionable(
-            title: "Some Albums Didn't Match",
-            message: "No online release matched by name: \(skipped.joined(separator: ", ")). "
-                + "Deep Scan identifies them by their audio instead.",
-            actionTitle: "Deep Scan"
-        ) { [weak self] in
-            self?.deepScanUnmatchedAlbums()
-        }
+        matchQueueRefusedFields = []
+        matchRevision += 1
+        presentFixTagsFollowUp()
     }
 
     /// Apply a reviewed match: for every track, write just the fields the user
@@ -362,49 +419,55 @@ extension LibraryViewModel {
     /// per-track `updateTrackMetadata` loop re-encoded the whole track store and
     /// rebuilt the index once per file, freezing the UI for seconds per APPLY.
     func applyReleaseMatch(_ match: ReleaseMatch, fields: Set<MetadataRepairField>) {
-        defer { advanceMatchQueue() }
-        let updates = matchUpdates(for: match, fields: fields, in: tracksByID())
-        guard !updates.isEmpty else { return }
-        updateTracksMetadata(updates)
+        guard !refuseWhileLibraryDisconnected() else { return }
+        let planned = matchUpdates(for: match, fields: fields, in: libraryTracksByID())
+        writeReviewedTags(planned.updates, gone: planned.gone)
+        advanceMatchQueue()
+        guard !planned.updates.isEmpty else { return }
         AppLog.library.notice(
-            "Applied \(match.candidate.source.rawValue, privacy: .public) match to \(updates.count) track(s)"
+            "Applied \(match.candidate.source.rawValue, privacy: .public) match to \(planned.updates.count) track(s)"
         )
     }
 
     /// APPLY ALL: this album as reviewed, then every remaining queued album
-    /// whose best match is confident enough to write unseen — one batch write
-    /// and one index update instead of a sheet round-trip per album.
+    /// whose best match is confident enough to write unseen
+    /// (`ReleaseMatch.canApplyUnattended`) — one batch write and one index
+    /// update instead of a sheet round-trip per album. A field unticked here is
+    /// left out of every later album.
     ///
-    /// Confidence is the whole point of the gate. Every offered match already
-    /// cleared `minimumScore`, but that only means "worth showing"; this writes
-    /// to files nobody has looked at, so it holds out for
-    /// `unattendedApplyScore`. Albums under the bar are **kept in the queue**
-    /// and reviewed as normal — skipping them silently would leave the user
-    /// believing the whole run was applied.
+    /// Albums under the bar are **kept in the queue** and reviewed as normal —
+    /// skipping them silently would leave the user believing the whole run was
+    /// applied.
     func applyAllReleaseMatches(startingWith match: ReleaseMatch, fields: Set<MetadataRepairField>) {
-        let byID = tracksByID()
-        var updates = matchUpdates(for: match, fields: fields, in: byID)
+        guard !refuseWhileLibraryDisconnected() else { return }
+        let current = libraryTracksByID()
+        let refused = ReleaseMatch.refusals(after: matchQueueRefusedFields,
+                                            shown: match.changedFields, checked: fields)
+        var (updates, gone) = matchUpdates(for: match, fields: fields, in: current)
 
         var deferred: [AlbumMatchBatch] = []
         var appliedAlbums = updates.isEmpty ? 0 : 1
         for batch in pendingMatchBatches {
             guard let best = batch.matches.first else { continue }
-            guard best.score >= MetadataMatchService.unattendedApplyScore else {
+            guard best.canApplyUnattended else {
                 deferred.append(batch)
                 continue
             }
-            let batchUpdates = matchUpdates(for: best, fields: Set(best.changedFields), in: byID)
-            guard !batchUpdates.isEmpty else { continue }
-            updates += batchUpdates
+            let planned = matchUpdates(for: best, fields: best.fields(refusing: refused), in: current)
+            gone += planned.gone
+            guard !planned.updates.isEmpty else { continue }
+            updates += planned.updates
             appliedAlbums += 1
         }
 
+        writeReviewedTags(updates, gone: gone)
         pendingMatchBatches = deferred
         if deferred.isEmpty {
             finishMatchQueue()
         } else {
             // Carry on reviewing the ones that need a human.
             advanceMatchQueue()
+            matchQueueRefusedFields = refused
             appAlert = .info(
                 title: "Applied \(appliedAlbums) Album\(appliedAlbums == 1 ? "" : "s")",
                 message: "\(deferred.count) album\(deferred.count == 1 ? "" : "s") "
@@ -413,74 +476,105 @@ extension LibraryViewModel {
         }
 
         guard !updates.isEmpty else { return }
-        updateTracksMetadata(updates)
         AppLog.library.notice(
             "Applied queued matches to \(updates.count) track(s) across \(appliedAlbums) album(s), \(deferred.count) held for review"
         )
     }
 
-    private func tracksByID() -> [UUID: LoadedTrack] {
-        Dictionary(index.allTracks.map { ($0.track.id, $0) }, uniquingKeysWith: { a, _ in a })
+    /// Writes reviewed changes, and drops what they settle from the conflicts
+    /// still waiting. Tracks that had left the library are reported when the
+    /// review ends.
+    private func writeReviewedTags(
+        _ updates: [(track: LoadedTrack, metadata: ConversionMetadata, fields: Set<MetadataRepairField>)],
+        gone: Int
+    ) {
+        if gone > 0 {
+            var report = heldFixTagsReport ?? FixTagsReport()
+            report.goneTracks += gone
+            heldFixTagsReport = report
+        }
+        guard !updates.isEmpty else { return }
+        let written = Dictionary(updates.map { ($0.track.track.id, $0.fields) },
+                                 uniquingKeysWith: { $0.union($1) })
+        heldRepairConflicts = heldRepairConflicts.compactMap { group in
+            var left = group
+            left.conflicts = group.conflicts.dropping(written[group.trackID] ?? [])
+            return left.conflicts.isEmpty ? nil : left
+        }
+        updateTracksMetadata(updates)
     }
 
-    /// The (track, merged metadata) pairs a match would write. Re-reads each
-    /// track from the index rather than trusting the snapshot the proposal
-    /// captured — it may have been healed since.
+    /// What a match would write. Each track is read from the library as it
+    /// stands, not from the snapshot the proposal captured (it may have been
+    /// healed since) or from the source on screen. `gone` counts the tracks the
+    /// library no longer holds.
     private func matchUpdates(
         for match: ReleaseMatch,
         fields: Set<MetadataRepairField>,
         in byID: [UUID: LoadedTrack]
-    ) -> [(track: LoadedTrack, metadata: ConversionMetadata)] {
-        guard !fields.isEmpty else { return [] }
-        return match.trackProposals.compactMap { proposal in
-            let chosen = proposal.changedFields.filter { fields.contains($0) }
-            guard !chosen.isEmpty, let track = byID[proposal.trackID] else { return nil }
-            let merged = MetadataRepairPlanner.adopt(chosen, from: proposal.proposed, into: track.metadata)
-            guard merged != track.metadata else { return nil }
-            return (track, merged)
-        }
+    ) -> (updates: [(track: LoadedTrack, metadata: ConversionMetadata, fields: Set<MetadataRepairField>)], gone: Int) {
+        var gone = 0
+        let updates: [(track: LoadedTrack, metadata: ConversionMetadata, fields: Set<MetadataRepairField>)] =
+            match.trackProposals.compactMap { proposal in
+                let chosen = proposal.changedFields.filter { fields.contains($0) }
+                guard !chosen.isEmpty else { return nil }
+                guard let track = byID[proposal.trackID] else {
+                    gone += 1
+                    return nil
+                }
+                let merged = MetadataRepairPlanner.adopt(chosen, from: proposal.proposed, into: track.metadata)
+                guard merged != track.metadata else { return nil }
+                return (track, merged, Set(chosen))
+            }
+        return (updates, gone)
     }
 
     /// Batch tag write: every ffmpeg rewrite runs on the serial tag-write queue
     /// with OLED progress, then crates/store/index update ONCE at the end via
     /// `updateTrackURLsInIndex` — the per-track path pays a full store re-encode
     /// plus index rebuild per file, which locks the UI at library size.
-    func updateTracksMetadata(_ updates: [(track: LoadedTrack, metadata: ConversionMetadata)]) {
-        let updates = stagingCDEdits(updates)
-        guard !updates.isEmpty else { return }
+    ///
+    /// Each file is handed only the `fields` named for it (`TagFieldWrite`).
+    func updateTracksMetadata(
+        _ updates: [(track: LoadedTrack, metadata: ConversionMetadata, fields: Set<MetadataRepairField>)]
+    ) {
+        let files = stagingCDEdits(updates.map { ($0.track, $0.metadata) })
+        guard !files.isEmpty else { return }
         guard !refuseWhileLibraryDisconnected() else { return }
         guard let editor = metadataEditor else { return }
 
-        let planned = updates.map { (sourceURL: $0.track.track.fileURL,
-                                     updated: Self.applying($0.metadata, to: $0.track)) }
+        let fieldsByID = Dictionary(updates.map { ($0.track.track.id, $0.fields) },
+                                    uniquingKeysWith: { $0.union($1) })
+        let items = files.map {
+            TagWriteBatch.Item(track: $0.track, reviewed: $0.metadata, fields: fieldsByID[$0.track.track.id] ?? [])
+        }
         // Keep-organised decision up front so the queue hop below doesn't touch
         // main-actor state — same rule as the single-track path.
-        let organiseFolder: URL? = prefs.keepLibraryOrganised ? managedLibraryFolderURL : nil
+        // As in updateTrackMetadata: only the album-artist layout follows the tags.
+        let organiseFolder: URL? = prefs.keepLibraryOrganised && prefs.organiseByAlbumArtist ? managedLibraryFolderURL : nil
         let organiseByAlbumArtist = prefs.organiseByAlbumArtist
-        let total = planned.count
+        let probe = try? MetadataProbeService()
+        let stop = tagWriteStop
+        let total = items.count
 
         showOLEDNotice(total == 1 ? "SAVING…" : "SAVING… 0/\(total)")
+        tagWritesRunning += 1
         LibraryViewModel.tagWriteQueue.async { [weak self] in
-            var written: [LoadedTrack] = []
-            var failures: [String] = []
-            var droppedArtwork = 0
-            for (i, item) in planned.enumerated() {
-                do {
-                    if try editor.writeMetadata(to: item.sourceURL, metadata: item.updated.metadata) {
-                        droppedArtwork += 1
-                    }
-                    written.append(item.updated)
-                } catch {
-                    failures.append("\(item.sourceURL.lastPathComponent): \(error.localizedDescription)")
-                }
-                if total > 1 {
-                    let done = i + 1
+            let outcome = TagWriteBatch.run(
+                items,
+                readTags: { url in
+                    guard let probe else { throw MetadataProbeError.executableMissing(URL(fileURLWithPath: "ffprobe")) }
+                    return ConversionMetadata.fileTags(of: try probe.probe(url: url))
+                },
+                write: { try editor.writeMetadata(to: $0, metadata: $1) },
+                shouldStop: { stop.isStopped },
+                progress: { done in
+                    guard total > 1 else { return }
                     DispatchQueue.main.async { self?.showOLEDNotice("SAVING… \(done)/\(total)") }
                 }
-            }
+            )
             DispatchQueue.main.async {
-                self?.finishBatchTagWrite(written: written, failures: failures,
-                                          droppedArtwork: droppedArtwork,
+                self?.finishBatchTagWrite(outcome,
                                           organiseFolder: organiseFolder,
                                           organiseByAlbumArtist: organiseByAlbumArtist)
             }
@@ -488,36 +582,38 @@ extension LibraryViewModel {
     }
 
     private func finishBatchTagWrite(
-        written: [LoadedTrack],
-        failures: [String],
-        droppedArtwork: Int = 0,
+        _ outcome: TagWriteBatch.Outcome,
         organiseFolder: URL?,
         organiseByAlbumArtist: Bool
     ) {
-        func wrapUp(_ tracks: [LoadedTrack], _ allFailures: [String]) {
-            if !tracks.isEmpty { updateTrackURLsInIndex(tracks) }
-            showOLEDNotice(allFailures.isEmpty ? "TAGS SAVED" : "SAVED WITH ERRORS")
-            if !allFailures.isEmpty {
-                var shown = allFailures.prefix(8).joined(separator: "\n")
-                if allFailures.count > 8 { shown += "\n…and \(allFailures.count - 8) more" }
-                appAlert = .error(title: "Some Tags Didn't Save", message: shown)
-            } else if droppedArtwork > 0 {
-                // Never change a file this way in silence: the cover was already
-                // unreadable, but it *was* removed, so say so.
-                appAlert = .error(
-                    title: "Tags Saved",
-                    message: droppedArtwork == 1
-                        ? "One file had a damaged embedded cover that no player could read. Its tags were saved and the broken cover removed — re-add artwork from the ART tab."
-                        : "\(droppedArtwork) files had damaged embedded covers that no player could read. Their tags were saved and the broken covers removed — re-add artwork from the ART tab.")
+        let current = libraryTracksByID()
+        let written = outcome.written.map { $0.applied(to: current[$0.track.track.id] ?? $0.track) }
+
+        func wrapUp(_ tracks: [LoadedTrack], _ failures: [String]) {
+            defer { finishTagWrite() }
+            // A failed save has already said so; nothing here may cover it.
+            guard updateTrackURLsInIndex(tracks) else {
+                if metadataMatches.isEmpty { heldFixTagsReport = nil }
+                return
             }
+            showOLEDNotice(failures.isEmpty ? "TAGS SAVED" : "SAVED WITH ERRORS")
+            guard let report = outcome.report(failures: failures) else { return }
+            // One alert would replace the other, so they go out together.
+            if heldFixTagsReport != nil {
+                heldFixTagsReport?.writeNotes.append(report.message)
+                return
+            }
+            appAlert = failures.isEmpty
+                ? .info(title: report.title, message: report.message)
+                : .error(title: report.title, message: report.message)
         }
 
         // Only files already inside the managed library get re-organised —
         // mirrors updateTrackMetadata's per-track decision.
-        guard let libURL = organiseFolder else { return wrapUp(written, failures) }
-        let inside = written.filter { $0.track.fileURL.path.hasPrefix(libURL.path) }
-        guard !inside.isEmpty else { return wrapUp(written, failures) }
-        let outside = written.filter { !$0.track.fileURL.path.hasPrefix(libURL.path) }
+        guard let libURL = organiseFolder else { return wrapUp(written, outcome.failures) }
+        let inside = written.filter { FolderContainment.contains($0.track.fileURL, in: libURL) }
+        guard !inside.isEmpty else { return wrapUp(written, outcome.failures) }
+        let outside = written.filter { !FolderContainment.contains($0.track.fileURL, in: libURL) }
 
         Task {
             let result = await LibraryOrganizerService().organizeReportingFailures(
@@ -526,44 +622,56 @@ extension LibraryViewModel {
                 copyOnly: false,
                 organiseByAlbumArtist: organiseByAlbumArtist
             )
-            await MainActor.run { wrapUp(outside + result.tracks, failures + result.failures) }
+            await MainActor.run { wrapUp(outside + result.tracks, outcome.failures + result.failures) }
+        }
+    }
+
+    /// One tag write has landed in the files and the index. A quit that was
+    /// waiting for the last one may go.
+    func finishTagWrite() {
+        tagWritesRunning = max(0, tagWritesRunning - 1)
+        guard tagWritesRunning == 0 else { return }
+        if let resume = onTagWritesFinished {
+            onTagWritesFinished = nil
+            resume()
+        } else {
+            presentFixTagsFollowUp()
         }
     }
 
     /// Apply the review sheet's decisions: for each group, adopt the chosen
-    /// conflict fields from the file's tags into the stored metadata.
+    /// conflict fields from the file's tags into the stored metadata. Closing
+    /// the sheet (`metadataRepairConflicts` emptied) is what lets the run's
+    /// report through, so the save comes first.
     func resolveMetadataRepairConflicts(_ chosen: [UUID: [MetadataRepairField]]) {
-        let groups = metadataRepairConflicts
-        metadataRepairConflicts = []
+        guard !refuseWhileLibraryDisconnected() else { return }
+        let current = libraryTracksByID()
         var updated: [LoadedTrack] = []
+        var gone = 0
 
-        for group in groups {
-            guard let fields = chosen[group.trackID], !fields.isEmpty,
-                  let track = index.allTracks.first(where: { $0.track.id == group.trackID })
-            else { continue }
+        for group in metadataRepairConflicts {
+            guard let fields = chosen[group.trackID], !fields.isEmpty else { continue }
+            guard let track = current[group.trackID] else {
+                gone += 1
+                continue
+            }
             let merged = MetadataRepairPlanner.adopt(fields, from: group.probed, into: track.metadata)
-            updated.append(Self.applying(merged, to: track))
+            updated.append(track.retagged(with: merged))
         }
 
-        guard !updated.isEmpty else { return }
-        updateTrackURLsInIndex(updated)
-        showOLEDNotice("TAGS UPDATED")
-    }
-
-    /// Rebuild a LoadedTrack around repaired metadata, mirroring the surfaced
-    /// fields the scanner derives (title/artist/album/year/track/disc) while
-    /// keeping identity, file info, markers, and artwork untouched.
-    /// `nonisolated`: pure value work, called from the detached probe task.
-    nonisolated private static func applying(_ metadata: ConversionMetadata, to loaded: LoadedTrack) -> LoadedTrack {
-        var track = loaded.track
-        if let title = metadata.title, !title.isEmpty { track.title = title }
-        if let artist = metadata.artist { track.artist = artist }
-        if let album = metadata.album { track.album = album }
-        track.year = metadata.year
-        track.trackNumber = metadata.trackNumber
-        track.trackTotal = metadata.trackTotal
-        track.discNumber = metadata.discNumber
-        track.discTotal = metadata.discTotal
-        return LoadedTrack(track: track, metadata: metadata, recordMarkers: loaded.recordMarkers)
+        if gone > 0 {
+            var report = heldFixTagsReport ?? FixTagsReport()
+            report.goneTracks += gone
+            heldFixTagsReport = report
+        }
+        if !updated.isEmpty {
+            if updateTrackURLsInIndex(updated) {
+                showOLEDNotice("TAGS UPDATED")
+            } else {
+                // The failed save has said so; the report would cover it.
+                heldFixTagsReport = nil
+            }
+        }
+        metadataRepairConflicts = []
     }
 }

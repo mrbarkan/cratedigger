@@ -109,11 +109,17 @@ extension LibraryViewModel {
 
         // Crates first, as Move Music Files does: a bookmark that cannot be
         // made below must not leave the crates half way.
-        updateTrackURLsInIndex(relocated)
+        let followed = updateTrackURLsInIndex(relocated)
         recomputeOfflineVolumes()
         recomputeMissingFiles()
 
         let musicFolderFollowed = repointMusicFolder(for: plan)
+        guard followed else {
+            appAlert = .error(
+                title: "Relocation Incomplete",
+                message: "A crate, playlist or the library index couldn't be written, so it still points at the old folder. Check that the disk has room and those folders can be written to. Then use Locate Folder… in CLEANUP on the tracks listed as missing, or add the music from “\(plan.newRoot.lastPathComponent)” to that crate again.")
+            return
+        }
         let text = LibraryRelocationText.summary(
             plan,
             relocated: relocated.count,

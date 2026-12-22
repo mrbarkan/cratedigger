@@ -74,12 +74,6 @@ public struct ArtistPictureRecord: Codable, Hashable, Sendable {
         return (candidates ?? []).map { $0.candidate(named: displayName) }
     }
 
-    /// A "not found" still trusted (30 days): Find skips the name unless the
-    /// owner asks to look again.
-    public func isFreshNotFound(now: Date) -> Bool {
-        outcome == .notFound && !isStale(now: now)
-    }
-
     public init(foldedKey: String, displayName: String, outcome: Outcome, source: ArtistPictureSourceID? = nil,
                 sourceID: String? = nil, preparedHash: String? = nil, pickedByUser: Bool = false, checkedAt: Date,
                 credit: ArtistPictureCredit? = nil, candidates: [HeldCandidate]? = nil) {

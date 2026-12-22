@@ -109,24 +109,11 @@ final class PodBoxLayoutTests: XCTestCase {
 
     func testDiscFolders() {
         for yes in ["CD1", "Disc 2", "disk_3", "disc-04", "CD 1", "DISC.12"] {
-            XCTAssertTrue(PodBoxDiscFolder.isDiscFolder(yes), yes)
+            XCTAssertTrue(PodBoxArtLookup.isDiscFolder(yes), yes)
         }
         for no in ["Disc 1 of 2", "Disco", "CD", "Disc A", "CD1 Bonus", "My CD1", ""] {
-            XCTAssertFalse(PodBoxDiscFolder.isDiscFolder(no), no)
+            XCTAssertFalse(PodBoxArtLookup.isDiscFolder(no), no)
         }
-    }
-
-    func testMisreadYears() {
-        let notes = PodBoxLayoutNotes.misreadYears(plannedAlbumFolders: [
-            ("Music/George Michael/1984", 1984),
-            ("Music/Van Halen/1984", nil),
-            ("Music/Prince/1999", 1982),
-            ("Music/Beach House/2010 Teen Dream", 2010),
-            ("Music/Blur/Parklife", 1994),
-        ])
-        XCTAssertEqual(notes.map(\.folder), ["Music/Van Halen/1984", "Music/Prince/1999"])
-        XCTAssertEqual(notes.map(\.parsed), [1984, 1999])
-        XCTAssertEqual(notes.map(\.tag), [nil, 1982])
     }
 
     func testExistingRockboxFactoryTemplateIsUnchanged() {

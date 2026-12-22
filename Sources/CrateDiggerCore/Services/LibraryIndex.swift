@@ -481,13 +481,6 @@ public struct LibraryIndex: Sendable {
         name.localizedCaseInsensitiveCompare("Unknown Artist") == .orderedSame
     }
 
-    /// The source folder that defines which *pressing* a track belongs to: its
-    /// parent directory, with disc-like folder names (CD1, Disc 2, DISK03, D1)
-    /// normalized up to THEIR parent so a multi-disc album stored as subfolders
-    /// stays one album. Empty for non-file URLs (remote/streaming tracks are
-    /// never folder-split).
-
-    /// "CD1", "cd 2", "Disc 3", "DISK-04", "D2" — with or without separator.
     private static func parseYear(_ raw: String) -> Int? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count == 4, let value = Int(trimmed) else { return nil }

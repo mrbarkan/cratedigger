@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-GENERATE_APPCAST="$(find "${ROOT_DIR}/.build" -type f -name 'generate_appcast' -perm -u+x 2>/dev/null | head -n 1)"
+GENERATE_APPCAST="$(find "${ROOT_DIR}/.build" -type f -name 'generate_appcast' -perm -u+x 2>/dev/null | head -n 1 || true)"
 if [[ -z "${GENERATE_APPCAST}" ]]; then
   echo "error: generate_appcast not found — run 'swift package resolve' first." >&2
   exit 1
@@ -78,7 +78,10 @@ if [[ -n "${APPCAST_OVERRIDE}" ]]; then
   # the beta feed (and its deltas into the beta release, where they are not
   # uploaded). Keeping them apart also gives the beta line its own DMG history,
   # which is what a beta-to-beta delta is computed from.
-  STAGING_DIR="${ROOT_DIR}/dist/updates-$(basename "${APPCAST}" .xml | sed 's/^appcast-//')"
+  # The stable feed keeps dist/updates, also when it is named explicitly.
+  if [[ "$(basename "${APPCAST}")" != "appcast.xml" ]]; then
+    STAGING_DIR="${ROOT_DIR}/dist/updates-$(basename "${APPCAST}" .xml | sed 's/^appcast-//')"
+  fi
 fi
 
 # Each feed is generated on the branch that owns it. GitHub Pages serves

@@ -331,4 +331,130 @@ extension LibraryOrganizerServiceTests {
         }
     }
 }
+
+/// Move mode deletes a source folder, so it may only do that when nothing in it
+/// would be lost.
+final class LibraryOrganizerSourceRemovalTests: XCTestCase {
+    private let fm = FileManager.default
+
+    private func write(_ text: String, to url: URL) throws {
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private func track(_ url: URL, number: Int) -> LoadedTrack {
+        LoadedTrack(
+            track: AudioTrack(fileURL: url, title: "Song \(number)", artist: "Artist", album: "Album",
+                              trackNumber: number),
+            metadata: ConversionMetadata(title: "Song \(number)", artist: "Artist", albumArtist: "Artist",
+                                         album: "Album", trackNumber: number))
+    }
+
+    /// Moves the tracks into `<root>/Library` and returns the album folder there.
+    private func move(_ urls: [URL], under root: URL) async throws -> URL {
+        let library = root.appendingPathComponent("Library")
+        let tracks = urls.enumerated().map { track($0.element, number: $0.offset + 1) }
+        try await LibraryOrganizerService().organize(tracks: tracks, destinationFolder: library)
+        return library.appendingPathComponent("Artist").appendingPathComponent("Album")
+    }
+
+    func testALooseFileLeavesUnrelatedFilesAndFoldersWhereTheyAre() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerLooseTest") { root in
+            let source = root.appendingPathComponent("Downloads")
+            let song = source.appendingPathComponent("song.mp3")
+            try write("audio", to: song)
+            try write("notes", to: source.appendingPathComponent("notes.txt"))
+            try write("returns", to: source.appendingPathComponent("Taxes/2025.pdf"))
+
+            _ = try await move([song], under: root)
+
+            XCTAssertFalse(fm.fileExists(atPath: song.path))
+            XCTAssertTrue(fm.fileExists(atPath: source.appendingPathComponent("notes.txt").path))
+            XCTAssertTrue(fm.fileExists(atPath: source.appendingPathComponent("Taxes/2025.pdf").path))
+        }
+    }
+
+    func testAFolderStillHoldingAudioStays() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerDSFTest") { root in
+            let source = root.appendingPathComponent("Source")
+            let song = source.appendingPathComponent("song.mp3")
+            let dsd = source.appendingPathComponent("other.dsf")
+            try write("audio", to: song)
+            try write("dsd", to: dsd)
+
+            let album = try await move([song], under: root)
+
+            XCTAssertTrue(fm.fileExists(atPath: dsd.path))
+            XCTAssertFalse(fm.fileExists(atPath: album.appendingPathComponent("other.dsf").path),
+                           "audio is not a supporting file")
+        }
+    }
+
+    func testAHiddenFileKeepsTheFolder() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerHiddenTest") { root in
+            let source = root.appendingPathComponent("Source")
+            let song = source.appendingPathComponent("song.mp3")
+            let hidden = source.appendingPathComponent(".secret")
+            try write("audio", to: song)
+            try write("keep me", to: hidden)
+
+            _ = try await move([song], under: root)
+
+            XCTAssertTrue(fm.fileExists(atPath: hidden.path))
+        }
+    }
+
+    func testOurOwnArtworkManifestDoesNotKeepTheFolder() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerManifestTest") { root in
+            let source = root.appendingPathComponent("Source")
+            let song = source.appendingPathComponent("song.mp3")
+            try write("audio", to: song)
+            try write("cover", to: source.appendingPathComponent("cover.jpg"))
+            try ArtworkManifest().save(to: source)
+
+            let album = try await move([song], under: root)
+
+            XCTAssertFalse(fm.fileExists(atPath: source.path))
+            XCTAssertTrue(fm.fileExists(atPath: album.appendingPathComponent(ArtworkManifest.fileName).path))
+        }
+    }
+
+    func testAnAlbumFolderWhoseExtrasWereCopiedIsRemoved() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerCleanupTest") { root in
+            let source = root.appendingPathComponent("Source")
+            let song = source.appendingPathComponent("song.mp3")
+            try write("audio", to: song)
+            try write("cover", to: source.appendingPathComponent("cover.jpg"))
+            try write("log", to: source.appendingPathComponent("rip.log"))
+            try write("page", to: source.appendingPathComponent("Scans/page1.jpg"))
+            try write("finder", to: source.appendingPathComponent(".DS_Store"))
+
+            let album = try await move([song], under: root)
+
+            XCTAssertFalse(fm.fileExists(atPath: source.path))
+            for name in ["cover.jpg", "rip.log", "Scans/page1.jpg"] {
+                XCTAssertTrue(fm.fileExists(atPath: album.appendingPathComponent(name).path), name)
+            }
+        }
+    }
+
+    /// CD1 and CD2 file into one album folder, which has room for one cover.jpg.
+    func testADiscFolderWhoseCoverWasNotCopiedStays() async throws {
+        try await withTemporaryDirectory(prefix: "OrganizerDiscCoverTest") { root in
+            let cd1 = root.appendingPathComponent("Rip/CD1")
+            let cd2 = root.appendingPathComponent("Rip/CD2")
+            let first = cd1.appendingPathComponent("a.mp3")
+            let second = cd2.appendingPathComponent("b.mp3")
+            try write("one", to: first)
+            try write("two", to: second)
+            try write("front", to: cd1.appendingPathComponent("cover.jpg"))
+            try write("a different front", to: cd2.appendingPathComponent("cover.jpg"))
+
+            _ = try await move([first, second], under: root)
+
+            XCTAssertFalse(fm.fileExists(atPath: cd1.path))
+            XCTAssertTrue(fm.fileExists(atPath: cd2.appendingPathComponent("cover.jpg").path))
+        }
+    }
+}
 #endif

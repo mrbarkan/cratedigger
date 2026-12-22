@@ -65,6 +65,9 @@ public protocol PlaybackServiceProtocol: AnyObject {
     /// the playing track playing. Returns where the playing track landed, or
     /// nil (and changes nothing) when `order` is not a permutation.
     @discardableResult func reorderQueue(_ order: [Int]) -> Int?
+    /// Follow queued files that have moved (`moves` maps a `TrackStore.key`
+    /// path to the new one), without disturbing playback.
+    func repointQueue(_ moves: [String: String])
     /// Everything after the playing track, in play order.
     var upNext: ArraySlice<PlaybackQueueItem> { get }
     func play()
@@ -538,6 +541,12 @@ public final class PlaybackService: PlaybackServiceProtocol {
 
     private let engine: PlaybackEngineProtocol
     private var pendingAutoPlay = false
+    /// True from the moment a track is asked for until the engine holds it
+    /// ready. Until then the engine may still hold the previous item: nothing
+    /// may start it, and its end and time ticks are not this track's.
+    private var isItemPending = false
+    /// A DSD decode is running, so a ready or failed item is the previous one.
+    private var isDecoding = false
     private let decoder: DSDPlaybackDecoding?
     /// Bumped on every load/track change; a decode completion is applied only if
     /// its generation still matches, so a superseded decode is dropped.
@@ -594,6 +603,8 @@ public final class PlaybackService: PlaybackServiceProtocol {
 
         guard !queue.isEmpty else {
             loadGeneration += 1
+            isItemPending = false
+            isDecoding = false
             replaceTemp(with: nil)
             activeEngine.pause()
             currentIndex = nil
@@ -609,6 +620,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
         durationSeconds = 0
         state = .loading
         loadGeneration += 1
+        isItemPending = true
         startItem(url: queue[clampedIndex].url, generation: loadGeneration)
     }
 
@@ -616,6 +628,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
     /// the native engine untouched; everything else takes the AVPlayer path
     /// (decoding DSD to temp PCM first when needed).
     private func startItem(url: URL, generation: Int) {
+        isDecoding = false
         if let native = nativeDSDEngine,
            url.pathExtension.lowercased() == "dsf",
            dsdOutputMode != .pcm,
@@ -647,6 +660,10 @@ public final class PlaybackService: PlaybackServiceProtocol {
     /// that finishes after the user has already moved to another track.
     private func startPCMItem(url: URL, generation: Int) {
         if let decoder, decoder.canDecode(url) {
+            // A decode takes a while; the previous track must not play on
+            // under the new one's name meanwhile.
+            isDecoding = true
+            engine.pause()
             decoder.decode(url) { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self, self.loadGeneration == generation else {
@@ -656,6 +673,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
                         }
                         return
                     }
+                    self.isDecoding = false
                     switch result {
                     case .success(let tempURL):
                         self.replaceTemp(with: tempURL)
@@ -681,6 +699,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
     /// Route a decode failure through the same fallback path AVPlayer failures
     /// use (skip to the next track, or surface the error).
     private func onItemFailedFromDecode(_ message: String) {
+        isItemPending = false
         errorMessage = message
         notify { self.onError?(message) }
         if let currentIndex, queue.indices.contains(currentIndex + 1) {
@@ -817,6 +836,16 @@ public final class PlaybackService: PlaybackServiceProtocol {
         return currentIndex
     }
 
+    public func repointQueue(_ moves: [String: String]) {
+        queue = queue.map { item in
+            guard item.url.isFileURL, let path = moves[TrackStore.key(for: item.url)] else { return item }
+            return PlaybackQueueItem(url: URL(fileURLWithPath: path), title: item.title, artist: item.artist,
+                                     album: item.album, durationSeconds: item.durationSeconds)
+        }
+        // The look-ahead may hold the old location.
+        prepareNext()
+    }
+
     /// Move `currentIndex` because the queue around it changed, NOT because the
     /// track changed. Suppresses `onCurrentIndexChange` — subscribers treat that
     /// as "a new track started" and reset scrobble progress, which would wipe
@@ -836,7 +865,11 @@ public final class PlaybackService: PlaybackServiceProtocol {
     public func play() {
         guard !queue.isEmpty else { return }
 
-        if state == .ended, let currentIndex {
+        // A failed track is loaded again too: the engine may still hold the
+        // track before it.
+        var needsReload = state == .ended
+        if case .failed = state { needsReload = true }
+        if needsReload, let currentIndex {
             load(queue: queue, startIndex: currentIndex, autoPlay: true)
             return
         }
@@ -847,12 +880,19 @@ public final class PlaybackService: PlaybackServiceProtocol {
         }
 
         pendingAutoPlay = true
+        // `onItemReady` starts it; the engine may still hold the previous track.
+        if isItemPending {
+            state = .loading
+            return
+        }
         activeEngine.play()
         state = .playing
         prepareNext()
     }
 
     public func pause() {
+        // Or a track still loading would start by itself once ready.
+        pendingAutoPlay = false
         activeEngine.pause()
         if case .failed = state {
             return
@@ -865,6 +905,9 @@ public final class PlaybackService: PlaybackServiceProtocol {
     public func togglePlayPause() {
         switch state {
         case .playing:
+            pause()
+        // Loading and set to start by itself: the press means don't.
+        case .loading where pendingAutoPlay:
             pause()
         default:
             play()
@@ -963,7 +1006,9 @@ public final class PlaybackService: PlaybackServiceProtocol {
     /// so the paused (inactive) engine can never drive playback state.
     private func bindEngineCallbacks(to boundEngine: PlaybackEngineProtocol) {
         boundEngine.onItemReady = { [weak self, weak boundEngine] in
-            guard let self, let boundEngine, boundEngine === self.activeEngine else { return }
+            guard let self, let boundEngine, boundEngine === self.activeEngine,
+                  !self.isDecoding else { return }
+            self.isItemPending = false
             self.durationSeconds = boundEngine.durationSeconds
             self.currentTimeSeconds = boundEngine.currentTimeSeconds
 
@@ -978,7 +1023,9 @@ public final class PlaybackService: PlaybackServiceProtocol {
         }
 
         boundEngine.onItemFailed = { [weak self, weak boundEngine] message in
-            guard let self, let boundEngine, boundEngine === self.activeEngine else { return }
+            guard let self, let boundEngine, boundEngine === self.activeEngine,
+                  !self.isDecoding else { return }
+            self.isItemPending = false
             // A native (DoP) failure — device refused the rate, bad handshake —
             // retries the SAME track through the PCM decode path, once per
             // generation so it can't ping-pong.
@@ -987,6 +1034,7 @@ public final class PlaybackService: PlaybackServiceProtocol {
                let currentIndex = self.currentIndex, self.queue.indices.contains(currentIndex) {
                 self.nativeFallbackGeneration = self.loadGeneration
                 self.switchActiveEngine(to: self.engine)
+                self.isItemPending = true
                 self.startPCMItem(url: self.queue[currentIndex].url, generation: self.loadGeneration)
                 return
             }
@@ -1008,7 +1056,8 @@ public final class PlaybackService: PlaybackServiceProtocol {
         }
 
         boundEngine.onItemEnded = { [weak self, weak boundEngine] in
-            guard let self, let boundEngine, boundEngine === self.activeEngine else { return }
+            guard let self, let boundEngine, boundEngine === self.activeEngine,
+                  !self.isItemPending else { return }
 
             // Repeat-all wraps within the queue as loaded; a shuffled queue is
             // shuffled by the caller before load, so the wrap follows that order.
@@ -1027,7 +1076,8 @@ public final class PlaybackService: PlaybackServiceProtocol {
         }
 
         boundEngine.onPeriodicTime = { [weak self, weak boundEngine] current, duration in
-            guard let self, let boundEngine, boundEngine === self.activeEngine else { return }
+            guard let self, let boundEngine, boundEngine === self.activeEngine,
+                  !self.isItemPending else { return }
             self.currentTimeSeconds = max(0, current)
             if duration > 0 {
                 self.durationSeconds = duration

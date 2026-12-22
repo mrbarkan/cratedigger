@@ -70,6 +70,7 @@ extension LibraryViewModel {
     }
 
     private func locateMissingFile(_ track: LoadedTrack) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         guard let newURL = promptForReplacementFile(track) else { return }
         reattach(track, to: newURL)
         playTrack(id: track.track.withFileURL(newURL).id)
@@ -107,21 +108,46 @@ extension LibraryViewModel {
             metadata: track.metadata,
             recordMarkers: track.recordMarkers
         )
+        dropStagedDuplicates(of: [relocated])
         if let i = prepCrateTracks.firstIndex(where: { $0.track.fileURL.path == oldURL.path }) {
             prepCrateTracks[i] = relocated
         }
         updateTrackURLInIndex(oldURL: oldURL, newTrack: relocated)
+        readAudioProperties(of: relocated)
+    }
+
+    /// The located file may be another encoding than the one that went missing.
+    /// Read in the background, since Locate plays the track at once.
+    private func readAudioProperties(of relocated: LoadedTrack) {
+        let url = relocated.track.fileURL
+        Task { [weak self] in
+            guard let self, let fresh = await self.scanner.reloadTrack(at: url) else { return }
+            guard !self.libraryLocation.isDisconnected else { return }
+            // The record as it is now: a tag edit may have landed meanwhile.
+            let path = TrackStore.key(for: url)
+            guard let current = self.currentTrackStore().track(path: path)
+                ?? self.prepCrateTracks.first(where: { TrackStore.key(for: $0.track.fileURL) == path })
+            else { return }
+            self.replaceTrackEverywhere(matchingPath: url.path, with: current.takingAudioProperties(of: fresh))
+        }
+    }
+
+    /// The launch restore stages a moved folder's files where they are now. A
+    /// track re-linked to one of them takes the staged entry's place.
+    private func dropStagedDuplicates(of relinked: [LoadedTrack]) {
+        let duplicates = RelinkMatcher.stagedDuplicates(in: prepCrateTracks, of: relinked)
+        guard !duplicates.isEmpty else { return }
+        prepCrateTracks.removeAll { duplicates.contains($0.track.id) }
     }
 
     private func removeTrackFromLibrary(_ track: LoadedTrack) {
+        guard !refuseWhileLibraryDisconnected() else { return }
         purgeTracksFromLibraryState(paths: [track.track.fileURL.standardizedFileURL.path])
     }
 
     /// Drop one missing track's reference from the library (Missing Tracks panel).
     func removeMissingTrack(_ track: LoadedTrack) {
-        removeTrackFromLibrary(track)
-        recomputeMissingFiles()
-        scanForCleanup()
+        forgetMissingTracks([track])
     }
 
     // MARK: - Batch re-attach (locate a moved folder)
@@ -148,9 +174,16 @@ extension LibraryViewModel {
         let missingURLs = missing.map { $0.track.fileURL }
         let byOldURL = Dictionary(missing.map { ($0.track.fileURL, $0) }, uniquingKeysWith: { a, _ in a })
 
+        let filed = allCratesTracks().map(\.track.fileURL)
+        let library = filed + prepCrateTracks.map(\.track.fileURL)
+
         Task.detached { [weak self] in
             let candidates = Self.audioFiles(under: root)
-            let mapping = RelinkMatcher.match(missing: missingURLs, candidates: candidates)
+            // A file a crate holds for another track is not this one. A path only
+            // the Prep Crate holds may be (see `dropStagedDuplicates`).
+            let held = filed.filter { FileManager.default.fileExists(atPath: $0.path) }
+            let mapping = RelinkMatcher.match(
+                missing: missingURLs, candidates: candidates, library: library, held: held)
             var newTracks: [LoadedTrack] = []
             for (old, new) in mapping {
                 guard let loaded = byOldURL[old] else { continue }
@@ -164,30 +197,33 @@ extension LibraryViewModel {
             // vars in this scope; Swift 6 requires immutable captures in
             // concurrently-executing closures.
             await MainActor.run { [weak self, newTracks] in
-                guard let self else { return }
+                guard let self, !self.refuseWhileLibraryDisconnected() else { return }
                 let matched = mapping.count
                 if matched > 0 {
+                    self.dropStagedDuplicates(of: newTracks)
                     for track in newTracks {
                         if let i = self.prepCrateTracks.firstIndex(where: {
                             $0.track.id == track.track.id
                         }) { self.prepCrateTracks[i] = track }
                     }
-                    self.updateTrackURLsInIndex(newTracks)
-                    self.recomputeMissingFiles()
+                    let saved = self.updateTrackURLsInIndex(newTracks)
                     self.scanForCleanup()
+                    // A failed save has already said so.
+                    guard saved else { return }
                 }
-                self.appAlert = .error(
-                    title: "Re-Attached",
-                    message: "Re-linked \(matched) of \(missing.count) missing "
-                        + "\(missing.count == 1 ? "file" : "files") found under “\(root.lastPathComponent).”"
-                )
+                var message = "Re-linked \(matched) of \(missing.count) missing "
+                    + "\(missing.count == 1 ? "file" : "files") found under “\(root.lastPathComponent).”"
+                if matched < missing.count {
+                    message += " For the rest, use Locate… on each track: a file name shared by several tracks is not guessed."
+                }
+                self.appAlert = .error(title: "Re-Attached", message: message)
             }
         }
     }
 
     /// Recursively collect audio files under a folder for filename matching.
     private nonisolated static func audioFiles(under root: URL) -> [URL] {
-        let exts: Set<String> = ["flac", "mp3", "m4a", "aac", "alac", "wav", "aiff", "aif", "ogg", "opus", "wma", "aifc"]
+        let exts = LibraryScanService.knownAudioExtensions
         guard let enumerator = FileManager.default.enumerator(
             at: root,
             includingPropertiesForKeys: [.isRegularFileKey],
@@ -203,11 +239,11 @@ extension LibraryViewModel {
     // MARK: - Missing-file detection (browser badge)
 
     /// Recompute which library files are gone from disk while their drive is still
-    /// mounted. Stats every local track off the main thread, then publishes the
+    /// mounted. Stats every track in the crates and the Prep Crate off the main thread, then publishes the
     /// path set that drives `isMissing(_:)`. Cheap set lookups keep the browser
     /// stat-free at scroll time.
     func recomputeMissingFiles() {
-        let tracks = localIndex.allTracks
+        let tracks = allCratesTracks() + prepCrateTracks
         let offline = offlineVolumes
         Task.detached { [weak self] in
             var missing = Set<String>()
@@ -274,11 +310,11 @@ extension LibraryViewModel {
     }
 
     /// Recompute which `/Volumes/<name>` drives referenced by the local library
-    /// are not currently mounted. Iterates the local index, so it's independent
-    /// of the visible source; runs only on mount/unmount + at startup.
+    /// are not currently mounted. Reads the crates and the Prep Crate, so it's
+    /// independent of the visible source; runs only on mount/unmount + at startup.
     func recomputeOfflineVolumes() {
         var referenced = Set<String>()
-        for track in localIndex.allTracks {
+        for track in allCratesTracks() + prepCrateTracks {
             if let volume = volumeName(of: track.track.fileURL) {
                 referenced.insert(volume)
             }

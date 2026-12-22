@@ -89,12 +89,7 @@ struct MetadataMatchSheetView: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     sourceBadge(match.candidate.source)
-                    // An audio match's score is the share of the album's tracks
-                    // whose fingerprints place them on this release, which is a
-                    // different claim from tag similarity and should read as one.
-                    Text(match.candidate.source.isAudioMatch
-                         ? "\(Int((match.score * 100).rounded()))% OF TRACKS"
-                         : "\(Int((match.score * 100).rounded()))% MATCH")
+                    Text(match.confidenceText)
                         .font(CarbonFont.mono(8, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(theme.ink4)
@@ -314,6 +309,7 @@ struct MetadataMatchSheetView: View {
                 }
                 .frame(width: 110, height: CarbonLayout.keyHeight)
                 .help("Apply this album as reviewed, then every remaining album whose best match is a confident one. "
+                      + "Fields you unticked here are left out of every later album too. "
                       + "Anything looser stays here for you to review.")
             }
 
@@ -386,7 +382,7 @@ struct MetadataMatchSheetView: View {
     }
 
     private func seedChecks() {
-        checked = Set(match?.changedFields ?? [])
+        checked = match?.fields(refusing: model.matchQueueRefusedFields) ?? []
         expandedFields = []
     }
 }

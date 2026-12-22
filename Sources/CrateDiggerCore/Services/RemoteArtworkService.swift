@@ -126,26 +126,40 @@ public actor RemoteArtworkService {
         discogsToken = token.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    public func fetchArtwork(artist: String, album: String) async throws -> ArtworkAsset {
+    /// - Parameter requireMatch: refuse a hit whose album or artist is not the
+    ///   one asked for, for a caller that writes the picture without showing it.
+    public func fetchArtwork(
+        artist: String, album: String, requireMatch: Bool = false
+    ) async throws -> ArtworkAsset {
         let trimmedArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedAlbum = album.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedArtist.isEmpty || !trimmedAlbum.isEmpty else {
             throw FetchError.missingQuery
         }
 
+        // The cache does not record which title answered, so a strict lookup
+        // asks again.
         let cacheKey = Self.cacheKey(artist: trimmedArtist, album: trimmedAlbum)
-        if let cached = readCache(cacheKey: cacheKey),
+        if !requireMatch,
+           let cached = readCache(cacheKey: cacheKey),
            let asset = makeAsset(from: cached) {
             return asset
         }
 
-        var found = try await searchITunes(artist: trimmedArtist, album: trimmedAlbum)
+        func accepted(_ candidate: ITunesCandidate?) -> ITunesCandidate? {
+            guard requireMatch else { return candidate }
+            return candidate.flatMap {
+                Self.isSameAlbumTitle($0.album, trimmedAlbum) && Self.isSameArtist($0.artist, trimmedArtist) ? $0 : nil
+            }
+        }
+
+        var found = accepted(try await searchITunes(artist: trimmedArtist, album: trimmedAlbum))
         if found == nil {
             // Loose retry: "OK Computer (Collector's Edition)" rarely matches
             // the store listing — the bare title usually does.
             let stripped = Self.strippedEditionTitle(trimmedAlbum)
             if stripped != trimmedAlbum, !stripped.isEmpty {
-                found = try await searchITunes(artist: trimmedArtist, album: stripped)
+                found = accepted(try await searchITunes(artist: trimmedArtist, album: stripped))
             }
         }
         // iTunes misses plenty — small labels, non-US releases, a lot of
@@ -155,11 +169,11 @@ public actor RemoteArtworkService {
         // below is a separate, release-MBID-driven lookup.)
         var deezerCandidate: ITunesCandidate?
         if found == nil {
-            deezerCandidate = try await searchDeezer(artist: trimmedArtist, album: trimmedAlbum)
+            deezerCandidate = accepted(try await searchDeezer(artist: trimmedArtist, album: trimmedAlbum))
             if deezerCandidate == nil {
                 let stripped = Self.strippedEditionTitle(trimmedAlbum)
                 if stripped != trimmedAlbum, !stripped.isEmpty {
-                    deezerCandidate = try await searchDeezer(artist: trimmedArtist, album: stripped)
+                    deezerCandidate = accepted(try await searchDeezer(artist: trimmedArtist, album: stripped))
                 }
             }
         }
@@ -192,6 +206,34 @@ public actor RemoteArtworkService {
         let key = Self.cacheKey(artist: trimmedArtist, album: trimmedAlbum)
         guard let data = readCache(cacheKey: key) else { return nil }
         return makeAsset(from: data)
+    }
+
+    /// Whether a store's artist is the one asked for, give or take "The" and a
+    /// typo in a long name. A compilation has no one artist to compare.
+    static func isSameArtist(_ found: String, _ wanted: String) -> Bool {
+        func core(_ name: String) -> String {
+            simplify(name.replacingOccurrences(of: #"^the\s+"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        }
+        let a = core(found)
+        let b = core(wanted)
+        if b == core(OutputPathPlanner.variousArtists) { return true }
+        guard !a.isEmpty else { return false }
+        return distance(a, b) <= max(a.count, b.count) / 8
+    }
+
+    /// Whether a store's album is the one asked for, give or take the store's
+    /// decoration (editions in brackets, "- Single") and a typo in a long title.
+    static func isSameAlbumTitle(_ found: String, _ wanted: String) -> Bool {
+        func core(_ title: String) -> String {
+            let bare = strippedEditionTitle(title)
+            return simplify((bare.isEmpty ? title : bare).replacingOccurrences(
+                of: #"\s+-\s+(single|ep)$"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        }
+        let a = core(found)
+        let b = core(wanted)
+        // Numbers tell volumes apart: "Vol. 1" is not "Vol. 2".
+        guard !a.isEmpty, a.filter(\.isNumber) == b.filter(\.isNumber) else { return false }
+        return distance(a, b) <= max(a.count, b.count) / 8
     }
 
     struct ITunesCandidate {

@@ -100,5 +100,14 @@ final class PlaybackSnapshotTests: XCTestCase {
         let data = try JSONEncoder().encode(snapshot)
         XCTAssertEqual(try JSONDecoder().decode(PlaybackSnapshot.self, from: data), snapshot)
     }
+
+    func testRepointFollowsMovedFiles() throws {
+        var snapshot = try XCTUnwrap(PlaybackSnapshot(paths: paths(3), currentIndex: 0, positionSeconds: 4, sourceKey: "all"))
+        let old = snapshot.paths[1]
+        snapshot.repoint([old: "/moved/b.flac"])
+        XCTAssertEqual(snapshot.paths, [paths(3)[0], "/moved/b.flac", paths(3)[2]])
+        XCTAssertEqual(snapshot.currentIndex, 0)
+        XCTAssertEqual(snapshot.positionSeconds, 4)
+    }
 }
 #endif

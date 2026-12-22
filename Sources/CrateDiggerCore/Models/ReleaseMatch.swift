@@ -23,11 +23,18 @@ public enum ReleaseSource: String, Codable, Sendable, CaseIterable {
 public struct QueryTrack: Equatable, Sendable {
     public var title: String?
     public var trackNumber: Int?
+    public var discNumber: Int?
     public var durationSeconds: Double?
 
-    public init(title: String? = nil, trackNumber: Int? = nil, durationSeconds: Double? = nil) {
+    public init(
+        title: String? = nil,
+        trackNumber: Int? = nil,
+        discNumber: Int? = nil,
+        durationSeconds: Double? = nil
+    ) {
         self.title = title
         self.trackNumber = trackNumber
+        self.discNumber = discNumber
         self.durationSeconds = durationSeconds
     }
 }
@@ -137,6 +144,9 @@ public struct TrackTagProposal: Identifiable, Equatable, Sendable {
     /// Fields where `proposed` actually differs from `current` — the only ones
     /// worth showing or writing.
     public let changedFields: [MetadataRepairField]
+    /// Whether the file was placed on a track of the release. When it was not,
+    /// nothing about its title or number is proposed.
+    public let isPaired: Bool
 
     public var id: UUID { trackID }
 
@@ -145,22 +155,52 @@ public struct TrackTagProposal: Identifiable, Equatable, Sendable {
         trackTitle: String,
         current: ConversionMetadata,
         proposed: ConversionMetadata,
-        changedFields: [MetadataRepairField]
+        changedFields: [MetadataRepairField],
+        isPaired: Bool
     ) {
         self.trackID = trackID
         self.trackTitle = trackTitle
         self.current = current
         self.proposed = proposed
         self.changedFields = changedFields
+        self.isPaired = isPaired
+    }
+}
+
+/// How much of an album DEEP SCAN heard on one release.
+public struct AudioEvidence: Equatable, Sendable {
+    /// Recognised files with a recording on this release.
+    public let agreeingFiles: Int
+    /// Files AcoustID recognised at all.
+    public let recognisedFiles: Int
+    /// Every file in the album, listened to or not.
+    public let albumFiles: Int
+
+    public init(agreeingFiles: Int, recognisedFiles: Int, albumFiles: Int) {
+        self.agreeingFiles = agreeingFiles
+        self.recognisedFiles = recognisedFiles
+        self.albumFiles = albumFiles
+    }
+
+    /// Enough of the album to write tags to all of it without anyone looking.
+    var isEnoughToApplyUnattended: Bool {
+        agreeingFiles >= 3 && Double(recognisedFiles) >= 0.85 * Double(albumFiles)
     }
 }
 
 /// A scored release plus the per-track changes accepting it would make.
 public struct ReleaseMatch: Identifiable, Equatable, Sendable {
     public let candidate: ReleaseCandidate
-    /// 0…1. Above `MetadataMatchService.minimumScore` to be offered at all.
+    /// 0…1. Text similarity for a tag match (at least
+    /// `MetadataMatchService.minimumScore` to be offered), the share of the
+    /// recognised files that are on this release for an audio match.
     public let score: Double
     public let trackProposals: [TrackTagProposal]
+    /// Whether the files or their folder named an artist, and an album.
+    public let knewArtist: Bool
+    public let knewAlbum: Bool
+    /// Set for audio matches only.
+    public let audioEvidence: AudioEvidence?
 
     public var id: String { candidate.id }
 
@@ -173,9 +213,97 @@ public struct ReleaseMatch: Identifiable, Equatable, Sendable {
 
     public var hasChanges: Bool { !changedFields.isEmpty }
 
-    public init(candidate: ReleaseCandidate, score: Double, trackProposals: [TrackTagProposal]) {
+    /// Whether there was a track list to hold the files against. A release
+    /// whose list could not be fetched has only been compared by its name.
+    public var comparedTrackList: Bool { !candidate.tracks.isEmpty }
+
+    /// The files were found on the release's track list and nothing differs.
+    public var confirmsCurrentTags: Bool {
+        comparedTrackList && !hasChanges
+            && trackProposals.filter(\.isPaired).count * 2 > trackProposals.count
+    }
+
+    /// Whether this match may be written without anyone looking at it (APPLY
+    /// ALL). Much stricter than being worth showing, because applying rewrites
+    /// the files. A tag match also needs an album name: an artist and a song
+    /// title alone fit any compilation the song is on.
+    public var canApplyUnattended: Bool {
+        guard score >= MetadataMatchService.unattendedApplyScore, comparedTrackList, knewArtist else {
+            return false
+        }
+        if let audioEvidence { return audioEvidence.isEnoughToApplyUnattended }
+        return knewAlbum
+    }
+
+    public init(
+        candidate: ReleaseCandidate,
+        score: Double,
+        trackProposals: [TrackTagProposal],
+        knewArtist: Bool,
+        knewAlbum: Bool,
+        audio: AudioEvidence? = nil
+    ) {
         self.candidate = candidate
         self.score = score
         self.trackProposals = trackProposals
+        self.knewArtist = knewArtist
+        self.knewAlbum = knewAlbum
+        self.audioEvidence = audio
+    }
+}
+
+// MARK: - Reviewing
+
+public extension ReleaseMatch {
+    /// What the review sheet says about how sure the match is. An audio match
+    /// counts tracks of the album; its score is only the share of the files
+    /// AcoustID recognised.
+    var confidenceText: String {
+        if let audioEvidence {
+            return "\(audioEvidence.agreeingFiles) OF \(audioEvidence.albumFiles) TRACKS"
+        }
+        let percent = "\(Int((score * 100).rounded()))% MATCH"
+        return comparedTrackList ? percent : percent + " · TRACK LIST NOT CHECKED"
+    }
+
+    /// What APPLY ALL writes for an album nobody reviewed: everything this
+    /// match would change except what the user has unticked.
+    func fields(refusing refused: Set<MetadataRepairField>) -> Set<MetadataRepairField> {
+        Set(changedFields).subtracting(refused)
+    }
+
+    /// The unticked fields after one more reviewed album. Only a field that was
+    /// shown can be refused, or one never seen would count as refused.
+    static func refusals(
+        after earlier: Set<MetadataRepairField>,
+        shown: [MetadataRepairField],
+        checked: Set<MetadataRepairField>
+    ) -> Set<MetadataRepairField> {
+        earlier.union(shown).subtracting(checked)
+    }
+}
+
+/// What a lookup by tags came back with.
+public struct ReleaseMatchResult: Equatable, Sendable {
+    /// Releases that would change something, best first.
+    public let matches: [ReleaseMatch]
+    /// The release the tags already agree with, when nothing scores above it.
+    public let alreadyCorrect: ReleaseMatch?
+    /// Sources that could not be asked, or could not finish answering.
+    public let failedSources: [ReleaseSource]
+
+    /// `ranked` is every release worth showing, best first, including the ones
+    /// that would change nothing. One of those beats every other release that
+    /// does not score above it: tags that are right for one edition must not be
+    /// rewritten to those of another that fits no better.
+    public init(ranked: [ReleaseMatch], failedSources: [ReleaseSource] = []) {
+        let confirmation = ranked.first(where: \.confirmsCurrentTags)
+        var matches = ranked.filter(\.hasChanges)
+        if let confirmation {
+            matches = matches.filter { $0.comparedTrackList && $0.score > confirmation.score }
+        }
+        self.matches = matches
+        self.alreadyCorrect = matches.isEmpty ? confirmation : nil
+        self.failedSources = failedSources
     }
 }

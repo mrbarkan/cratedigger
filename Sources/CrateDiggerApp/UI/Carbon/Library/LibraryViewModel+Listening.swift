@@ -87,7 +87,7 @@ extension LibraryViewModel {
     /// can land inside the window where a queue has been replaced but the index
     /// has not moved yet, and `nowPlayingTrack` names the wrong record there.
     func recordPlayIfThresholdMet(elapsed: Double, duration: Double) {
-        guard !isRadioMode else { return }
+        guard !isStreamActive else { return }
         // Read-only while the library drive is out: a count held only in
         // memory would vanish when the live index is reloaded.
         guard !libraryLocation.isDisconnected else { return }
@@ -113,7 +113,7 @@ extension LibraryViewModel {
     /// already the new queue indexed by the old position, so deriving the
     /// outgoing track from it wrote the skip against an unrelated record.
     func recordSkipForOutgoingTrack() {
-        guard !isRadioMode else { return }
+        guard !isStreamActive else { return }
         guard let outgoing = listeningTrack else { return }
         listeningTrack = nil
         guard !libraryLocation.isDisconnected else { return }

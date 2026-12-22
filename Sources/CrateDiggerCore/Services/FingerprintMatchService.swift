@@ -1,5 +1,45 @@
 import Foundation
 
+/// What a deep scan came back with.
+///
+/// With no matches and no `alreadyCorrect`, the counts say why, because
+/// "AcoustID does not know this record" is only true when nothing went wrong.
+public struct FingerprintMatchResult: Sendable {
+    /// Releases that would change something, best first.
+    public let matches: [ReleaseMatch]
+    /// The release the audio confirms the tags already agree with.
+    public let alreadyCorrect: ReleaseMatch?
+    /// AcoustID turned us away. Any match comes from the files it had already
+    /// answered for.
+    public let serviceError: AcoustIDError?
+    /// Files AcoustID recognised.
+    public let recognisedFiles: Int
+    /// Files fpcalc could not read.
+    public let unreadableFiles: Int
+    /// Files AcoustID could not be asked about.
+    public let failedLookups: Int
+    /// Releases MusicBrainz did not hand over.
+    public let failedReleases: Int
+
+    public init(
+        matches: [ReleaseMatch],
+        alreadyCorrect: ReleaseMatch? = nil,
+        serviceError: AcoustIDError? = nil,
+        recognisedFiles: Int = 0,
+        unreadableFiles: Int = 0,
+        failedLookups: Int = 0,
+        failedReleases: Int = 0
+    ) {
+        self.matches = matches
+        self.alreadyCorrect = alreadyCorrect
+        self.serviceError = serviceError
+        self.recognisedFiles = recognisedFiles
+        self.unreadableFiles = unreadableFiles
+        self.failedLookups = failedLookups
+        self.failedReleases = failedReleases
+    }
+}
+
 /// DEEP SCAN: identify an album by what it *sounds* like, not by what its tags
 /// claim.
 ///
@@ -21,22 +61,6 @@ import Foundation
 /// `@unchecked Sendable`: the only non-Sendable member is the fingerprinter's
 /// injected `CommandRunning`, which in production is the stateless
 /// `ProcessCommandRunner`.
-/// What a deep scan came back with.
-///
-/// `matches` empty with `serviceError` nil means the audio genuinely matched
-/// nothing. `serviceError` set means AcoustID turned us away and the audio was
-/// never really looked at, which is a different sentence to put in front of a
-/// user.
-public struct FingerprintMatchResult: Sendable {
-    public let matches: [ReleaseMatch]
-    public let serviceError: AcoustIDError?
-
-    public init(matches: [ReleaseMatch], serviceError: AcoustIDError? = nil) {
-        self.matches = matches
-        self.serviceError = serviceError
-    }
-}
-
 public struct FingerprintMatchService: @unchecked Sendable {
 
     /// Fingerprinting decodes audio, so every extra file is real work. A vote is
@@ -84,9 +108,8 @@ public struct FingerprintMatchService: @unchecked Sendable {
     /// Releases the audio says these tracks came from, best-first.
     ///
     /// `progress` reports (files fingerprinted, files to fingerprint) so a long
-    /// album can say what it is doing. An empty result means the audio matched
-    /// nothing, which the caller should report honestly rather than falling back
-    /// to a guess.
+    /// album can say what it is doing. A cancelled run comes back empty, and a
+    /// request dropped by the cancel is not counted as a failure.
     public func match(
         for tracks: [LoadedTrack],
         progress: @Sendable (Int, Int) -> Void = { _, _ in }
@@ -95,17 +118,24 @@ public struct FingerprintMatchService: @unchecked Sendable {
         guard !sampled.isEmpty else { return FingerprintMatchResult(matches: []) }
 
         var identified: [(track: LoadedTrack, recordings: [AcoustIDRecording])] = []
-        var serviceError: AcoustIDError?
+        var unreadableFiles = 0
+        var failedLookups = 0
+        var refusal: AcoustIDError?
         for (offset, track) in sampled.enumerated() {
             if Task.isCancelled { return FingerprintMatchResult(matches: []) }
             progress(offset + 1, sampled.count)
+            let name = track.track.fileURL.lastPathComponent
 
-            // fpcalc blocks while it decodes; the cooperative pool is only as
-            // wide as the CPU, so this has to leave it (see BlockingWork).
-            guard let fingerprint = try? await BlockingWork.run({
-                try fingerprinter.fingerprint(track.track.fileURL)
-            }) else {
-                AppLog.library.warning("fpcalc could not fingerprint \(track.track.fileURL.lastPathComponent, privacy: .public)")
+            let fingerprint: AudioFingerprint
+            do {
+                // fpcalc blocks while it decodes; the cooperative pool is only
+                // as wide as the CPU, so this has to leave it (see BlockingWork).
+                fingerprint = try await BlockingWork.run {
+                    try fingerprinter.fingerprint(track.track.fileURL)
+                }
+            } catch {
+                AppLog.library.warning("fpcalc could not fingerprint \(name, privacy: .public)")
+                unreadableFiles += 1
                 continue
             }
 
@@ -114,22 +144,21 @@ public struct FingerprintMatchService: @unchecked Sendable {
                 if !recordings.isEmpty { identified.append((track, recordings)) }
             } catch let error as AcoustIDError {
                 // Being refused is not "this track is obscure": every remaining
-                // file would be refused too, so stop and report it.
-                serviceError = error
+                // file would be refused too, so stop asking. What was already
+                // recognised still counts.
+                refusal = error
                 break
-            } catch {
+            } catch where !ReleaseProviderSupport.isCancellation(error) {
                 AppLog.library.warning(
-                    "AcoustID lookup failed for \(track.track.fileURL.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)"
+                    "AcoustID lookup failed for \(name, privacy: .public): \(String(describing: error), privacy: .public)"
                 )
+                failedLookups += 1
+            } catch {
+                return FingerprintMatchResult(matches: [])
             }
         }
 
-        if let serviceError { return FingerprintMatchResult(matches: [], serviceError: serviceError) }
-        guard !identified.isEmpty else { return FingerprintMatchResult(matches: []) }
-
         let ballots = identified.map(\.recordings)
-        let ranked = AcoustIDClient.rankReleases(ballots)
-        guard !ranked.isEmpty else { return FingerprintMatchResult(matches: []) }
 
         // Every file's identified recordings, so the proposal builder can pair
         // each one to its actual slot on whichever release wins.
@@ -138,37 +167,74 @@ public struct FingerprintMatchService: @unchecked Sendable {
             recordingIDs[entry.track.track.id] = Set(entry.recordings.map(\.id).filter { !$0.isEmpty })
         }
 
+        // What the files' own tags and folder name, which unattended apply
+        // asks about.
+        let query = MetadataMatchService.query(for: tracks)
+
         var matches: [ReleaseMatch] = []
-        for releaseID in ranked.prefix(Self.releaseDetailLimit) {
-            if Task.isCancelled { break }
+        var failedReleases = 0
+        for releaseID in AcoustIDClient.rankReleases(ballots).prefix(Self.releaseDetailLimit) {
+            if Task.isCancelled { return FingerprintMatchResult(matches: []) }
             let share = AcoustIDClient.voteShare(of: releaseID, in: ballots)
             guard share >= Self.minimumVoteShare else { continue }
 
-            guard let candidate = try? await musicBrainz.release(id: releaseID) else {
+            let fetched: ReleaseCandidate?
+            do {
+                fetched = try await musicBrainz.release(id: releaseID)
+            } catch {
                 AppLog.library.warning("MusicBrainz release \(releaseID, privacy: .public) could not be fetched for DEEP SCAN")
+                if !ReleaseProviderSupport.isCancellation(error) { failedReleases += 1 }
                 continue
             }
-
             // Re-badge: the data is MusicBrainz's, but how we got here is what
             // the review sheet needs to tell the user.
-            var audioCandidate = candidate
-            audioCandidate.source = .acoustID
+            guard var candidate = fetched else { continue }
+            candidate.source = .acoustID
 
-            let match = ReleaseMatch(
-                candidate: audioCandidate,
+            let heardElsewhere = identified
+                .filter { entry in !entry.recordings.contains { $0.releaseIDs.contains(releaseID) } }
+                .map(\.track.track.id)
+
+            matches.append(ReleaseMatch(
+                candidate: candidate,
                 score: share,
                 trackProposals: ReleaseScorer.proposals(
-                    from: audioCandidate,
+                    from: candidate,
                     for: tracks,
-                    recordingIDs: recordingIDs
+                    recordingIDs: recordingIDs,
+                    heardElsewhere: Set(heardElsewhere)
+                ),
+                knewArtist: query.artist?.isEmpty == false,
+                knewAlbum: query.album?.isEmpty == false,
+                audio: AudioEvidence(
+                    agreeingFiles: AcoustIDClient.agreeingFiles(for: releaseID, in: ballots),
+                    recognisedFiles: identified.count,
+                    albumFiles: tracks.count
                 )
-            )
-            if match.hasChanges { matches.append(match) }
+            ))
         }
 
-        return FingerprintMatchResult(matches: matches.sorted { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return lhs.candidate.tracks.count > rhs.candidate.tracks.count
-        })
+        // On a tied vote the release nearest the album's size leads, rather than
+        // the biggest compilation. A single file says nothing about the size.
+        let ranked = matches.enumerated().sorted { lhs, rhs in
+            if lhs.element.score != rhs.element.score { return lhs.element.score > rhs.element.score }
+            if tracks.count > 1 {
+                let left = abs(lhs.element.candidate.tracks.count - tracks.count)
+                let right = abs(rhs.element.candidate.tracks.count - tracks.count)
+                if left != right { return left < right }
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+
+        let result = ReleaseMatchResult(ranked: ranked)
+        return FingerprintMatchResult(
+            matches: result.matches,
+            alreadyCorrect: result.alreadyCorrect,
+            serviceError: refusal,
+            recognisedFiles: identified.count,
+            unreadableFiles: unreadableFiles,
+            failedLookups: failedLookups,
+            failedReleases: failedReleases
+        )
     }
 }

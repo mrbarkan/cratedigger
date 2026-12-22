@@ -34,6 +34,7 @@ extension LibraryViewModel {
             guard let self else { return }
             do {
                 let candidates = try await self.discLookup.lookup(toc: toc)
+                guard self.isDiscMounted(toc) else { return }
                 guard !candidates.isEmpty else {
                     self.cdDetectionState = .notFound(toc: toc)
                     self.showOLEDNotice("DISC NOT IN DATABASE")
@@ -49,6 +50,8 @@ extension LibraryViewModel {
                     self.cdDetectionState = .choosing
                     self.showOLEDNotice("\(candidates.count) RELEASES MATCH")
                 }
+            } catch where !self.isDiscMounted(toc) {
+                return
             } catch CDDiscLookupError.discNotFound {
                 self.cdDetectionState = .notFound(toc: toc)
                 self.showOLEDNotice("DISC NOT IN DATABASE")
@@ -57,6 +60,12 @@ extension LibraryViewModel {
                 self.showOLEDNotice("LOOKUP FAILED")
             }
         }
+    }
+
+    /// A disc can be swapped while its lookup is still on the network, and
+    /// that answer must not tag the disc now in the drive.
+    private func isDiscMounted(_ toc: CompactDiscTOC) -> Bool {
+        mountedCDs.contains { $0.toc == toc }
     }
 
     /// Adopt a release: retag the mounted CD's tracks in place so the browser,
@@ -84,10 +93,12 @@ extension LibraryViewModel {
         guard let url = candidate.artworkURL else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            guard let asset = try? await self.remoteArtworkService.fetchArtwork(from: url) else { return }
             // A release with no art in the archive is normal; the rip just
             // carries no cover, exactly as before.
+            guard let asset = try? await self.remoteArtworkService.fetchArtwork(from: url) else { return }
             self.artworkService.ingest(asset)
+            // The disc may have changed while this downloaded.
+            guard self.cdMatchedRelease == candidate else { return }
             self.cdCoverArtwork = asset
             self.rebuildCDIndex(for: info)
         }

@@ -128,7 +128,7 @@ struct InspectorToolsBar: View {
             // While a run is in flight the key becomes its own stop button —
             // a whole-library selection is thousands of file reads, and the
             // press that started it is where you look to end it.
-            KeyButton(style: model.canRepairMetadata ? .normal : .disabled, action: {
+            KeyButton(style: model.canRepairMetadata || model.isRepairingMetadata ? .normal : .disabled, action: {
                 if model.isRepairingMetadata {
                     model.cancelMetadataRepair()
                 } else {
@@ -146,7 +146,7 @@ struct InspectorToolsBar: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: geometry.keyHeight)
-            .disabled(!model.canRepairMetadata)
+            .disabled(!model.canRepairMetadata && !model.isRepairingMetadata)
             .carbonTip("Look up the selected tracks online (MusicBrainz · iTunes) and choose which tags to correct. If the names don't match anything, Deep Scan identifies them by their audio instead. With nothing selected, checks the whole source against the files without going online.")
         }
         // A tool you work *in*, so it gets a movable, resizable panel.

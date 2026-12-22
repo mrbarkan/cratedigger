@@ -538,7 +538,7 @@ final class ConversionServiceTests: XCTestCase {
     }
 
     func testRunSingleRunsOnlyThatJobAndReturnsItsOwnResult() throws {
-        let runner = RecordingFailingRunner(failing: "out-1")
+        let runner = RecordingFailingRunner(failing: "source-1")
         let service = try makeService(artworkPreparer: PassThroughArtworkPreparer(), commandRunner: runner)
         let jobs = makeJobs(count: 2)
 
@@ -547,9 +547,9 @@ final class ConversionServiceTests: XCTestCase {
 
         XCTAssertEqual(first.status, .completed)
         XCTAssertEqual(second.status, .failed, "the second job's own failure, not the first job's re-run")
-        XCTAssertTrue(second.log.contains("boom out-1"))
-        XCTAssertEqual(runner.destinations.map { URL(fileURLWithPath: $0).lastPathComponent },
-                       ["out-0.m4a", "out-1.m4a"], "each job runs exactly once")
+        XCTAssertTrue(second.log.contains("boom source-1"))
+        XCTAssertEqual(runner.sources.map { URL(fileURLWithPath: $0).lastPathComponent },
+                       ["source-0.wav", "source-1.wav"], "each job runs exactly once")
         XCTAssertTrue(service.queue.isEmpty, "a single run leaves nothing queued")
     }
 
@@ -561,7 +561,7 @@ final class ConversionServiceTests: XCTestCase {
 
         _ = service.runSingle(jobs[1], preset: .ipodAAC(bitrate: 192))
 
-        XCTAssertEqual(runner.destinations.map { URL(fileURLWithPath: $0).lastPathComponent }, ["out-1.m4a"])
+        XCTAssertEqual(runner.sources.map { URL(fileURLWithPath: $0).lastPathComponent }, ["source-1.wav"])
         XCTAssertEqual(service.queue.map(\.job.destinationURL), [jobs[0].destinationURL])
     }
 
@@ -747,6 +747,115 @@ final class ConversionServiceTests: XCTestCase {
         XCTAssertFalse(args.contains("-dither_method"))
     }
 
+    // MARK: - Containers that cannot hold a picture
+
+    func testPictureStreamIsNeverMappedForWAVOggOrOpus() throws {
+        let artwork = ArtworkAsset(source: .embedded, hash: "cover",
+                                   dimensions: ArtworkDimensions(width: 500, height: 500),
+                                   data: try makeImageData())
+        for format in [OutputFormat.wav, .ogg, .opus] {
+            for mode in ArtworkMode.allCases {
+                for metadata in [nil, ConversionMetadata(title: "T", artwork: artwork)] {
+                    let preset = ConversionPreset(id: "t", name: "t", outputFormat: format, bitrateKbps: nil,
+                                                  sampleRateHz: nil, channels: nil, artworkMode: mode)
+                    let service = try makeService(artworkPreparer: PassThroughArtworkPreparer(), presets: [preset])
+                    let job = ConversionJob(
+                        sourceURL: temporaryDirectory.appendingPathComponent("source.flac"),
+                        destinationURL: temporaryDirectory.appendingPathComponent("out.\(format.fileExtension)"),
+                        metadata: metadata)
+                    let queued = try service.enqueue([job], presetID: "t").first!
+                    let command = try service.preparedCommand(for: queued)
+
+                    let what = "\(format) \(mode) artwork: \(metadata != nil)"
+                    XCTAssertTrue(command.arguments.contains("-vn"), what)
+                    XCTAssertFalse(command.arguments.contains("-c:v"), what)
+                    XCTAssertFalse(command.arguments.contains("0:v?"), what)
+                    XCTAssertTrue(command.temporaryFiles.isEmpty, what)
+                }
+            }
+        }
+    }
+
+    func testAsWrittenDropsArtOnlyWhereTheContainerCannotHoldIt() {
+        let opus = ConversionPreset(id: "o", name: "t", outputFormat: .opus, bitrateKbps: 160,
+                                    sampleRateHz: nil, channels: nil, artworkMode: .preserve)
+        XCTAssertEqual(opus.asWritten.artworkMode, ArtworkMode.none)
+        XCTAssertEqual(opus.asWritten.bitrateKbps, 160)
+        let flac = ConversionPreset(id: "f", name: "t", outputFormat: .flac, bitrateKbps: nil,
+                                    sampleRateHz: nil, channels: nil, artworkMode: .preserve)
+        XCTAssertEqual(flac.asWritten, flac)
+    }
+
+    // MARK: - Writing the destination
+
+    private func folderContents() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: temporaryDirectory.path)
+            .filter { $0 != fakeFFmpegURL.lastPathComponent }
+            .sorted()
+    }
+
+    private func runWriting(status: Int32, source: URL, destination: URL) throws
+        -> (result: ConversionExecutionResult, runner: WritingRunner) {
+        let runner = WritingRunner(status: status)
+        let service = try makeService(artworkPreparer: PassThroughArtworkPreparer(), commandRunner: runner)
+        let result = service.runSingle(ConversionJob(sourceURL: source, destinationURL: destination),
+                                       preset: .ipodAAC(bitrate: 192))
+        return (result, runner)
+    }
+
+    func testASuccessfulRunReplacesTheDestinationFromATemporaryFile() throws {
+        let destination = temporaryDirectory.appendingPathComponent("out.m4a")
+        try Data("old".utf8).write(to: destination)
+
+        let run = try runWriting(status: 0, source: temporaryDirectory.appendingPathComponent("source.wav"),
+                                 destination: destination)
+
+        XCTAssertEqual(run.result.status, .completed)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
+        XCTAssertEqual(try folderContents(), ["out.m4a"])
+        let arguments = try XCTUnwrap(run.runner.runs.first)
+        XCTAssertEqual(Array(arguments.suffix(3).dropLast()), ["-f", "ipod"])
+        let written = URL(fileURLWithPath: try XCTUnwrap(arguments.last)).lastPathComponent
+        XCTAssertTrue(written.hasPrefix(".cratedigger-convert-"), written)
+        XCTAssertTrue(written.hasSuffix(".cdtmp"), written)
+    }
+
+    func testAFailedRunLeavesTheDestinationAsItWas() throws {
+        let destination = temporaryDirectory.appendingPathComponent("out.m4a")
+        try Data("old".utf8).write(to: destination)
+
+        let run = try runWriting(status: 1, source: temporaryDirectory.appendingPathComponent("source.wav"),
+                                 destination: destination)
+
+        XCTAssertEqual(run.result.status, .failed)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("old".utf8))
+        XCTAssertEqual(try folderContents(), ["out.m4a"])
+    }
+
+    func testAFailedRunLeavesNoFileBehind() throws {
+        let run = try runWriting(status: 1, source: temporaryDirectory.appendingPathComponent("source.wav"),
+                                 destination: temporaryDirectory.appendingPathComponent("out.m4a"))
+
+        XCTAssertEqual(run.result.status, .failed)
+        XCTAssertEqual(try folderContents(), [])
+    }
+
+    func testADestinationThatIsTheSourceIsRefused() throws {
+        let source = temporaryDirectory.appendingPathComponent("song.m4a")
+        try Data("original".utf8).write(to: source)
+        let link = temporaryDirectory.appendingPathComponent("link", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: temporaryDirectory)
+
+        for destination in [source, link.appendingPathComponent("song.m4a")] {
+            let run = try runWriting(status: 0, source: source, destination: destination)
+
+            XCTAssertEqual(run.result.status, .failed, destination.path)
+            XCTAssertEqual(run.result.log, ConversionService.sameFileLogMessage)
+            XCTAssertTrue(run.runner.runs.isEmpty, "ffmpeg is never started")
+            XCTAssertEqual(try Data(contentsOf: source), Data("original".utf8))
+        }
+    }
+
     private func makeService(
         artworkPreparer: ArtworkPreparing,
         presets: [ConversionPreset] = ConversionPreset.defaultPresets,
@@ -840,9 +949,39 @@ private struct ArgPair: Hashable {
     let value: String
 }
 
+/// What a successful ffmpeg leaves: a file at its last argument.
+private func writeOutput(_ arguments: [String], _ contents: String = "new") throws {
+    try Data(contents.utf8).write(to: URL(fileURLWithPath: arguments.last ?? ""))
+}
+
+/// The job's source: the path after `-i`.
+private func inputPath(_ arguments: [String]) -> String {
+    guard let flag = arguments.firstIndex(of: "-i"), flag + 1 < arguments.count else { return "" }
+    return arguments[flag + 1]
+}
+
+/// Writes a file where it is told to (partial or not), then exits with `status`.
+private final class WritingRunner: CommandRunning, @unchecked Sendable {
+    private let status: Int32
+    private let lock = NSLock()
+    private var recorded: [[String]] = []
+    var runs: [[String]] { lock.withLock { recorded } }
+
+    init(status: Int32) {
+        self.status = status
+    }
+
+    func run(executableURL: URL, arguments: [String]) throws -> CommandOutput {
+        lock.withLock { recorded.append(arguments) }
+        try writeOutput(arguments)
+        return CommandOutput(terminationStatus: status, standardOutput: "", standardError: "")
+    }
+}
+
 private struct StubCommandRunner: CommandRunning {
     func run(executableURL: URL, arguments: [String]) throws -> CommandOutput {
-        CommandOutput(terminationStatus: 0, standardOutput: "ok", standardError: "")
+        try writeOutput(arguments)
+        return CommandOutput(terminationStatus: 0, standardOutput: "ok", standardError: "")
     }
 }
 
@@ -850,19 +989,20 @@ private struct StubCommandRunner: CommandRunning {
 /// sleeps briefly and fails, the rest return immediately.
 private struct DelayingSelectiveFailureRunner: CommandRunning {
     func run(executableURL: URL, arguments: [String]) throws -> CommandOutput {
-        let destination = arguments.last ?? ""
-        if destination.contains("out-0") {
+        let source = inputPath(arguments)
+        if source.contains("source-0") {
             Thread.sleep(forTimeInterval: 0.3)
         }
-        if destination.contains("out-1") {
+        if source.contains("source-1") {
             Thread.sleep(forTimeInterval: 0.15)
             return CommandOutput(terminationStatus: 1, standardOutput: "", standardError: "boom out-1")
         }
+        try writeOutput(arguments)
         return CommandOutput(terminationStatus: 0, standardOutput: "", standardError: "ffmpeg noise")
     }
 }
 
-/// Records every output path it is asked to write, and fails the one whose
+/// Records every source it is asked to convert, and fails the one whose
 /// path contains `failing`.
 private final class RecordingFailingRunner: CommandRunning, @unchecked Sendable {
     private let failing: String?
@@ -873,16 +1013,17 @@ private final class RecordingFailingRunner: CommandRunning, @unchecked Sendable 
         self.failing = failing
     }
 
-    var destinations: [String] {
+    var sources: [String] {
         lock.withLock { recorded }
     }
 
     func run(executableURL: URL, arguments: [String]) throws -> CommandOutput {
-        let destination = arguments.last ?? ""
-        lock.withLock { recorded.append(destination) }
-        if let failing, destination.contains(failing) {
+        let source = inputPath(arguments)
+        lock.withLock { recorded.append(source) }
+        if let failing, source.contains(failing) {
             return CommandOutput(terminationStatus: 1, standardOutput: "", standardError: "boom \(failing)")
         }
+        try writeOutput(arguments)
         return CommandOutput(terminationStatus: 0, standardOutput: "", standardError: "")
     }
 }

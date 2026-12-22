@@ -118,7 +118,8 @@ public struct AudioEncodingSettings: Hashable, Codable, Sendable {
         }
     }
 
-    static func kilohertz(_ hz: Int) -> String {
+    /// A sample rate as the app prints it: "48 kHz", "44.1 kHz".
+    public static func kilohertz(_ hz: Int) -> String {
         hz % 1000 == 0
             ? "\(hz / 1000) kHz"
             : String(format: "%.1f kHz", Double(hz) / 1000.0)

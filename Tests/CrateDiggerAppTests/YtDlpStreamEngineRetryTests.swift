@@ -54,6 +54,22 @@ final class YtDlpStreamEngineRetryTests: XCTestCase {
                        "the user should not see a failure while a retry is pending")
     }
 
+    /// The player follows `onError` with a failed state; that must not show
+    /// the failure the retry is about to clear.
+    func testTheFailedStateAfterAnErrorIsLeftToTheRetry() async {
+        let (engine, _, player) = makeEngine()
+        var states: [RadioEngineState] = []
+        engine.onStateChange = { states.append($0) }
+
+        engine.play(stream)
+        await settle()
+        player.onError?("HTTP 403")
+        player.onStateChange?(.failed(message: "HTTP 403"))
+        await settle()
+
+        XCTAssertFalse(states.contains { if case .failed = $0 { return true } else { return false } })
+    }
+
     func testSecondPlaybackFailureSurfacesToTheUser() async {
         let (engine, runner, player) = makeEngine()
         var states: [RadioEngineState] = []
@@ -139,6 +155,7 @@ private final class FakePlayer: PlaybackServiceProtocol {
     func removeFromQueue(at offsets: IndexSet) -> IndexSet { [] }
     func moveInQueue(from source: Int, to destination: Int) {}
     func reorderQueue(_ order: [Int]) -> Int? { nil }
+    func repointQueue(_ moves: [String: String]) {}
     var upNext: ArraySlice<PlaybackQueueItem> { queue[0..<0] }
     func play() {}
     func pause() {}

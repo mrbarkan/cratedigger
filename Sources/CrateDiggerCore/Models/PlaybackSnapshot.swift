@@ -29,6 +29,12 @@ public struct PlaybackSnapshot: Codable, Equatable, Sendable {
         self.sourceKey = sourceKey
     }
 
+    /// Follows files that have moved; `moves` maps a saved path to where that
+    /// file is now.
+    public mutating func repoint(_ moves: [String: String]) {
+        paths = paths.map { moves[$0] ?? $0 }
+    }
+
     public struct Resolved: Equatable, Sendable {
         public let tracks: [LoadedTrack]
         public let currentIndex: Int

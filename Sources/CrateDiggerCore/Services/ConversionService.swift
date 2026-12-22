@@ -161,6 +161,40 @@ public struct PreparedConversionCommand: Sendable {
     }
 }
 
+public extension OutputFormat {
+    /// Whether ffmpeg can put a cover picture in this format's file. The WAV,
+    /// Ogg and Opus muxers refuse a picture stream and fail the whole job.
+    var carriesPicture: Bool {
+        switch self {
+        case .wav, .ogg, .opus: return false
+        case .mp3, .aac, .alac, .flac, .aiff: return true
+        }
+    }
+}
+
+public extension ConversionPreset {
+    /// This preset with the art mode its container can actually take: what
+    /// ffmpeg is given, and what a record of the written file must assume.
+    var asWritten: ConversionPreset {
+        guard !outputFormat.carriesPicture else { return self }
+        return ConversionPreset(
+            id: id,
+            name: name,
+            outputFormat: outputFormat,
+            bitrateKbps: bitrateKbps,
+            sampleRateHz: sampleRateHz,
+            channels: channels,
+            constantBitrate: constantBitrate,
+            deviceProfile: deviceProfile,
+            tagMode: tagMode,
+            artworkMode: .none,
+            artworkMaxDimension: artworkMaxDimension,
+            bitDepth: bitDepth,
+            flacCompressionLevel: flacCompressionLevel
+        )
+    }
+}
+
 private struct CommandInputSection: Sendable {
     let arguments: [String]
     let outputMappingArguments: [String]
@@ -367,6 +401,9 @@ public final class ConversionService {
         return orderedResults
     }
 
+    /// The ffmpeg command for this job, its destination the last argument.
+    /// Running it goes through `runSingle`/`runQueuedJobs`, which has ffmpeg
+    /// write a temporary file beside the destination first.
     public func preparedCommand(for queued: QueuedConversion) throws -> PreparedConversionCommand {
         let globalArguments: [String] = [
             "-hide_banner",
@@ -413,9 +450,10 @@ public final class ConversionService {
         var warning: String?
         var temporaryFiles: [URL] = []
         var hasVideoMapping = false
+        let artworkMode = queued.preset.asWritten.artworkMode
 
         if let artwork = queued.job.metadata?.artwork {
-            switch queued.preset.artworkMode {
+            switch artworkMode {
             case .none:
                 outputMappingArguments.append(contentsOf: ["-map", "0:a:0"])
             case .preserve:
@@ -462,7 +500,7 @@ public final class ConversionService {
                 }
             }
         } else {
-            switch queued.preset.artworkMode {
+            switch artworkMode {
             case .preserve:
                 outputMappingArguments.append(contentsOf: [
                     "-map", "0:a:0",
@@ -527,15 +565,33 @@ public final class ConversionService {
                 log: Self.cancelledLogMessage
             )
         }
+        let destination = queued.job.destinationURL
+        if Self.isSameFile(queued.job.sourceURL, destination) {
+            return ConversionExecutionResult(
+                queuedID: queued.id,
+                status: .failed,
+                warning: nil,
+                log: Self.sameFileLogMessage
+            )
+        }
         do {
             let command = try preparedCommand(for: queued)
             defer {
                 cleanupTemporaryFiles(command.temporaryFiles)
             }
-            try ensureOutputDirectoryExists(for: queued.job.destinationURL)
+            try ensureOutputDirectoryExists(for: destination)
 
-            let output = try commandRunner.run(executableURL: command.executableURL, arguments: command.arguments)
+            // ffmpeg writes a hidden temporary file beside the destination, so
+            // a failed or interrupted run leaves whatever was there untouched.
+            let partial = MetadataEditorService.temporaryURL(beside: destination, purpose: "convert")
+            defer { try? fileManager.removeItem(at: partial) }
+            let arguments = command.arguments.dropLast()
+                + MetadataEditorService.outputFormatArguments(for: destination)
+                + [partial.path]
+
+            let output = try commandRunner.run(executableURL: command.executableURL, arguments: Array(arguments))
             if output.terminationStatus == 0 {
+                try Self.move(partial, onto: destination)
                 return ConversionExecutionResult(
                     queuedID: queued.id,
                     status: .completed,
@@ -561,6 +617,32 @@ public final class ConversionService {
                 warning: nil,
                 log: error.localizedDescription
             )
+        }
+    }
+
+    static let sameFileLogMessage =
+        "The output would replace the source file. Choose another output folder or format."
+
+    /// The same file on disk under any spelling: another letter case on a
+    /// case-insensitive volume, or a path through a symlink.
+    private static func isSameFile(_ first: URL, _ second: URL) -> Bool {
+        func identifier(_ url: URL) -> NSObjectProtocol? {
+            try? url.resolvingSymlinksInPath()
+                .resourceValues(forKeys: [.fileResourceIdentifierKey])
+                .fileResourceIdentifier
+        }
+        guard let one = identifier(first), let other = identifier(second) else { return false }
+        return one.isEqual(other)
+    }
+
+    /// `rename(2)`: replaces an existing destination in one step.
+    private static func move(_ partial: URL, onto destination: URL) throws {
+        guard rename(partial.path, destination.path) == 0 else {
+            let reason = String(cString: strerror(errno))
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [
+                NSLocalizedDescriptionKey:
+                    "Couldn't save the converted file (\(reason)). Check the output folder and convert again."
+            ])
         }
     }
 

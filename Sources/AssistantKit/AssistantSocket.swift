@@ -307,14 +307,18 @@ public final class AssistantSocketClient: @unchecked Sendable {
             try AssistantSocket.writeAll(line, to: fd)
         }
         // A failure after the write is not retried: the app may have acted.
-        guard let reply = try reader?.next() else {
+        do {
+            guard let reply = try reader?.next() else { throw AssistantSocketError.closed }
+            guard let result = try? JSONDecoder().decode(MCPToolResult.self, from: reply) else {
+                throw AssistantSocketError.badReply
+            }
+            return result
+        } catch {
+            // A reply that arrives late, after a timeout say, would be read as
+            // the answer to the next call.
             disconnect()
-            throw AssistantSocketError.closed
+            throw error
         }
-        guard let result = try? JSONDecoder().decode(MCPToolResult.self, from: reply) else {
-            throw AssistantSocketError.badReply
-        }
-        return result
     }
 
     private func connect() throws {

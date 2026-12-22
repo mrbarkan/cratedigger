@@ -126,9 +126,12 @@ final class AcoustIDClientTests: XCTestCase {
         XCTAssertEqual(AcoustIDClient.rankReleases(ballots).first, "album")
     }
 
-    func testRankingIsDeterministicOnATie() {
-        let ballots = [[recording("r1", ["first", "second"])]]
-        XCTAssertEqual(AcoustIDClient.rankReleases(ballots), AcoustIDClient.rankReleases(ballots))
+    func testATiedVoteKeepsAcoustIDsOwnOrder() {
+        let releases = (1...12).map { "release-\($0)" }
+        let ballots = [
+            [recording("r1", Array(releases.prefix(8))), recording("r1-alt", Array(releases.suffix(6)))]
+        ]
+        XCTAssertEqual(AcoustIDClient.rankReleases(ballots), releases)
     }
 
     func testEmptyReleaseIDsNeverBecomeCandidates() {

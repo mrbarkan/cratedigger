@@ -82,27 +82,3 @@ public enum PodBoxFolderYear {
         character.isASCII && character.isNumber
     }
 }
-
-/// A folder name the player reads as one disc of an album.
-public enum PodBoxDiscFolder {
-    /// `cd`, `disc` or `disk` in any case, then any of space `-` `_` `.`,
-    /// then one or more ASCII digits and nothing else.
-    public static func isDiscFolder(_ name: String) -> Bool {
-        PodBoxArtLookup.isDiscFolder(name)
-    }
-}
-
-public enum PodBoxLayoutNotes {
-    /// Folder names the player would read with a year the tag does not
-    /// carry (`1999` by Prince, tagged 1982), from each folder's last path
-    /// component. A folder whose tag has no year counts as different.
-    /// Folders come back as given, in order.
-    public static func misreadYears(plannedAlbumFolders: [(folder: String, tagYear: Int?)])
-        -> [(folder: String, parsed: Int, tag: Int?)] {
-        plannedAlbumFolders.compactMap { entry in
-            let name = entry.folder.split(separator: "/").last.map(String.init) ?? entry.folder
-            guard let parsed = PodBoxFolderYear.parse(name), parsed != entry.tagYear else { return nil }
-            return (entry.folder, parsed, entry.tagYear)
-        }
-    }
-}

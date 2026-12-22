@@ -780,7 +780,7 @@ private struct RecordSubTrackRow: View {
 
     private func durationString(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "—" }
-        return seconds.asClock
+        return seconds.asClockHMS
     }
 }
 

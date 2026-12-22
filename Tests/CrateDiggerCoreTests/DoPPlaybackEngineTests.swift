@@ -61,6 +61,22 @@ final class DoPPlaybackEngineTests: XCTestCase {
         XCTAssertEqual(levels.right, 0, accuracy: 0.01)
     }
 
+    /// A partly copied file must be refused before the render thread reads it,
+    /// so the service can fall back to the PCM path.
+    func testAFileShorterThanItsHeaderSaysFailsToLoad() throws {
+        let url = try makeDSF()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: handle.seekToEnd() - 1)
+        try handle.close()
+
+        let engine = DoPPlaybackEngine()
+        let failed = expectation(description: "failed")
+        engine.onItemFailed = { _ in failed.fulfill() }
+        engine.replaceCurrentItem(url: url)
+        wait(for: [failed], timeout: 5)
+    }
+
     func testFailedLoadFiresOnItemFailed() {
         let engine = DoPPlaybackEngine()
         let failed = expectation(description: "failed")

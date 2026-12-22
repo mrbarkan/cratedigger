@@ -157,7 +157,7 @@ struct InspectorPane: View {
                     .foregroundStyle(isNowPlaying ? theme.ink : theme.ink2)
                     .lineLimit(1)
                 Spacer()
-                Text(loaded.track.durationSeconds > 0 ? loaded.track.durationSeconds.asClock : "--:--")
+                Text(loaded.track.durationSeconds > 0 ? loaded.track.durationSeconds.asClockHMS : "--:--")
                     .font(CarbonFont.mono(9))
                     .foregroundStyle(theme.ink4)
             }

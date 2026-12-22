@@ -25,7 +25,12 @@ extension LibraryViewModel {
         center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.playbackState != .playing else { return }
-                self.togglePlayPause()
+                // Play means play: a toggle would hold a track still loading.
+                if !self.isStreamActive, self.playbackState == .loading {
+                    self.playback.play()
+                } else {
+                    self.togglePlayPause()
+                }
             }
             return .success
         }

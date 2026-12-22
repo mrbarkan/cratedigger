@@ -36,6 +36,12 @@ public final class MetadataEditorService: @unchecked Sendable {
             try writeMetadata(to: fileURL, metadata: metadata, keepEmbeddedArtwork: true)
             return false
         } catch {
+            // ffmpeg cannot write a cover into Ogg, Opus or AAC, so here the
+            // retry below would strip a perfectly good one.
+            if ["ogg", "opus", "adts"].contains(Self.outputMuxer(for: fileURL)) {
+                throw NSError(domain: "MetadataEditorService", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    "“\(fileURL.lastPathComponent)” was left unchanged. If it has a cover inside, its tags can't be saved without losing that cover. (\(error.localizedDescription))"])
+            }
             // A file whose embedded cover is malformed — JPEG bytes stored under
             // the PNG codec is the common one — can't be remuxed with its picture
             // stream, and the whole tag write fails. The cover is already broken,
@@ -64,12 +70,19 @@ public final class MetadataEditorService: @unchecked Sendable {
         if keepEmbeddedArtwork { arguments.append(contentsOf: ["-map", "0:v?"]) }
         arguments.append(contentsOf: ["-c", "copy", "-map_metadata", "0"])
 
+        // Ogg and Opus keep their tags on the audio stream, which -c copy
+        // carries over, and a global -metadata does not override them.
+        let tagsAudioStream = ["ogg", "opus"].contains(Self.outputMuxer(for: fileURL))
+
         func add(_ key: String, _ value: String?) {
             // In ffmpeg, passing an empty string or null for metadata key deletes it.
             // Sanitized because a NUL here takes the whole app down (see
             // MetadataNormalization.sanitizedTagValue).
             let val = MetadataNormalization.sanitizedTagValue(value ?? "")
             arguments.append(contentsOf: ["-metadata", "\(key)=\(val)"])
+            if tagsAudioStream {
+                arguments.append(contentsOf: ["-metadata:s:a:0", "\(key)=\(val)"])
+            }
         }
 
         if let title = metadata.title { add("title", title) }
@@ -127,6 +140,10 @@ public final class MetadataEditorService: @unchecked Sendable {
     }
 
     public func embedArtwork(to fileURL: URL, imageURL: URL) throws {
+        if Self.outputMuxer(for: fileURL) == "adts" {
+            throw NSError(domain: "MetadataEditorService", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                "Couldn't embed the artwork — an .aac file can't hold a cover. Convert it to M4A first, then add the artwork."])
+        }
         let tempURL = Self.temporaryURL(beside: fileURL, purpose: "art-edit")
 
         var arguments = [
@@ -210,6 +227,7 @@ public final class MetadataEditorService: @unchecked Sendable {
     /// extension and ffmpeg guesses, as it always did).
     static func outputMuxer(for fileURL: URL) -> String? {
         switch fileURL.pathExtension.lowercased() {
+        case "aac": return "adts"
         case "m4a", "m4b", "m4v": return "ipod"
         case "mp4": return "mp4"
         case "mov": return "mov"
@@ -227,7 +245,22 @@ public final class MetadataEditorService: @unchecked Sendable {
     }
 
     static func outputFormatArguments(for fileURL: URL) -> [String] {
-        outputMuxer(for: fileURL).map { ["-f", $0] } ?? []
+        guard let muxer = outputMuxer(for: fileURL) else { return [] }
+        // ffmpeg's AIFF and ADTS (.aac) muxers drop every ID3 tag unless asked.
+        return ["aiff", "adts"].contains(muxer) ? ["-f", muxer, "-write_id3v2", "1"] : ["-f", muxer]
+    }
+
+    /// The tags in `metadata` that a file of this type cannot hold through this
+    /// writer, by name, so the user can be told they are not in the file. A WAV
+    /// takes only what RIFF INFO has room for.
+    public static func unstorableFields(of metadata: ConversionMetadata, in fileURL: URL) -> [String] {
+        guard outputMuxer(for: fileURL) == "wav" else { return [] }
+        var names: [String] = []
+        if metadata.albumArtist?.isEmpty == false { names.append(MetadataRepairField.albumArtist.rawValue) }
+        if metadata.discNumber != nil { names.append(MetadataRepairField.discNumber.rawValue) }
+        if metadata.discTotal != nil { names.append(MetadataRepairField.discTotal.rawValue) }
+        if metadata.compilation == true { names.append("Compilation") }
+        return names
     }
 
     /// The original replaced by the rewritten file; the temporary file is

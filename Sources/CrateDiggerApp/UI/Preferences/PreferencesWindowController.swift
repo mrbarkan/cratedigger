@@ -254,7 +254,7 @@ private struct GeneralPreferencesView: View {
                         Button("Clean…") { cleanThumbnailCache() }
                     }
                 }
-                .help("Covers are stored with your music; this is only a thumbnail cache for fast, offline browsing. Cleaning it is always safe — thumbnails come back as you browse.")
+                .help("Covers stay in your music files; this is the thumbnail copy CrateDigger browses from. Cleaning it can leave albums without a cover until their files are scanned again: quit CrateDigger, open it again, then use Dig Crate on your music folder.")
             }
         }
         .formStyle(.grouped)
@@ -860,8 +860,8 @@ private struct AdvancedPreferencesView: View {
                         PreferencesStore.shared.betaUpdatesEnabled = newValue
                     }
                 Text(betaUpdates
-                     ? "Check for Updates now offers 2.0 betas, which are unfinished and can lose data. Turn this off to go back to stable releases."
-                     : "Off, so you are only ever offered finished releases. Turn it on to try 2.0 before it ships.")
+                     ? "Check for Updates now offers beta versions, which are unfinished and can lose data. Turn this off to go back to stable releases."
+                     : "Off, so you are only ever offered finished releases. Turn it on to try new versions before they ship.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -878,7 +878,7 @@ private struct AdvancedPreferencesView: View {
             Section("Reset") {
                 Button("Reset Preferences…") { showResetConfirmation = true }
                     .foregroundColor(.red)
-                Text("Clears window position, recent folders, output folder, custom tool paths, and all UI state. Library files are not touched.")
+                Text("Erases every setting, including your saved radio streams, album groups, device profiles and folder choices. Your music files are not touched.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -889,7 +889,17 @@ private struct AdvancedPreferencesView: View {
             Button("Reset", role: .destructive) { resetAll() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This affects only CrateDigger settings. Your music and converted files are not touched.")
+            Text("""
+                This permanently erases:
+                • saved radio streams
+                • album version groups and box sets
+                • external device profiles
+                • your Crates Index, Music Folder and Default Output choices, and recent folders. Your library looks empty until you choose the Crates Index folder again.
+                • custom EQ presets, keyboard shortcuts, crate order and ignored duplicates
+                • every other setting, including theme, views, conversion options, the play queue, tool paths, the Discogs token, beta updates, and your Subsonic server and account names
+
+                Your music and converted files, crates, playlists, ratings and play counts stay on disk.
+                """)
         }
     }
 

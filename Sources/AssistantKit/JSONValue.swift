@@ -64,7 +64,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
     /// accepted too, since refusing it would only cost a round trip.
     public var intValue: Int? {
         switch self {
-        case .number(let value) where value.rounded() == value: return Int(value)
+        case .number(let value): return Int(exactly: value)
         case .string(let value): return Int(value.trimmingCharacters(in: .whitespaces))
         default: return nil
         }

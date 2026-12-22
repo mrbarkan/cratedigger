@@ -138,9 +138,13 @@ extension LibraryViewModel: LibraryAssistantHost {
         guard !refuseWhileLibraryDisconnected() else {
             throw AssistantHostError(assistantWriteRefusal() ?? "The library can't be written right now.")
         }
-        let tracks = assistantTracksByID()
+        let tracks = libraryTracksByID()
         let updates = writes.compactMap { id, write in
-            tracks[id].map { (track: $0, metadata: write.values.applied(to: $0.metadata, fields: write.fields)) }
+            tracks[id].map {
+                (track: $0,
+                 metadata: write.values.applied(to: $0.metadata, fields: write.fields),
+                 fields: Set(write.fields.compactMap(MetadataRepairField.init(assistantName:))))
+            }
         }
         updateTracksMetadata(updates)
     }
@@ -154,8 +158,8 @@ extension LibraryViewModel: LibraryAssistantHost {
     func applyAssistantTagProposal(_ proposal: AssistantTagProposal, trackIDs: Set<UUID>) {
         assistantTagProposal = nil
         guard !trackIDs.isEmpty, !refuseWhileLibraryDisconnected() else { return }
-        let tracks = assistantTracksByID()
-        var updates: [(track: LoadedTrack, metadata: ConversionMetadata)] = []
+        let tracks = libraryTracksByID()
+        var updates: [(track: LoadedTrack, metadata: ConversionMetadata, fields: Set<MetadataRepairField>)] = []
         var edits: [AssistantChange.TagEdit] = []
         for item in proposal.items where trackIDs.contains(item.trackID) {
             guard let track = tracks[item.trackID] else { continue }
@@ -163,7 +167,9 @@ extension LibraryViewModel: LibraryAssistantHost {
             var after = before
             for field in item.changedFields { after.copy(field, from: item.proposed) }
             guard after != before else { continue }
-            updates.append((track, after.applied(to: track.metadata, fields: after.changedFields(from: before))))
+            let changed = after.changedFields(from: before)
+            updates.append((track, after.applied(to: track.metadata, fields: changed),
+                            Set(changed.compactMap(MetadataRepairField.init(assistantName:)))))
             edits.append(AssistantChange.TagEdit(trackID: item.trackID, before: before, after: after))
         }
         guard !updates.isEmpty else { return }
@@ -188,7 +194,9 @@ extension LibraryViewModel: LibraryAssistantHost {
         }
     }
 
-    private func assistantTracksByID() -> [UUID: LoadedTrack] {
+    /// Every local track by id, whichever source is on screen: what a write
+    /// that was reviewed or proposed earlier looks its tracks up in.
+    func libraryTracksByID() -> [UUID: LoadedTrack] {
         var tracks: [UUID: LoadedTrack] = [:]
         for track in currentTrackStore().allTracks + prepCrateTracks where tracks[track.track.id] == nil {
             tracks[track.track.id] = track

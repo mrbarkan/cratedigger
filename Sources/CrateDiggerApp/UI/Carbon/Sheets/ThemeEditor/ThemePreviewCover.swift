@@ -101,7 +101,7 @@ enum ThemePreviewCoverStore {
 
     /// The starter album's cover, from whichever resource bundle holds it
     /// (not `Bundle.module`, which traps in a packaged app; see
-    /// `Bundle.crateDiggerResources`).
+    /// `Bundle.crateDiggerResourceBundles`).
     private static func sampleCoverURL() -> URL? {
         if let sampleCoverOverride { return sampleCoverOverride }
         for bundle in Bundle.crateDiggerSearchBundles {

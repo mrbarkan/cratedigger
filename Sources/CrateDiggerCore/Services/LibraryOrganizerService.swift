@@ -75,8 +75,8 @@ public final class LibraryOrganizerService {
 
         let commonAncestor = organiseByAlbumArtist ? nil : commonAncestorDirectory(for: tracks.map { $0.track.fileURL })
 
-        var processedPairs: Set<String> = []
-        var uniqueSourceDirs: Set<URL> = []
+        // Every folder a file was transferred out of, and the folders it was filed into.
+        var filedInto: [String: Set<String>] = [:]
 
         for track in tracks {
             let fileURL = track.track.fileURL
@@ -183,17 +183,7 @@ public final class LibraryOrganizerService {
                         try fileManager.copyItem(at: fileURL, to: uniqueTargetURL)
                     } else {
                         try fileManager.moveItem(at: fileURL, to: uniqueTargetURL)
-                        // Clean up empty parent directories of the original file
-                        var originalDir = fileURL.deletingLastPathComponent()
-                        while originalDir.path.hasPrefix(destinationFolder.path) || originalDir.pathComponents.count > 3 {
-                            let contents = try? fileManager.contentsOfDirectory(atPath: originalDir.path)
-                            if let contents, contents.isEmpty {
-                                try? fileManager.removeItem(at: originalDir)
-                                originalDir = originalDir.deletingLastPathComponent()
-                            } else {
-                                break
-                            }
-                        }
+                        removeEmptyDirectories(from: fileURL.deletingLastPathComponent(), keeping: destinationFolder)
                     }
                 } catch {
                     // A failed move leaves the file at its source, so the
@@ -208,12 +198,9 @@ public final class LibraryOrganizerService {
                 // Copy supporting files (artwork, cue sheets, booklets, logs)
                 let sourceDir = fileURL.deletingLastPathComponent()
                 let sourceDirPath = sourceDir.standardizedFileURL.path
-                let pairKey = "\(sourceDirPath) -> \(targetDir.standardizedFileURL.path)"
-                if !processedPairs.contains(pairKey) {
-                    processedPairs.insert(pairKey)
+                if filedInto[sourceDirPath, default: []].insert(targetDir.standardizedFileURL.path).inserted {
                     copySupportingFiles(from: sourceDir, to: targetDir)
                     writeAutoManifestIfMissing(in: targetDir)
-                    uniqueSourceDirs.insert(sourceDir)
                 }
             }
 
@@ -230,21 +217,14 @@ public final class LibraryOrganizerService {
         }
 
         if !copyOnly {
-            for sourceDir in uniqueSourceDirs {
-                if fileManager.fileExists(atPath: sourceDir.path), !hasAnyAudioFiles(in: sourceDir) {
-                    try? fileManager.removeItem(at: sourceDir)
-                    
-                    // Clean up empty parent directories
-                    var parent = sourceDir.deletingLastPathComponent()
-                    while parent.pathComponents.count > 3 {
-                        if let contents = try? fileManager.contentsOfDirectory(atPath: parent.path), contents.isEmpty {
-                            try? fileManager.removeItem(at: parent)
-                            parent = parent.deletingLastPathComponent()
-                        } else {
-                            break
-                        }
-                    }
-                }
+            // Deepest first, so a disc folder is gone before its album folder is judged.
+            for (sourcePath, targetPaths) in filedInto.sorted(by: { $0.key > $1.key }) {
+                let sourceDir = URL(fileURLWithPath: sourcePath, isDirectory: true)
+                let targetDirs = targetPaths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                guard !holds(destinationFolder, sourceDir),
+                      isSafeToRemove(sourceDir, filedInto: targetDirs) else { continue }
+                try? fileManager.removeItem(at: sourceDir)
+                removeEmptyDirectories(from: sourceDir.deletingLastPathComponent(), keeping: destinationFolder)
             }
         }
 
@@ -270,8 +250,6 @@ public final class LibraryOrganizerService {
             return
         }
 
-        let audioExtensions: Set<String> = ["mp3", "aac", "m4a", "flac", "wav", "aiff", "ogg", "opus", "caf"]
-
         for item in contents {
             let isDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             
@@ -287,7 +265,7 @@ public final class LibraryOrganizerService {
                 }
             } else {
                 let ext = item.pathExtension.lowercased()
-                if !audioExtensions.contains(ext) {
+                if !LibraryScanService.knownAudioExtensions.contains(ext) {
                     let destFile = targetDir.appendingPathComponent(item.lastPathComponent)
                     if !fileManager.fileExists(atPath: destFile.path) {
                         copySupporting(item, to: destFile)
@@ -315,19 +293,66 @@ public final class LibraryOrganizerService {
         }
     }
 
-    private func hasAnyAudioFiles(in dir: URL) -> Bool {
-        let enumerator = fileManager.enumerator(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])
-        let audioExtensions: Set<String> = ["mp3", "aac", "m4a", "flac", "wav", "aiff", "ogg", "opus", "caf"]
-        
-        while let fileURL = enumerator?.nextObject() as? URL {
-            let isDirectory = (try? fileURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if !isDirectory {
-                let ext = fileURL.pathExtension.lowercased()
-                if audioExtensions.contains(ext) {
-                    return true
-                }
+    // MARK: - Removing emptied source folders
+
+    /// Removes `directory`, and then each parent, for as long as they are truly empty.
+    private func removeEmptyDirectories(from directory: URL, keeping destination: URL) {
+        var current = directory
+        while current.pathComponents.count > 3,
+              !holds(destination, current),
+              (try? fileManager.contentsOfDirectory(atPath: current.path))?.isEmpty == true {
+            try? fileManager.removeItem(at: current)
+            current = current.deletingLastPathComponent()
+        }
+    }
+
+    /// Whether `directory` is the destination folder or contains it.
+    private func holds(_ destination: URL, _ directory: URL) -> Bool {
+        isSameItem(directory, destination) || FolderContainment.contains(destination, in: directory)
+    }
+
+    /// Whether a source folder can be deleted after a move without losing
+    /// anything: everything left in it is `.DS_Store` or already sits, byte for
+    /// byte and under the same name, in a folder its files were filed into.
+    /// Audio anywhere below it, a hidden file that is not our artwork manifest,
+    /// or anything that can't be read keeps the folder.
+    private func isSafeToRemove(_ sourceDir: URL, filedInto targetDirs: [URL]) -> Bool {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: sourceDir.path),
+              !holdsAudioOrIsUnreadable(sourceDir) else { return false }
+        // Two spellings (case, symlink) can reach one folder, and comparing it
+        // with itself would prove nothing.
+        let copyDirs = targetDirs.filter { !isSameItem($0, sourceDir) }
+        return names.allSatisfy { name in
+            if name == ".DS_Store" { return true }
+            guard !name.hasPrefix(".") || name == ArtworkManifest.fileName else { return false }
+            let path = sourceDir.appendingPathComponent(name).path
+            return copyDirs.contains {
+                fileManager.contentsEqual(atPath: path, andPath: $0.appendingPathComponent(name).path)
             }
         }
-        return false
+    }
+
+    private func holdsAudioOrIsUnreadable(_ directory: URL) -> Bool {
+        var unreadable = false
+        guard let enumerator = fileManager.enumerator(
+            at: directory, includingPropertiesForKeys: nil, options: [],
+            errorHandler: { _, _ in
+                unreadable = true
+                return false
+            }
+        ) else { return true }
+        while let item = enumerator.nextObject() as? URL {
+            if LibraryScanService.knownAudioExtensions.contains(item.pathExtension.lowercased()) { return true }
+        }
+        return unreadable
+    }
+
+    /// True also when either cannot be identified, so that doubt never deletes.
+    private func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+        func identifier(_ url: URL) -> NSObjectProtocol? {
+            try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        }
+        guard let left = identifier(lhs), let right = identifier(rhs) else { return true }
+        return left.isEqual(right)
     }
 }

@@ -37,6 +37,7 @@ extension LibraryViewModel {
     /// so everything queues as new and SYNC sorts it out against the device.
     @MainActor
     func stageForSync(profile: ExternalDeviceProfile, tracks rawTracks: [LoadedTrack]) {
+        guard syncingQueueProfileID != profile.id else { return showDeviceBusyAlert("Queue tracks") }
         guard let host = presentationHostViewController else { return }
         let existing = syncQueueStore.load(profileID: profile.id)
         let queuedPaths = Set(existing.map { $0.track.track.fileURL.path })
@@ -131,6 +132,7 @@ extension LibraryViewModel {
     @MainActor
     func restageWithCurrentSettings(trackIDs: Set<UUID>) {
         guard case .offlineDevice(let profileID) = currentSource else { return }
+        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Convert the tracks again") }
         var entries = syncQueueStore.load(profileID: profileID)
         var changed = false
         for i in entries.indices where trackIDs.contains(entries[i].track.track.id) && entries[i].isStaged {
@@ -165,14 +167,18 @@ extension LibraryViewModel {
     @MainActor
     func convertQueuedTransfers(profileID: UUID) {
         guard let host = presentationHostViewController else { return }
-        guard !isConversionRunning, deviceSyncProgress?.isRunning != true else { return }
+        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Convert the queue") }
+        guard !isConversionRunning, !isPreparingConversion, deviceSyncProgress?.isRunning != true else { return }
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }),
               // The profile's art mode decides what the baked files hold; a
               // folder cover is written onto the device by the sync itself.
               let preset = profile.transferSettings.conversionPreset
         else { return }
 
-        let entries = syncQueueStore.load(profileID: profileID)
+        let queued = syncQueueStore.load(profileID: profileID)
+        // The format may have changed since these were queued.
+        let entries = DeviceSyncQueuePlanner.retargeted(queued, toExtension: preset.outputExtension)
+        if entries != queued { syncQueueStore.save(entries, profileID: profileID) }
         let unbaked = entries.enumerated().filter { !$0.element.isStaged }
         guard !unbaked.isEmpty else { return }
 
@@ -198,7 +204,9 @@ extension LibraryViewModel {
             return
         }
 
+        isPreparingConversion = true
         Task { @MainActor in
+            defer { isPreparingConversion = false }
             // Artwork rides the queue as a hash, so the bytes have to come back
             // before ffmpeg can embed them.
             let hydrated = await tracksWithHydratedArtwork(unbaked.map(\.element.track))
@@ -267,7 +275,7 @@ extension LibraryViewModel {
     @MainActor
     func syncQueuedTransfers(profileID: UUID) {
         guard let host = presentationHostViewController else { return }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Sync") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Sync") }
         guard var profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
         let entries = syncQueueStore.load(profileID: profileID)
         guard !entries.isEmpty else { return }
@@ -279,7 +287,9 @@ extension LibraryViewModel {
             return
         }
 
+        syncingQueueProfileID = profileID
         Task { @MainActor in
+            defer { syncingQueueProfileID = nil }
             guard let mountedRoot = await resolveMountedRoot(for: &profile, presentingFrom: host) else { return }
             // The catalog reviewed and patched must be the volume written to.
             guard let device = mountedDevice(for: profile, at: mountedRoot) else { return }
@@ -468,7 +478,7 @@ extension LibraryViewModel {
                     DeviceCatalogStore.writtenTrack(
                         source: $0.source,
                         destination: $0.destinationURL,
-                        preset: preset,
+                        preset: preset?.asWritten,
                         writesFolderCoverArt: profile.usesFolderCoverArt
                     )
                 },
@@ -728,6 +738,20 @@ extension LibraryViewModel {
 
     // MARK: - Queue management
 
+    // Static because an extension cannot store; the app has one view model.
+    private static var syncingQueue: UUID?
+
+    /// The device whose queue a SYNC is working from, from the press until it
+    /// ends. The run holds its own copy of the queue and writes from the
+    /// staged files, so nothing may change that queue under it.
+    var syncingQueueProfileID: UUID? {
+        get { Self.syncingQueue }
+        set {
+            objectWillChange.send()
+            Self.syncingQueue = newValue
+        }
+    }
+
     /// PENDING badge test. Queue membership is a property of the file, not of
     /// where you happen to be browsing — a track waiting for the iPod reads as
     /// waiting in your library too.
@@ -745,6 +769,7 @@ extension LibraryViewModel {
     @MainActor
     func removeFromSyncQueue(trackIDs: Set<UUID>) {
         guard case .offlineDevice(let profileID) = currentSource else { return }
+        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Remove tracks from the queue") }
         var entries = syncQueueStore.load(profileID: profileID)
         let doomed = entries.filter { trackIDs.contains($0.track.track.id) }
         guard !doomed.isEmpty else { return }
@@ -802,6 +827,7 @@ extension LibraryViewModel {
 
     /// Drop a device's whole queue, staged bytes included.
     func clearSyncQueue(profileID: UUID) {
+        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Clear the queue") }
         syncQueueStore.remove(profileID: profileID)   // JSON + staging tree
         refreshSyncQueueCounts()
         // Only the offline view is built *from* the queue, so only it needs

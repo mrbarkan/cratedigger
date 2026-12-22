@@ -106,6 +106,18 @@ final class StreamResolverTests: XCTestCase {
         XCTAssertThrowsError(try r.resolve(stream(.video)))
     }
 
+    /// The runner's time limit ends yt-dlp with SIGTERM and no message.
+    func testATimedOutRunSaysSo() {
+        let runner = FakeRunner(CommandOutput(terminationStatus: SIGTERM, standardOutput: "", standardError: ""))
+        let r = StreamResolver(ytdlpURL: ytdlp, runner: runner)
+        XCTAssertThrowsError(try r.resolve(stream(.video))) { error in
+            guard case StreamResolverError.commandFailed(_, let detail) = error else {
+                return XCTFail("wrong error: \(error)")
+            }
+            XCTAssertTrue(detail.contains("timed out"), detail)
+        }
+    }
+
     func testADownloadedStreamResolvesToItsFileWithoutRunningYtDlp() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
         FileManager.default.createFile(atPath: file.path, contents: Data())

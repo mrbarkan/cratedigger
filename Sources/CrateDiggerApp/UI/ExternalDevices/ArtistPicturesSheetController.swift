@@ -402,9 +402,10 @@ final class ArtistPicturesSheetModel: ObservableObject {
         Task {
             let step = await library.applyArtistPictureEdits(edits, names: names, profileID: profileID,
                                                              changedNames: changed)
-            self.edits = [:]
+            // Picks that were not saved stay in the sheet.
+            if case .notSaved = step {} else { self.edits = [:] }
             switch step {
-            case .finished(let line):
+            case .finished(let line), .notSaved(let line):
                 footer = line
                 isApplying = false
                 await reloadFromDevice()

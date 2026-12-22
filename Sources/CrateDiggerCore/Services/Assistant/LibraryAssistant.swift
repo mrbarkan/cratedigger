@@ -288,7 +288,7 @@ public final class LibraryAssistant {
         var trackPlays: [(AssistantTrack, Int)] = []
         var artistPlays: [String: Int] = [:]
         var albumPlays: [AlbumFolderKey: Int] = [:]
-        for track in library.tracks {
+        for track in try scope(arguments, in: library) {
             let count = plays(track)
             guard count > 0 else { continue }
             trackPlays.append((track, count))

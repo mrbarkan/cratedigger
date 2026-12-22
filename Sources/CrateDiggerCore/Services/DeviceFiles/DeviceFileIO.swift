@@ -158,13 +158,6 @@ public extension DeviceFileIO {
         return hasher.finalize().hexString
     }
 
-    /// The whole AppleDouble proof for one file, read at the moment of asking:
-    /// `lstat` says a regular file, 26 bytes to 128 KB, and the first 8 bytes
-    /// are the header. The name is the caller's business.
-    static func isProvenAppleDouble(_ url: URL) -> Bool {
-        proveAppleDouble(url) != nil
-    }
-
     static func tempURL(for destination: URL) -> URL {
         destination.deletingLastPathComponent().appendingPathComponent(destination.lastPathComponent + tempSuffix)
     }
@@ -301,10 +294,12 @@ enum AppleDoubleRemoval: Equatable {
 }
 
 extension DeviceFileIO {
-    /// The proof, read from one descriptor: `lstat` a regular file of 26
-    /// bytes to 128 KB; opened without following a symlink or blocking on a
-    /// FIFO; `fstat` of that descriptor the same file, still regular and in
-    /// range; all its bytes read, the first 8 the AppleDouble header.
+    /// The whole AppleDouble proof for one file, read at the moment of asking
+    /// (the name is the caller's business), from one descriptor: `lstat` a
+    /// regular file of 26 bytes to 128 KB; opened without following a symlink
+    /// or blocking on a FIFO; `fstat` of that descriptor the same file, still
+    /// regular and in range; all its bytes read, the first 8 the AppleDouble
+    /// header.
     static func proveAppleDouble(_ url: URL) -> AppleDoubleProof? {
         var info = stat()
         guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,

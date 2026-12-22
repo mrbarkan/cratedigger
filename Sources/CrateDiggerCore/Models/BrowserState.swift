@@ -166,7 +166,8 @@ public struct BrowserState: Sendable, Equatable {
 
     /// A click in any column with modifier keys. Writes the anchor, moves the
     /// set here, and clears every anchor to the right: their populations just
-    /// changed, and `reanchor` puts them on the first row of the new ones.
+    /// changed, and `BrowserCascade.reanchored` puts them on the first row of
+    /// the new ones.
     /// - Parameter ordered: the column's row ids in display order, which is
     ///   what a shift-range is measured against.
     public mutating func select(column: Int, id: String, command: Bool, shift: Bool, ordered: [String]) {
@@ -250,30 +251,7 @@ public struct BrowserState: Sendable, Equatable {
         selectAll(column: column, ids: tracks.map { $0.track.id.uuidString })
     }
 
-    // MARK: - Re-anchoring and revealing
-
-    /// Point every anchor at something its column actually contains, and
-    /// trim the set to rows that are still on screen.
-    ///
-    /// An anchor that is still there stays; one that is not moves to the first
-    /// row of its column, left to right, so each column is re-derived under
-    /// the anchor the previous one settled on. The set keeps only ids its
-    /// column still shows and goes away when none are left: a selection you
-    /// cannot see is one that can still be converted, retagged or added to a
-    /// crate, which is the worst way to find out it survived.
-    ///
-    /// Returns the columns it computed on the way, so a caller that needs
-    /// them (the view model does) does not pay for the cascade twice.
-    @discardableResult
-    public mutating func reanchor(in index: LibraryIndex,
-                                  sorts: BrowserSorts? = nil,
-                                  context: FacetContext? = nil) -> [ColumnContent] {
-        let (settled, columns) = BrowserCascade.reanchored(
-            selection, view: view, in: index,
-            sorts: sorts ?? self.sorts, context: context ?? FacetContext(index: index))
-        selection = settled
-        return columns
-    }
+    // MARK: - Revealing
 
     /// The outside-in click — "Go to Current Song", the gallery, the condensed
     /// browser: every column's anchor comes from the track, and the set goes.

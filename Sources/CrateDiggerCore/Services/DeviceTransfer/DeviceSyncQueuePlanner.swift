@@ -232,6 +232,33 @@ public extension DeviceSyncQueuePlanner {
             .appendingPathComponent(copy.destinationURL.lastPathComponent)
     }
 
+    /// The queue with every unbaked entry's path under `ext`, the extension
+    /// the device's current format writes. The path is set when queuing and
+    /// ffmpeg picks its muxer from it, so a format changed since would fail
+    /// the bake. A baked entry keeps the path its file is at, and no two
+    /// entries end up on one path.
+    public static func retargeted(_ entries: [DeviceSyncQueueEntry],
+                                  toExtension ext: String) -> [DeviceSyncQueueEntry] {
+        func keeps(_ entry: DeviceSyncQueueEntry) -> Bool {
+            entry.isStaged
+                || (entry.destinationRelativePath as NSString).pathExtension.lowercased() == ext.lowercased()
+        }
+        var taken = Set(entries.filter(keeps).map { $0.destinationRelativePath.lowercased() })
+        return entries.map { entry in
+            guard !keeps(entry) else { return entry }
+            let stem = (entry.destinationRelativePath as NSString).deletingPathExtension
+            var path = "\(stem).\(ext)"
+            var number = 2
+            while !taken.insert(path.lowercased()).inserted {
+                path = "\(stem) (\(number)).\(ext)"
+                number += 1
+            }
+            var moved = entry
+            moved.destinationRelativePath = path
+            return moved
+        }
+    }
+
     /// One conversion on the way over, judged by its own result:
     /// `ConversionService.runSingle` into `conversionStagingURL`. Returns
     /// that file; the caller copies it through the door and removes it

@@ -48,7 +48,16 @@ final class DoPPlaybackEngine: PlaybackEngineProtocol {
             guard info.channelCount == 2, info.lsbFirst else {
                 throw DSFReadError.malformedHeader
             }
-            self.mapped = try Data(contentsOf: url, options: .mappedIfSafe)
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            // The render thread trusts the header's sample count, so a partly
+            // copied file is refused here and the PCM path takes it instead.
+            // Channel 1 of the last frame is the highest byte it reads.
+            let lastByte = info.dataByteCountPerChannel / 2 * 2 - 1
+            guard lastByte < 0
+                    || channelByteOffset(channelByteIndex: lastByte, channel: 1, info: info) < data.count else {
+                throw DSFReadError.malformedHeader
+            }
+            self.mapped = data
             self.info = info
             cursorLock.lock(); frameCursor = 0; cursorLock.unlock()
             DispatchQueue.main.async { self.onItemReady?() }

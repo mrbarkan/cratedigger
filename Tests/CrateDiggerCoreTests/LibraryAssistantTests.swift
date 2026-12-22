@@ -303,6 +303,13 @@ final class LibraryAssistantTests: XCTestCase {
         XCTAssertEqual(month["top_artists"]?.arrayValue?.first?["artist"], "Miles Davis")
     }
 
+    func testHistoryLeavesOutTracksThatAreOnlyInThePrepCrate() async throws {
+        host.stats[TrackStore.key(for: loose.track.fileURL)] = ListeningStats(playCount: 99, dateAdded: now)
+        let history = try json(await run(.listeningHistory))
+        XCTAssertEqual(history["top_tracks"]?.arrayValue?.compactMap { $0["id"] }, [id(bjork), id(miles1)])
+        XCTAssertEqual(history["total_plays"]?.intValue, 32)
+    }
+
     // MARK: - Filing into crates
 
     func testFilingCreatesCratesInOneUndoableStep() async throws {

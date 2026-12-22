@@ -64,10 +64,20 @@ public struct AudioFingerprintService: @unchecked Sendable {
 
     public func fingerprint(_ fileURL: URL) throws -> AudioFingerprint {
         let output = try runner.run(executableURL: fpcalcURL, arguments: Self.arguments(for: fileURL))
-        guard output.terminationStatus == 0 else {
-            throw AudioFingerprintError.commandFailed(output.terminationStatus, output.standardError)
+        let status = output.terminationStatus
+        let failure = AudioFingerprintError.commandFailed(status, output.standardError)
+        // 3 is fpcalc's "hit a decode error": a damaged frame or junk after the
+        // audio, usually with a complete fingerprint printed all the same.
+        guard status == 0 || status == 3 else { throw failure }
+        let parsed: (durationSeconds: Int, fingerprint: String)
+        do {
+            parsed = try Self.parse(output.standardOutput)
+        } catch where status == 3 {
+            throw failure
         }
-        let parsed = try Self.parse(output.standardOutput)
+        if status == 3 {
+            AppLog.library.warning("fpcalc hit a decode error in \(fileURL.lastPathComponent, privacy: .public); using its fingerprint")
+        }
         return AudioFingerprint(
             fileURL: fileURL,
             durationSeconds: parsed.durationSeconds,

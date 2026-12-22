@@ -80,6 +80,7 @@ extension LibraryViewModel {
     func startQueue(_ tracks: [LoadedTrack], at index: Int, sourceOrder: [UUID]? = nil) {
         guard !tracks.isEmpty else { return }
         if presentIfFileMissing(tracks[min(index, tracks.count - 1)]) { return }
+        stopRadio()
         oledView = .nowPlaying
         playingSource = currentSource
         playbackQueue = tracks
@@ -147,6 +148,7 @@ extension LibraryViewModel {
     func playFromQueue(trackID: UUID) {
         guard let index = playbackQueue.firstIndex(where: { $0.track.id == trackID }) else { return }
         if presentIfFileMissing(playbackQueue[index]) { return }
+        stopRadio()
         oledView = .nowPlaying
         playback.load(queue: playbackQueue.map(Self.queueItem), startIndex: index, autoPlay: true)
     }
