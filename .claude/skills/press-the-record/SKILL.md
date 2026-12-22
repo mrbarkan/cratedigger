@@ -17,15 +17,36 @@ the rest runs without further questions (it still stops on any failure).
 
 Never ask the user to pick a stage, a version or a build. Work them out from
 the rules below, which are the decisions the user actually made for every
-release from 1.0 to 2.3.2, and put the result in one list for a yes/no.
+release so far, and put the result in one list for a yes/no.
+
+### Where to press from
+
+Every branch carries its own copy of this skill and of `BETA_BRANCH`, and the
+copy on an old line is stale. The main checkout often sits on one. Before
+deciding anything:
+
+```bash
+git fetch origin --tags --quiet
+git worktree list
+# The open beta line: the highest vX.Y whose own script names itself.
+# Keep the braces: zsh reads $b:s as a modifier and the loop prints nothing.
+for b in $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/v*'); do
+  v=$(git show "${b}:scripts/update-appcast.sh" 2>/dev/null | sed -n 's/^BETA_BRANCH="\(.*\)"/\1/p')
+  [ "origin/$v" = "$b" ] && echo "$v"
+done | sort -V | tail -1
+```
+
+That branch is `BETA_BRANCH` everywhere below. If the current checkout is on an
+older `vX.Y`, press from the open line's worktree instead, read this skill from
+there, and name that worktree on the "From" line of the confirmation. Pressing
+from a retired line reuses build numbers and rewrites the beta feed with old
+entries.
 
 ### Gather
 
 ```bash
-git fetch origin --tags --quiet
 git branch --show-current
 grep -E 'static let (marketing|build|channel|channelOrdinal) ' Sources/CrateDiggerApp/AppVersion.swift
-grep '^BETA_BRANCH=' scripts/update-appcast.sh
 # Last GA anywhere, and the last release this branch contains
 git tag -l 'v[0-9]*' --sort=-version:refname | grep -vE -- '-(alpha|beta|rc)\.' | head -1
 git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD
@@ -52,28 +73,30 @@ A modifier the user gave wins, within the limits in the last column. Otherwise:
 | `BETA_BRANCH` | a beta | the next `beta` | `rc` turns it into RC 1 |
 | `BETA_BRANCH` | an RC, no `feat` since | `ga`, promoting the line into `main` | `rc` gives the next RC |
 | `BETA_BRANCH` | an RC, `feat` commits since | `beta` 1 of the next patch | |
-| any other branch (`v2.4`, `next/*`, `feat/*`) | anything | `alpha` | `beta` opens a new beta line here (see below); `ga` refused |
-| `v2`, `v2.1`, `v2.2` | | refuse: history only | |
+| any other branch (a new `vX.Y`, `next/*`, `feat/*`) | anything | `alpha` | `beta` opens a new beta line here (see below); `ga` refused |
+| a `vX.Y` older than the open beta line (`v2` to `v2.3` today) | | refuse: history only | |
 
 - **RC is never automatic.** Betas stay betas until the user says `rc`. Every
   RC so far went straight to GA, so after an RC the default is GA.
 - **New features after an RC restart the line** on the next patch: 2.3.0 RC 1
-  took Busy Signals and EQ presets and became 2.3.1 beta 1.
+  took Busy Signals and EQ presets and became 2.3.1 beta 1. The user can say
+  `rc` to keep the version instead, as they did for 2.4.0 RC 2 and RC 3.
 - **`beta` from a branch other than `BETA_BRANCH` opens a new beta line** on
   that branch. List it in the confirmation as "Opens beta line: `<old>` to
   `<branch>`" and do the step 9 flips before building.
 
 ### Version
 
-- **Build:** the current build + 1, always.
+- **Build:** the highest build on any line + 1, always. Builds never repeat
+  across branches, so check `main` and the beta branch, not only this one.
 - **Marketing**, unless the user named one:
 
 | Stage | Version | Precedent |
 |---|---|---|
 | `ga` on `main` | last GA + patch. Minor (`X.(Y+1).0`) when 10 or more `feat` commits are in the range | 2.0.1 to 2.0.5 and 2.2.1 to 2.2.3 carried 0 to 3 features; 2.1.0 carried 12 |
-| `ga` promotion | the beta line's version, unchanged | 2.2.4, 2.3.1 |
+| `ga` promotion | the beta line's version, unchanged | 2.2.4, 2.3.1, 2.4.0 |
 | next `beta` or `rc` | unchanged | 2.0.0 beta 2 to 9 |
-| `beta` 1 on a branch named `vX.Y` with no `X.Y` GA yet | `X.Y.0` | 2.2.0, 2.3.0 |
+| `beta` 1 on a branch named `vX.Y` with no `X.Y` GA yet | `X.Y.0` | 2.2.0, 2.3.0, 2.4.0 |
 | `beta` 1 after a GA on the same line | that GA + patch | 2.2.3, then 2.2.4 beta 1 |
 | `beta` 1 after an RC plus new features | the RC's version + patch | 2.3.0 RC 1, then 2.3.1 beta 1 |
 | `alpha` on `vX.Y` | `X.Y.0` | |
@@ -115,7 +138,7 @@ Press the record: <ver> <stage + ordinal> (build <b>)
 - Feeds: <feed on branch>, ...
 - Copy: CHANGELOG ## <ver><, README, website footer for GA>
 - Pushes: <branches>
-- Also: <side effects, e.g. "next/2.3.2's next alpha becomes 2.3.3", "Opens beta line: v2.3 to v2.4">
+- Also: <side effects, e.g. "next/2.3.2's next alpha becomes 2.3.3", "Opens beta line: v2.4 to v2.5">
 ```
 
 On "Press it", run steps 1 to 10 without asking again. On "Change something",
@@ -139,13 +162,12 @@ apply the user's change, show the list again, and ask again.
 
 **Alpha has its own feed, `appcast-nightly.xml`, and that feed must exist in
 the app before the first alpha ships.** An `ALPHA` build has to read the nightly
-feed, or it can never be offered the next alpha. The routing landed on `v2.4`
-for 2.4.0: `UpdateFeed.override` (`Updates/SoftwareUpdater.swift`) returns
+feed, or it can never be offered the next alpha. The routing shipped in 2.4.0,
+so `main` and anything cut from it has it: `UpdateFeed.override` (`Updates/SoftwareUpdater.swift`) returns
 `UpdateFeed.nightly` for `"ALPHA"`, and `UpdateFeedTests` pins it. Branches cut
-before that (`main` at 2.3.x, `v2.3`, `next/2.3.2` until it takes the change)
-still send *every* non-empty channel to the beta feed. So before an alpha,
+before that still send *every* non-empty channel to the beta feed. So before an alpha,
 check that the branch's `UpdateFeed` has `nightly`. If it doesn't, put "Needs
-the nightly feed routing from `v2.4` merged in first" under "Also" in the
+the nightly feed routing from `main` merged in first" under "Also" in the
 confirmation, and merge it on "Press it". Never ship an alpha into the beta
 feed as a stand-in, because that offers it to every beta tester.
 `scripts/update-appcast.sh` accepts `--appcast website/appcast-nightly.xml` from
@@ -154,67 +176,43 @@ any branch except `main`, which it refuses, and stages it in
 
 ### Where the lines stand
 
-- **2.3.4 shipped GA on 2026-11-18 (build 120)**, promoted from `v2.3` straight
-  from beta 3 (build 119) with no RC: devices, PodBox, artist pages, shell
-  materials, the cover screen and the Pocket theme. 2.3.3 stopped at RC 1
-  (build 116) and never shipped GA, so its section rode along as "Also new".
-  Before it, 2.3.2 (build 114) was a stable patch from `main` on 2026-10-19 and
-  2.3.1 (build 113) a promotion the same day.
-- **2.3.5 beta 1 (build 121) shipped from `v2.3` on 2026-11-18** with Relocate
-  Library, the last beta of the 2.3 line.
-- **2.4.0 beta 1 (build 122) shipped from `v2.4` on 2026-11-22**: the Simple
-  theme editor. It opened the beta line there, so `BETA_BRANCH` is `v2.4` and
-  the next press on `v2.4` is 2.4.0 beta 2. `v2.3` carries nothing new; a 2.3.x
-  fix is a stable patch on `main`. It was pressed from the worktree
-  `.claude/worktrees/v2-4`, whose `dist/updates-beta/` held only its own DMG,
-  so it shipped without deltas; the main checkout's `dist/updates-beta/` still
-  holds the 2.3 DMGs and they belong in `old_updates/`.
-- **2.4.0 beta 3 (build 124) shipped from `v2.4` on 2026-12-07**: the Quality
-  column, smart crates, the bit depth backfill and the HIFI STEREO and SOUL
-  PLAYER themes.
-- **2.4.0 beta 4 (build 125) shipped from `v2.4` on 2026-12-08**: SOUL PLAYER
-  and HIFI STEREO's light looks in grey, nothing else. Like every 2.4 beta
-  so far it shipped without deltas: all share the name
-  `CrateDigger-2.4.0.dmg`, so each press replaces the one DMG staged in
-  `dist/updates-beta/`.
-- **2.4.0 RC 1 (build 126) shipped from `v2.4` on 2026-12-10**, with nothing
-  new since beta 4 (`channel = "RC"`, tag `v2.4.0-rc.126`). The beta feed is
-  a three-entry window, so the press dropped beta 3 (123) from it. The next
-  press on `v2.4` was RC 2.
-- **2.4.0 RC 2 (build 127) shipped from `v2.4` on 2026-12-10** with the
-  library assistant's switch in Settings, Advanced, which adds CrateDigger to
-  Claude Desktop itself. The owner wanted it **unannounced**: no CHANGELOG
-  line, no release-notes mention, and the RC 2 intro says only "small
-  refinements". It was a `feat` after an RC, and the owner chose RC 2 over
-  2.4.1 beta 1 so it ships in 2.4.0. The next press on `v2.4` is the 2.4.0 GA
-  promotion into `main`; keep the assistant out of the GA notes too.
-  At GA, 2.3.5 (Relocate Library) never shipped GA, so its CHANGELOG section
-  rides along as "Also new in 2.4, from 2.3.5", as 2.3.3's did at 2.3.4.
-- **2.4.0 RC 3 (build 128) shipped from `v2.4` on 2026-12-14**: the
-  assistant now sees sample rate, bit depth, bitrate and quality tier. The
-  owner asked for RC, not 2.4.1 beta 1, and it stays unannounced like RC 2
-  ("small refinements"). The next press on `v2.4` is still the 2.4.0 GA
-  promotion. After it, 2.4.1 beta 1 on `v2.4` carries the assistant's
-  themes, album art and artist photos
+As of 2026-12-21. Replace this list after each release rather than adding to it:
+the tags and `CHANGELOG.md` hold the history.
+
+- **Stable: 2.4.0 (build 129), GA on 2026-12-17**, on `main`. A 2.4.x fix is a
+  stable patch from `main`.
+- **Beta: `v2.4` is `BETA_BRANCH`**, level with `main`, worktree
+  `.claude/worktrees/v2-4`. Its next press is 2.4.1 beta 1, planned to carry the
+  assistant's themes, album art and artist photos
   (`docs/superpowers/specs/2026-12-14-assistant-2-4-1-design.md`).
-- **2.4.0 shipped GA on 2026-12-17 (build 129)**, promoted from `v2.4` after
-  RC 3 with one fix (media keys during a stream). Tag `v2.4.0`, both feeds,
-  five stable deltas (129 from 120, 114, 113, 105, 98). The stable staging
-  folder is the main checkout's `dist/updates/`: the press from the `v2-4`
-  worktree cloned it in, generated the feed, and copied it back. `main` is
-  not checked out anywhere, so the worktree switched to `main` for the stable
-  feed and pushed `HEAD:refs/heads/main` (a push refuses anything but a
-  fast-forward). The Pages deploy of the beta-feed commit failed on a
-  GitHub artifact race ("No artifacts named github-pages"); a
-  `gh workflow run` on `main` fixed it. CodeQL has failed on every run
-  since 2.3.4 and is not a release gate. The next press on `v2.4` is 2.4.1
-  beta 1.
-- **The static ffmpeg folder now lives on EX_3** (copied from the `MUSIC`
-  drive on 2026-11-19, SHA-256 checked), so a press no longer needs `MUSIC`
-  mounted. If it is ever missing, the `ffmpeg` and `ffprobe` inside the last
-  notarized `dist/CrateDigger.app` are the same static 8.1 binaries: copy them
-  out first (packaging replaces the app) and pass those; `require_static_tool`
-  and the notary accepted them for 2.3.5 beta 1.
+- **Next build anywhere: 130.**
+- **`v2.3` is retired.** 2.3.5 beta 1 (build 121) was its last release, and its
+  work shipped in 2.4.0.
+- **2.5 is not cut.** `v2.5` starts from `main`, and its first beta opens the
+  line (step 9).
+- **The library assistant is unannounced.** It shipped in 2.4.0, but the user
+  wanted no CHANGELOG line and no release-notes mention. Before 2.4.1 beta 1,
+  whose features are the assistant's, ask whether that still holds.
+
+### Lessons from past presses
+
+- **Deltas need the right staging folder.** `dist/` belongs to one checkout, and
+  the stable DMG history is in the main checkout's `dist/updates/`. Pressing a
+  GA from another worktree means copying that folder in before step 8 and back
+  after it, or the release ships without deltas.
+- **Betas of one version have no deltas between them.** They share the DMG name
+  `CrateDigger-<ver>.dmg`, so each press replaces the staged one. That is
+  expected.
+- **`main` may not be checked out anywhere.** For the stable feed, switch the
+  release worktree to `main`, commit, and `git push origin
+  HEAD:refs/heads/main`, which refuses anything but a fast-forward.
+- **A failed Pages deploy can be a GitHub race** ("No artifacts named
+  github-pages"). Start the Pages workflow again with
+  `gh workflow run deploy-pages.yml --ref main`. CodeQL has failed on every run since 2.3.4 and is not a release gate.
+- **If the static ffmpeg folder (step 6) is missing**, the `ffmpeg` and
+  `ffprobe` inside the last notarized `dist/CrateDigger.app` are the same static
+  8.1 binaries: copy them out first (packaging replaces the app) and pass those.
+  `require_static_tool` and the notary accepted them for 2.3.5 beta 1.
 - **Two feeds can share a delta name.** At 2.3.4 the stable and beta staging
   folders both produced `CrateDigger120-114.delta` and `120-113.delta` (both
   hold the 2.3.1 and 2.3.2 DMGs). They were byte-identical with identical
@@ -226,10 +224,6 @@ any branch except `main`, which it refuses, and stages it in
   2.3.4 Apple refused notarization for a while (an unsigned developer
   agreement). Pushing `main` first would have put "Current Release: v2.3.4" on
   the website with nothing to download.
-- **`v2.4`** holds the Stock iPod spec (parked) and has `next/2.3.2` merged in.
-  The profile-decode fix (M0) shipped in 2.4.0 beta 1.
-- **`next/2.3.2`** (the hidden assistant) can no longer be 2.3.2; by the rules
-  above its next alpha is 2.3.3.
 
 ## 1. Verify green
 
@@ -245,8 +239,8 @@ grep -E ': error:' "$S/test.log"
 - **Read the real exit code and both bundles' totals.** Never pipe the run
   through `tail`: the pipeline then reports `tail`'s exit status, and the
   totals for `CrateDiggerCoreTests` scroll away, so a run with failures can
-  look green. Expect two `.xctest` lines (Core and App); at 2.3.1 they were
-  1,594 and 198 tests.
+  look green. Expect two `.xctest` lines (Core and App); at 2.4.0 they were
+  about 2,757 and 338 tests, and a much lower total means a bundle did not run.
 - Any failure: stop. If the test passes when run alone and the failure is
   timing-related, fix the test (a bounded wait on the condition rather than a
   fixed number of yields), commit that separately as `test(...)`, and run the
@@ -292,8 +286,8 @@ than calling `date` from a script. No em or en dashes in anything a user reads.
   `fix(...)` / `test(...)` messages. The release commit carries only the
   version and the copy.
 - Then: `chore(release): <ver> (build <build>)`.
-- End every commit message with
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- End every commit message with the `Co-Authored-By` line the session gives for
+  its own model. Don't copy one from an older commit.
 
 ## 5. Merge and push
 

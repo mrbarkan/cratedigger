@@ -19,51 +19,36 @@ scripts/package-app.sh           # assemble dist/CrateDigger.app (bundles ffmpeg
 
 - **The debug binary lives at `.build/debug/CrateDiggerApp`.** `swift build` on this machine uses the Swift Build backend, which writes to `.build/out/Products/Debug/`; `.build/debug` is a symlink to that folder. The classic SwiftPM layout, `.build/arm64-apple-macosx/debug/CrateDiggerApp`, **does not exist here at all**: that path is gone, not just moved, so don't reintroduce it. (`.build/release` still resolves the old way, to `.build/arm64-apple-macosx/release`.)
 - **Run `scripts/test.sh`, not bare `swift test`.** It forces `--enable-xctest --disable-swift-testing`, points at a full Xcode install, and uses a repo-local module cache (`.build/tests`). XCTest needs a *full* Xcode developer dir (not just Command Line Tools); the script prints clear remediation if the license isn't accepted or `PlatformPath` lookup fails.
-- Tests live in `Tests/CrateDiggerCoreTests` (244 files, 2,757 tests, 14 of them skipped when their environment is missing; most of the coverage, since the core library is the testable layer) and `Tests/CrateDiggerAppTests` (46 files, 338 tests: theming, screen presets, `WindowFramePlanner`, `UpdateFeed`, yt-dlp retry, device-selection settings, the artist page's focus wiring). These counts drift; `scripts/test.sh` prints the real one. `FATSandboxTests` skip unless `CRATEDIGGER_FAT_SANDBOX` is set (see PodBox below).
+- Tests live in `Tests/CrateDiggerCoreTests` (most of the coverage, since the core library is the testable layer; some skip when their environment is missing) and `Tests/CrateDiggerAppTests` (theming, screen presets, `WindowFramePlanner`, `UpdateFeed`, yt-dlp retry, device-selection settings, the artist page's focus wiring). `FATSandboxTests` skip unless `CRATEDIGGER_FAT_SANDBOX` is set (see PodBox below).
 - **SwiftUI views and `LibraryViewModel` are still untested**, and that is where bugs concentrate: the 2.0 Phase 0 whole-branch review found all three of its cross-task defects in view-model glue, not in Core. Anything that is a *decidable value* — which track was playing, which files belong to a folder, whether leaving a track counts as a skip — belongs in Core with a test, even when the surrounding wiring stays untested.
-- To launch and verify a change in the running app, build then run the binary directly (the local permission allowlist already covers `swift build`, running the debug binary, and `pkill -f CrateDiggerApp`).
+- To verify a change in the running app, launch a **renamed copy** of the debug binary, not `.build/debug/CrateDiggerApp` itself: preferences follow the executable's name, so the original writes the owner's real ones. `cp .build/debug/CrateDiggerApp .build/debug/<Name>` keeps the resource bundles and frameworks beside it, as `scripts/screenshot-tour.sh` does. Set `CRATEDIGGER_CRATES_DIR` to a scratch folder. Stop it by the PID you launched: the installed app's executable is also called `CrateDiggerApp`, so `pkill -f CrateDiggerApp` would quit the owner's copy too.
 - Release/distribution (Developer ID signing + notarization + DMG) and the full beta gate are documented in `README.md` and `docs/BETA_RELEASE_CHECKLIST.md`.
 
 ## Two release lines (read before committing anything)
 
-**2.4.0 shipped from `main` on 2026-12-17** (build 129), promoted from `v2.4`
-after four betas and three RCs. `main` is the stable line, now 2.4.x: it is
-what the public downloads and what every installed copy auto-updates from.
-Fixes for 2.4.x land on `main`. 2.3.4 (build 120, 2026-11-18) was the stable
-release before it.
+**`main` is the stable line**: it is what the public downloads and what every
+installed copy auto-updates from. Fixes for the shipped version land on `main`.
 
-**`v2.4` is still the beta branch** (`BETA_BRANCH`). After the 2.4.0 GA it
-sits level with `main`, `channel` `""` included; the next beta pressed there
-is 2.4.1 beta 1 (the assistant's themes, album art and artist photos) and
-sets `channel` back to `"BETA"`. How 2.4 got here: beta 1 (build 122,
-2026-11-22) opened the line from `v2.3`, where 2.3.5 beta 1 (build 121,
-Relocate Library) was the last beta and never shipped GA, so the 2.4.0 GA
-said its section was new too. RC 2 and RC 3 carried the library assistant,
-unannounced. The stable staging folder for deltas is the main checkout's
-`dist/updates/`; a press from the `v2-4` worktree copies it in and back.
-How the 2.3 line got here: 2.3.0 reached RC 1 (build 109) but never
-shipped GA and became 2.3.1 (GA build 113, 2026-10-19); 2.3.2 (build 114) was
-a stable patch from `main` the same day; 2.3.3 stopped at RC 1 (build 116)
-when new features arrived and became 2.3.4 (betas 117 to 119, GA with no RC).
-A version that never ships GA keeps its own CHANGELOG section, and the GA that
-follows says that section is new too. Release candidates on a
-beta line set `channel = "RC"` and are tagged `v<version>-rc.<build>`. `v2.2` carried the 2.2 cycle
-and then the 2.2.x betas and RCs (2.2.4 RC 104 was merged into `main` for GA);
-like `v2` and `v2.1` it is kept for history only. **Do not branch new work from
-`v2`, `v2.1` or `v2.2`.** A beta branch works like this: `AppVersion.channel` is `"BETA"`
-there, betas are tagged `v<version>-beta.<build>` and published as GitHub
-prereleases, their only audience is stable users who turned on Receive beta
-updates, `main` is merged in before each beta so the beta never lacks a stable
-fix, and at GA the branch is merged into `main` with `channel` set back to
-`""`.
+**`BETA_BRANCH` in `scripts/update-appcast.sh` names the open beta line**
+(`v2.4`). After a GA it sits level with `main`, `channel` `""` included, and the
+next beta pressed there sets `channel` back to `"BETA"`. The current versions,
+builds and next press are in the `press-the-record` skill, "Where the lines
+stand". **Do not branch new work from an older `vX.Y`** (`v2` to `v2.3`): those
+are kept for history only.
 
-**`v2.4` history.** It was cut from `v2.3` (not `main`) on 2026-10-12, while
-2.3.0 was at RC 1 (build 109). Native Stock iPod support
-(`docs/superpowers/specs/2026-10-12-stock-ipod-design.md`) is parked there; the
-profile-decode fix it needed first (device profiles decode per element and keep
-what they can't read, `PreferencesStore.savedExternalDeviceProfiles`) shipped
-in 2.4.0 beta 1. The 2.3 DMGs staged in the main checkout's
-`dist/updates-beta/` belong in `dist/updates-beta/old_updates/` now.
+A beta branch works like this: `AppVersion.channel` is `"BETA"` there, betas are
+tagged `v<version>-beta.<build>` and published as GitHub prereleases, their only
+audience is stable users who turned on Receive beta updates, `main` is merged in
+before each beta so the beta never lacks a stable fix, and at GA the branch is
+merged into `main` with `channel` set back to `""`. Release candidates set
+`channel = "RC"` and are tagged `v<version>-rc.<build>`. A version that never
+ships GA keeps its own CHANGELOG section, and the GA that follows says that
+section is new too.
+
+The stable staging folder for deltas is the main checkout's `dist/updates/`; a
+press from another worktree copies it in and back. Native Stock iPod support
+(`docs/superpowers/specs/2026-10-12-stock-ipod-design.md`) is specced and not
+built.
 
 The mechanism that keeps the two lines apart:
 
@@ -94,9 +79,8 @@ The mechanism that keeps the two lines apart:
 - `scripts/update-appcast.sh` generates each feed only on the branch that
   owns it (`appcast.xml` on `main`, `appcast-beta.xml` on `BETA_BRANCH`, `v2.4` for
   the 2.4 cycle) and refuses a DMG whose major version differs from what is
-  already staged in `dist/updates*/`. When 2.1 started, the 2.0.0 beta DMG was
-  moved to `dist/updates-beta/old_updates`; when 2.2 started, the 2.1.0 DMG
-  followed it. When 2.3 started, the 2.2.x DMGs did. 2.4.0 beta 1 was pressed from a worktree whose `dist/updates-beta/` was empty, so it has no deltas. Existing feed entries keep the download URL they were published
+  already staged in `dist/updates*/`, so when a new line opens, the previous
+  line's DMGs move to `dist/updates-beta/old_updates/`. Existing feed entries keep the download URL they were published
   with, looked up by build in the committed feed: deriving it from the new tag
   would have pointed the 2.1.0 GA entry at a `v2.1.0-beta.89` that never existed.
 - A stable build with Receive beta updates on reads **only** the beta feed, so
@@ -105,17 +89,13 @@ The mechanism that keeps the two lines apart:
   and only `website/appcast-beta.xml` was carried back to `main`. 2.1.1 got no
   beta-feed entry, so opted-in users sat on 2.1.0 until 2.2.0 beta 1.
 
-When the next beta cycle starts (2.2, 3.0): cut its branch from `main`, set
-`channel` there, change `BETA_BRANCH` in `update-appcast.sh` and the beta column
-of the `press-the-record` skill, move the previous line's DMG out of
-`dist/updates-beta/`, publish betas as GitHub prereleases so `/releases/latest`
-stays on stable, and copy only `website/appcast-beta.xml` across to `main` when
-publishing a beta feed. The 2.0.0 promotion was done by hand and is written up
-at the top of `docs/V2_RELEASE_PREP_PLAN.md`.
+To open the next beta line, follow step 9 of the `press-the-record` skill; its
+steps 7 and 8 cover prereleases and carrying `website/appcast-beta.xml` across to
+`main`.
 
 ## Two-target architecture
 
-`Package.swift` defines two targets — keep the boundary clean:
+`Package.swift` has two main targets — keep the boundary clean:
 
 - **`CrateDiggerCore`** (`Sources/CrateDiggerCore`) — a pure library: `Models/` + `Services/`. No AppKit *views*, no app state. This is the unit-tested layer; put logic here when it can be tested in isolation. Most types are `public`, `Sendable`, `Codable`.
 - **`CrateDiggerApp`** (`Sources/CrateDiggerApp`) — the AppKit executable + all SwiftUI views, depends on Core.
@@ -152,7 +132,7 @@ main.swift  →  AppDelegate  →  MainWindowController  →  CarbonHostingContr
 
 ### `LibraryViewModel` — the center of gravity
 
-`Sources/CrateDiggerApp/UI/Carbon/Library/LibraryViewModel.swift` (~5,850 lines) is a single `@MainActor ObservableObject` that owns **all** app state, **all** services, and **most** behavior. Almost every SwiftUI view binds to it via `@EnvironmentObject`. **When fixing app behavior, start here** — this is where the wiring lives.
+`Sources/CrateDiggerApp/UI/Carbon/Library/LibraryViewModel.swift` is a single `@MainActor ObservableObject` that owns **all** app state, **all** services, and **most** behavior. Almost every SwiftUI view binds to it via `@EnvironmentObject`. **When fixing app behavior, start here** — this is where the wiring lives.
 
 Behavior is split across **42 `LibraryViewModel+*.swift` extensions in three
 folders** (don't assume they are all beside the main file):
@@ -305,7 +285,7 @@ PodBox is a Rockbox firmware for iPods that keeps its own library from the files
 
 **The FAT sandbox** settles what is about macOS, not PodBox, on a real FAT volume without touching a device. `eval "$(scripts/fat-sandbox.sh up "$SCRATCH")"` makes a 64 MB FAT32 image in `$SCRATCH` (an existing folder outside `/Volumes`), attaches it `-nobrowse` at `$SCRATCH/mnt` so device detection cannot see it and prints `export CRATEDIGGER_FAT_SANDBOX=...`; then `scripts/test.sh --filter FATSandboxTests`; then `scripts/fat-sandbox.sh down "$SCRATCH"` (detaches every attachment of that image, found by `hdiutil info`, and deletes it). It refuses a `/Volumes` path. Without the variable the tests skip. It showed `copyItem` creates `._` twins and the door's copy and ffmpeg do not *from an untagged process*; a tagged one (any notarized build, or a test bundle macOS has assessed, such as the main checkout's) gets a provenance twin for every file and folder whatever it writes with, which the door then removes (`testDoorLeavesNoProvenanceTwinOnFAT`; S1 and S9 print whether the run was tagged). Run it when the door's write path changes, and from a tagged build too.
 
-**DEBUG hooks (none touches a device unless a path says so).** `CRATEDIGGER_PODBOX_DRYRUN=<volume path>` (optionally `CRATEDIGGER_PODBOX_MUSIC`, default `Music`) prints the probe, the capabilities, the cleanup plan counts, the size table and the names section, then `0 files would be written`, and exits; it constructs no executor and no journal (the owner's M1 to M3). `CRATEDIGGER_ARTIST_PICTURES=1` opens the Artist Pictures sheet with twelve made-up artists. `CRATEDIGGER_DEVICE_SUMMARY=1` shows a fabricated device summary with next steps and an Eject key that only logs. `CRATEDIGGER_PODBOX_UI=<mount point>` browses a FAT image attached *outside* `/Volumes` and opens Preferences ▸ Devices; it refuses `/Volumes` and refuses to run unless `CFFIXED_USER_HOME` points at a scratch home. Launch captures of any of these with `CRATEDIGGER_CRATES_DIR` set to a scratch folder, and never attach a profile to a real device. Launching the app unisolated rewrites `~/Library/Preferences/CrateDiggerApp.plist` and the saved device catalogs (a format bump resets them).
+**DEBUG hooks (none touches a device unless a path says so).** `CRATEDIGGER_PODBOX_DRYRUN=<volume path>` (optionally `CRATEDIGGER_PODBOX_MUSIC`, default `Music`) prints the probe, the capabilities, the cleanup plan counts, the size table and the names section, then `0 files would be written`, and exits; it constructs no executor and no journal (the owner's M1 to M3). `CRATEDIGGER_ARTIST_PICTURES=1` opens the Artist Pictures sheet with twelve made-up artists. `CRATEDIGGER_DEVICE_SUMMARY=1` shows a fabricated device summary with next steps and an Eject key that only logs. `CRATEDIGGER_PODBOX_UI=<mount point>` browses a FAT image attached *outside* `/Volumes` and opens Preferences ▸ Devices; it refuses `/Volumes` and refuses to run unless `CFFIXED_USER_HOME` points at a scratch home. Launch captures of any of these from a renamed copy of the binary with `CRATEDIGGER_CRATES_DIR` set to a scratch folder: `CFFIXED_USER_HOME` moves Application Support but not preferences, so under the real name the hook saves its device profile into the owner's preferences. Never attach a profile to a real device. Launching the app unisolated rewrites `~/Library/Preferences/CrateDiggerApp.plist` and the saved device catalogs (a format bump resets them).
 
 **Rules a change must not break.**
 - Mounting never writes to a device or to listening history. Nothing in `Services/PodBox` constructs an executor at probe or mount time.
@@ -330,7 +310,7 @@ Selecting an artist shows an **artist page** in the inspector's INFO tab (portra
 - **Photos.** Only the photo a lookup makes the default is downloaded (once: the finder's own download is reused); other candidates stay references (`photoCandidates`) fetched as thumbnails on demand through the one shared `artistPictureFetcher`. A photo the owner removes is remembered by source and id (`rejectedPhotoSources`) and never re-added. Until the owner picks (`defaultPickedByOwner`) the default is the best confident match: library folder image, then the confirmed artist's Wikidata image, then the finder's pick when `ArtistPhotoTrust` takes it (confirmed: a Deezer pick must fold equal to the confirmed name; not confirmed: two shared telling titles, else it is held as a candidate). No Photo survives a change of default made by a lookup; an owner's pick in the Artist Pictures sheet ends it. Removing the default makes the next photo the default and clears the owner's pick. `noPhoto` shows the placeholder and sends nothing to the iPod; `notOnIPod` sends nothing and hides nothing.
 - **Migration.** `ArtistProfileMigration` carries `library.cdartists` into profiles once (`picturesMigrated` in the file): prepared bytes become `.migrated` defaults (owner-picked when `pickedByUser`), "No Picture" becomes `notOnIPod`, held candidates carry over; the worker later swaps a migrated 400 px photo for its full-size original. Run from `refreshAvailableCrates` whenever the folder resolves and the old file is there, never while disconnected.
 - **When the page shows** (`ArtistPageFocus`): while the focused browser column shows Artist or Album Artist, or while "Show Artist" (a track's menu, the album page's artist link) is set until the owner clicks a row or moves columns; outside the local library only an artist the library knows. Library stats (`ArtistLibrarySummary`) are computed once per index change off the main actor, never per click. Edits (Edit Artist sheet, from the root) stage facts and identity until Save; photo actions apply at once. The Edit sheet, the viewer and the page all present from the root (`LibraryPresentations`), so the compact player shows them.
-- **DEBUG hooks.** `CRATEDIGGER_ARTIST_PAGE=<name>` seeds a made-up library of three artists and their profiles into `CRATEDIGGER_CRATES_DIR` (refused unless that is outside `/Volumes` and `CFFIXED_USER_HOME` is set) and puts the inspector on `<name>`; `CRATEDIGGER_ARTIST_EDIT=1` adds the Edit sheet, `CRATEDIGGER_ARTIST_VIEWER=1` the photo viewer. The worker does not start under it, so nothing goes on the network.
+- **DEBUG hooks.** `CRATEDIGGER_ARTIST_PAGE=<name>` seeds a made-up library of three artists and their profiles into `CRATEDIGGER_CRATES_DIR` (refused unless that is outside `/Volumes` and `CFFIXED_USER_HOME` is set) and puts the inspector on `<name>`; run it from a renamed copy of the binary, since `CFFIXED_USER_HOME` does not isolate preferences; `CRATEDIGGER_ARTIST_EDIT=1` adds the Edit sheet, `CRATEDIGGER_ARTIST_VIEWER=1` the photo viewer. The worker does not start under it, so nothing goes on the network.
 - **Rules a change must not break.** Nothing the owner set is changed by a lookup. A failure is never stored, and never read as "not found". One artist the services cannot answer in time never holds the rest of the library back. A save never deletes a photo file it did not drop itself, nor overwrites another writer's profiles. Same-named acts and generic names are never confirmed automatically. Foreground MusicBrainz requests never wait behind background ones. No image decoding, store I/O or library walk on the main actor. One profile store per folder, and every writer through `withArtistProfileStore`. Every owner action that writes starts with `refuseWhileLibraryDisconnected`. The iPod's picture comes from the default photo, and the planner's safety rules and the door stay as they are. Requests carry only artist names and MusicBrainz/Wikidata ids, under the app's generic client name.
 
 ### Radio / YouTube streaming
@@ -457,7 +437,7 @@ fail `require_static_tool` on a signed build, or ship and not run. See
 - **The system's Now Playing decides where the media keys go.** macOS sends F7–F9, AirPods and Control Center's buttons only to an app whose `MPNowPlayingInfoCenter` entry reads as playing (rate 1; on macOS also `playbackState`). An app it sees as paused gets nothing, and the Play key launches Music. Core's `SystemNowPlaying.resolve` is the one rule for that entry, a stream on the air ahead of the library track it paused; `refreshNowPlayingInfo` (`LibraryViewModel+NowPlaying`) only turns it into the dictionary. Both playback paths must call it on every state change: the library's `onStateChange` and the radio's `radioPublish(state:)`. Until 2.4.0 the radio path published nothing, so the keys were dead for as long as a stream played.
 - **Gapless** is a one-item look-ahead. The engine's `AVQueuePlayer` holds the playing item plus at most one buffered behind it (`prepareNextItem(url:)`), and when the player hands over by itself the service only moves its bookkeeping — `adoptGaplessAdvance` deliberately never touches the engine, because touching it is the gap. `indexAfterCurrentEnds()` is the one answer to "what plays when this ends", read by both the look-ahead and `onItemEnded`, so the engine can never glide into a track the service does not think is playing. Only plain local files are buffered ahead: a stream keeps the reload path (radio resolves a fresh URL per play) and DSD keeps it (decoded to a temp file, or routed to the DoP engine). The engine reports `didAdvanceGaplessly` from what the player actually holds, one runloop turn after the end notification, because `currentItem` has not caught up before that. Off-switch: Advanced ▸ Gapless playback (`PreferencesStore.gaplessPlaybackEnabled`, on by default, applied live via `"CrateDiggerGaplessChanged"`).
 - A gapless advance never re-enters `.playing`, so anything keyed on that transition has to be keyed on the index change too — that is why Last.fm "now playing" goes through `sendNowPlayingIfNeeded()` from both, de-duplicated by track and cleared on pause. The scrobble itself is still driven off the time-change callback (`checkScrobbleProgress`), which is unaffected.
-- **The fader's makeup gain (`AudioLevelTap.setMasterGain`, for the >0 dB boost, see `VolumeCurve`) already survives every track change and gapless handover, and does not need a fix.** `AVPlayerEngine` holds one `AudioLevelTap` (and its one `AudioTapLevelStore`) for its whole lifetime; `attachLevelMetering` builds a fresh `MTAudioProcessingTap` per item but always retains that same store, so a gain set once keeps applying to whatever plays next without the fader moving again. Investigated 2026-09-19 after a report that boost above 0 dB was inaudible: measured via the tap's own RMS (never by ear), the gain applied live was within 0.03% of the expected +5 dB, and the gain measured again after reattachment (a track change) was also within 0.03% of it. Whether that ceiling reading as subtle rather than broken is the right product outcome, versus wanting a taller boost range, was left as an open call for later, not settled by this investigation. `AudioLevelTapGainTests` (Core) guards the carryover invariant with a real `AVPlayer`/`MTAudioProcessingTap`; it needs a working audio render pipeline like the pre-existing `AVPlayerEngineGaplessTests` does, so it polls with a bounded timeout and skips rather than hangs or fails outright if nothing ever plays.
+- **The fader's makeup gain (`AudioLevelTap.setMasterGain`, for the >0 dB boost, see `VolumeCurve`) already survives every track change and gapless handover, and does not need a fix.** `AVPlayerEngine` holds one `AudioLevelTap` (and its one `AudioTapLevelStore`) for its whole lifetime; `attachLevelMetering` builds a fresh `MTAudioProcessingTap` per item but always retains that same store, so a gain set once keeps applying to whatever plays next without the fader moving again. If a boost above 0 dB sounds too subtle, that is the size of the +5 dB ceiling, not lost gain; whether to raise the ceiling is an open product question. `AudioLevelTapGainTests` (Core) guards the carryover invariant with a real `AVPlayer`/`MTAudioProcessingTap`; it needs a working audio render pipeline like the pre-existing `AVPlayerEngineGaplessTests` does, so it polls with a bounded timeout and skips rather than hangs or fails outright if nothing ever plays.
 - **`VolumeCurve.readout(forPosition:unit:boostAvailable:)`** (Core) renders the OLED's transient volume readout, in dB (`label(forPosition:)`) or percent (`percent(forPosition:)`, 100 at the 0 dB detent, 108 at the top of travel) per Settings ▸ Playback. `stepped(from:by:)` is what Volume Up/Down use: a step that would walk straight over the 0 dB detent stops on it instead. All three read `playbackVolume`'s `didSet` on `LibraryViewModel`, the one choke point every volume route (fader drag, menu command, keyboard shortcut, launch restore) passes through, which is also where the readout is fired and `applyVolumeToEngines()` pushes the position to the player, the audio tap and the radio engine.
 
 ### Artwork
@@ -497,7 +477,7 @@ The NOW screen's right half is a 12 × 6 **LED matrix** (`OLEDMatrix`, ticked by
 - **Scenes are stateless.** `BusyScenes.picture` and `.mini` (Core, `Services/BusySignals/Scenes/`) turn a `BusySceneInput` (progress, labels, quantized time, finished/mark state) into a `BusyDrawing` of line primitives in a unit space (240 × 100 for a picture). `BusyCanvas` replays that one drawing for both sizes. Time is quantized to 8 fps, and `BusyCanvas` is `Equatable`, so a tick that lands in the same step redraws nothing.
 - **Who ticks.** A `TimelineView` (`BusySceneTimeline`) ticks only while a picture is running or blinking. It pauses when `AppVisibility` says no window is visible, under Reduce Motion (a still key frame), and once a finished mark has stopped blinking. A finished mark blinks for 8 s after you arrive on its screen, then holds steady. A finished job counts as seen after 1.5 s on its screen, and its mini leaves the rail then.
 - **Inks.** Cyan and Meter High, and `monochromeGlass` collapses both to the OLED foreground. That is also why `monochromeGlass` now clears `meterHotOverride`: Llama '97 pins it red.
-- **The four jumps to NOW are gone.** A rip, download or SACD import no longer forces `oledView = .nowPlaying` when it ends, because DUB's finished frame could never be seen otherwise. A successful rip still moves to SCAN, because the import it chains switches the glass. `importSACDISO` now has the BUSY guard the other DUB jobs have.
+- **A finished job does not switch the display.** Setting `oledView = .nowPlaying` when a rip, download or SACD import ends would hide DUB's finished frame. The one exception is a successful rip, which moves to SCAN because the import it chains switches the glass.
 - **Checking it.** `CRATEDIGGER_BUSY_SNAPSHOTS=1 scripts/test.sh --filter BusySignalSnapshotTests/testWriteContactSheets` writes contact sheets of every scene and mini to `.build/busy-signals/`. The rows are Carbon, Llama '97 mono, BACKLIT and Reduce Motion. Compare them by eye against the sketch after any scene change. The DEBUG hook `CRATEDIGGER_BUSY=rip,scan[:done]` fakes jobs in a running app, and `CRATEDIGGER_OLED` picks the screen.
 
 **Motion goes through `CarbonMotion`** (`UI/Theme/CarbonMotion.swift`): `press`, `hover`, `state`, `lampOff` (a lamp decays slower than it lit), `panel`/`reveal` (surface springs), `scrollFollow`, and the AppKit window durations. Don't pick a curve inline. Anything that *moves* goes through `movement`/`layout`/`slide(from:)`/`withCarbonMovement` so Reduce Motion shortens it to a quick ease, a dissolve or a cut (`layout` for geometry-only changes such as a pane's width); colour and opacity changes keep their animation. Keep animations off the 14k-row browser lists: `MainShell` only animates a pane when the user moves one, never on `oledView`, because typing a search flips the display in the same update as the filter.
@@ -542,7 +522,7 @@ Per-part color tokens exist so a theme can retint one thing without dragging the
 
 **Theme editor: Simple and Advanced** (2.4). The editor (`ThemeEditorView`, from THEME ▸ EDITOR or NEW) has two modes behind one switch. **Advanced** is the token editor as before: every control writes `ThemeRegistry.draft`, which the whole app renders while the panel is open, and PREVIEW adds a side area with the illustrated mini and compact players. **Simple** builds a theme from a palette of two to six colours plus a contrast level (soft, standard, high), an appearance (light, dark, both), a shell material, an album-art look and font presets. Design: `docs/superpowers/specs/2026-11-22-theme-editor-simple-advanced-design.md`.
 - **Where the logic lives.** All of it is Core, `Services/ThemePalette/`: `SimplePaletteAssigner` hands swatches to the six jobs (`ThemeJob`: frame, panels, text, accent, glass, screen text) and enumerates the valid assignments Shuffle walks; `SimplePaletteRecipe` (numbers in `SimplePaletteRecipeTable`, measured from Carbon so Carbon's job colours give back Carbon) turns six job colours into every colour token Simple owns; `ContrastFloors` enforces legibility; `SimplePaletteExtractor` turns any theme into a recipe so Simple can open it; `SimpleThemeState`/`SimpleThemeHistory` are the edited value and its 20 whole-state undo steps; `SimpleThemeBuilder` makes the self-contained seed (`seed(from:id:name:)`) and lays state and choices over it; `SimpleFontPresets`; `ThemeEditorModeRules` (which crossings each mode offers, and which mode a theme opens in). The app side is `UI/Carbon/Sheets/ThemeEditor/`: `SimpleThemeEditor` (the candidate and its history), `ThemeEditorSession` (which mode is open, the question being asked, every way out of a theme: NEW, LOAD, crossing, closing), `SimpleThemePanel`, `PaletteSwatchRow`, `ThemePreviewIllustration`, `ThemePreviewCover`.
-- **The file.** A Simple theme is an ordinary `.cdtheme` whose `theme.json` carries a `simple` block (`SimpleThemeRecipe`: palette, pins, assignment, contrast, recipe version) beside the generated tokens. **A Simple theme is self-contained** (a ruling of 2026-11-22, over the spec's first draft): it names no `inherits` parent and no logo (the header shows its name), and every colour it draws is one the recipe wrote, in each appearance it writes. All four built-ins are adaptive, so a Simple theme that inherited drew its parent's light or dark layer over its own colours in LIGHT or DARK, and its parent's overrides past the floors. NEW and copies start from `SimpleThemeBuilder.seed`, which copies the original's fonts, geometry, shadows and effects as the app draws them (layer ones into their layers; LIGHT or DARK takes that look's own), and never its colours or logo. So a later edit to the original no longer reaches its Simple copies. A file saved while Simple still inherited opens regenerated on such a seed (`ThemeRegistry.selfContainedSeed(reopening:)`). Copy and Convert to Advanced carry no logo or parent either. **The saved tokens are the truth**: the block is how to edit them again, never what the app renders from, and reopening a Simple theme shows its saved colours until a palette, pin, contrast, appearance or Shuffle change, which asks "Regenerate this theme?" first. Third parties can write the block, so it decodes leniently and is `sanitized()`: a malformed or newer block opens with a safe fallback, never a crash.
+- **The file.** A Simple theme is an ordinary `.cdtheme` whose `theme.json` carries a `simple` block (`SimpleThemeRecipe`: palette, pins, assignment, contrast, recipe version) beside the generated tokens. **A Simple theme is self-contained** (a ruling of 2026-11-22, over the spec's first draft): it names no `inherits` parent and no logo (the header shows its name), and every colour it draws is one the recipe wrote, in each appearance it writes. The built-ins are all adaptive, so a Simple theme that inherited drew its parent's light or dark layer over its own colours in LIGHT or DARK, and its parent's overrides past the floors. NEW and copies start from `SimpleThemeBuilder.seed`, which copies the original's fonts, geometry, shadows and effects as the app draws them (layer ones into their layers; LIGHT or DARK takes that look's own), and never its colours or logo. So a later edit to the original no longer reaches its Simple copies. A file saved while Simple still inherited opens regenerated on such a seed (`ThemeRegistry.selfContainedSeed(reopening:)`). Copy and Convert to Advanced carry no logo or parent either. **The saved tokens are the truth**: the block is how to edit them again, never what the app renders from, and reopening a Simple theme shows its saved colours until a palette, pin, contrast, appearance or Shuffle change, which asks "Regenerate this theme?" first. Third parties can write the block, so it decodes leniently and is `sanitized()`: a malformed or newer block opens with a safe fallback, never a crash.
 - **NEW and copies.** NEW starts from the theme on screen; NEW, a DUPLICATE and a copy of a theme with no block start with every job **assigned** to its extracted colour and **nothing pinned**, so the first result reads back as the theme was and Shuffle is free. An edit keeps the current assignment unless it becomes structurally invalid (`SimplePaletteAssigner.isStructurallyValid`), and only then re-picks; pins are never relaxed. Shuffle never changes contrast.
 - **Simple's candidate is never `ThemeRegistry.draft` until APPLY.** The app keeps drawing the saved theme while Simple is open; the candidate shows only in the illustrated preview, and `ThemeRegistry.applySimple` writes and selects it (restoring the registry exactly on failure). Every way out with unapplied changes (close button, NEW again, LOAD, a crossing) asks Apply or Discard. Esc is not one of them: the panel has no Esc handler, and Esc only answers CANCEL on a question already up. Crossing to Advanced offers Copy (a new Advanced theme from what is on screen) or Convert (this theme loses its block; there is no way back); crossing an Advanced theme to Simple is always a copy, because Simple would repaint its hand-made colours.
 - **The preview is an illustration, drawn 1:1.** `ThemePreviewIllustration` draws the full window, mini and compact player from the candidate's theme as it stands (`ThemeRegistry.previewTheme`; a Simple theme has no parent to resolve against, so this is exactly what the app draws once it is applied) and its own fonts, never from the real views (they need the view model, and a snapshot flattens the materials). Every shape is tagged with the job that paints it, so hovering a swatch dims the rest. Fixed point sizes, shown unscaled, because the album art's cover screen is planned for its drawn size and backing scale. **It must stay honest to the real views**: when a real view changes how it colours something, the illustration changes with it (the mini's time is `theme.orange` even on a monochrome panel, because only `OLEDDisplay` collapses onto the phosphor).
@@ -556,28 +536,12 @@ Per-part color tokens exist so a theme can retint one thing without dragging the
 - New testable logic belongs in `CrateDiggerCore` with an XCTest; UI glue belongs in `CrateDiggerApp`.
 - `CrateDigger_DESIGN/` and `Branding/` are design references/assets, and `website/` is the static marketing landing page — none are build inputs. `dist/` and `.build/` are generated.
 
-# Role & Philosophy
-You are an expert Apple platform engineer. All code and interfaces must adhere strictly to Apple's design philosophy: Clarity, Deference, and Depth.
+# How to work here
 
-## Design Philosophy
-- **Clarity:** Text should be legible, icons precise, and adornments should serve a functional purpose.
-- **Deference:** The UI should help users understand and interact with content, but never intrude. Use translucent materials (e.g., glassmorphism, blurred backgrounds) so content breathes.
-- **Depth:** Visual layers and realistic motion communicate hierarchy and state. Use standard bottom sheets, navigation stacks, and spring-based animations.
+- **The console UI is Carbon's hardware look, not stock macOS.** Build it from the shared parts, `CarbonTheme` tokens and `CarbonMotion`, not from system materials, semantic colours or stock controls. SF Symbols are fine for icons. Every surface has to read in light and dark, and movement has to respect Reduce Motion.
+- **Observable state is `ObservableObject`.** `LibraryViewModel` and the small models split from it (`ArtistProfilesModel`, `SmartCratesModel`) are the pattern to follow; the app does not use `@Observable`.
 
-## Coding Philosophy (Swift & SwiftUI)
-- **Preview-Driven Development:** Structure your views so they are inherently preview-friendly.
-- **State Management:** Use `@StateObject`, `@Observable`, and `@Environment` correctly to separate data models from view rendering.
-- **System-First:** Do not over-design or reinvent system controls. Use SF Symbols, SF Pro fonts, and native list groups whenever possible.
-- **Accessibility & System Adaptability:** Implement Dynamic Type and semantic colors (e.g., `.background`, `.primary`) to natively support Light/Dark mode by default.
-
-# Corporate & Engineering Philosophy
-
-## Core Values
-- **Simplicity Over Elegance:** Choose boring, readable, and maintainable code over clever, deeply abstracted, or overly engineered solutions.
-- **User-Centric Pragmatism:** Technical decisions must directly serve the user experience. Do not build features or optimizations that add no value to the end user.
-- **Ownership & Quality:** Write production-ready code from the start. Include proper error handling, logging, and edge-case validation without being asked.
-
-## Development Principles
-- **Leave it Better:** Follow the scout rule. When modifying existing code, refactor obvious tech debt, update outdated comments, and improve readability.
-- **Don't Assume, Ask:** If a requirement or business logic rule is ambiguous, stop and ask for clarification instead of guessing and writing incorrect logic.
-- **Fail Fast & Loud:** Design systems to catch errors early in the execution cycle. Write clear, actionable error messages that make debugging straightforward.
+- Choose plain, readable code over clever or deeply abstracted code, and don't add features or optimizations the user gets nothing from.
+- When you change existing code, fix the obvious tech debt and outdated comments you meet in it.
+- If a requirement or a business rule is ambiguous, stop and ask rather than guess.
+- An error message says what went wrong and what to do about it.
