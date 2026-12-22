@@ -76,19 +76,24 @@ final class ArtworkHydrationTests: XCTestCase {
 
         let service = ArtworkService()
         let cover = try imageData(width: 600, height: 600)
-        // On disk as well as ingested, so an evicted cache costs this test its
-        // sharing assertion rather than turning it into "both came back empty".
+        // On disk as well as ingested, so an evicted cache still gives bytes.
         try cover.write(to: directory.appendingPathComponent("cover.jpg"))
-        service.ingest(asset(hash: "album-cover", data: cover))
 
-        // Two tracks of the same album, each rehydrating the shared cover.
-        let first = await service.hydrated(asset(hash: "album-cover", data: Data()), trackURL: trackURL("01.flac"))
-        let second = await service.hydrated(asset(hash: "album-cover", data: Data()), trackURL: trackURL("02.flac"))
-
-        XCTAssertEqual(first.data, cover)
-        XCTAssertEqual(
-            address(first.data), address(second.data),
-            "each track got its own copy of the cover — memory would scale with tracks, not covers"
+        // The system may empty the NSCache between the two reads, and the second
+        // then rightly reads the file again into a new buffer. Copying per track
+        // would fail every attempt; an eviction does not.
+        var isShared = false
+        for _ in 0..<10 where !isShared {
+            service.ingest(asset(hash: "album-cover", data: cover))
+            // Two tracks of the same album, each rehydrating the shared cover.
+            let first = await service.hydrated(asset(hash: "album-cover", data: Data()), trackURL: trackURL("01.flac"))
+            let second = await service.hydrated(asset(hash: "album-cover", data: Data()), trackURL: trackURL("02.flac"))
+            XCTAssertEqual(first.data, cover)
+            isShared = address(first.data) == address(second.data)
+        }
+        XCTAssertTrue(
+            isShared,
+            "each track got its own copy of the cover: memory would scale with tracks, not covers"
         )
     }
 
