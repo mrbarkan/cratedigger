@@ -378,8 +378,8 @@ struct LibraryCleanupView: View {
                     .help("Never flag this exact set of files again")
             }
 
-            if group.needsReview {
-                Text("Nothing ticked: these copies differ in words like mono, stereo or edition. Check which to lose.")
+            if group.mixesVersions {
+                Text("These are different versions (mono, stereo or edition). The best quality one is kept unless you change the ticks.")
                     .font(CarbonFont.sans(10.5))
                     .foregroundStyle(theme.ink3)
             }

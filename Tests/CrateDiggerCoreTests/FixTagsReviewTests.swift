@@ -32,6 +32,7 @@ final class FixTagsReviewTests: XCTestCase {
     private func release(
         title: String = "B",
         changes: [MetadataRepairField] = [],
+        current: ConversionMetadata = ConversionMetadata(),
         audio: AudioEvidence? = nil,
         tracks: [ReleaseTrack] = [ReleaseTrack(position: 1, title: "Song")],
         score: Double = 0.914
@@ -42,7 +43,7 @@ final class FixTagsReviewTests: XCTestCase {
             score: score,
             trackProposals: [TrackTagProposal(
                 trackID: UUID(), trackTitle: "Song",
-                current: ConversionMetadata(), proposed: ConversionMetadata(),
+                current: current, proposed: ConversionMetadata(),
                 changedFields: changes, isPaired: true
             )],
             knewArtist: true,
@@ -54,16 +55,46 @@ final class FixTagsReviewTests: XCTestCase {
     // MARK: - APPLY ALL
 
     func testFieldsUntickedHereAreLeftOutOfLaterAlbums() {
-        let refused = ReleaseMatch.refusals(after: [], shown: [.year, .genre, .album], checked: [.album])
-        XCTAssertEqual(refused, [.year, .genre])
-
-        let later = release(changes: [.year, .album, .title])
-        XCTAssertEqual(later.fields(refusing: refused), [.album, .title])
+        var choices = MatchFieldChoices()
+        choices.review(release(changes: [.year, .genre, .album]), checked: [.album])
+        XCTAssertEqual(choices.fields(for: release(changes: [.year, .album, .title])), [.album, .title])
     }
 
     func testAFieldTickedAgainIsNoLongerRefused() {
-        let refused = ReleaseMatch.refusals(after: [.year, .genre], shown: [.year], checked: [.year])
-        XCTAssertEqual(refused, [.genre], "genre was not shown, so the earlier answer stands")
+        var choices = MatchFieldChoices()
+        choices.review(release(changes: [.year, .genre]), checked: [])
+        choices.review(release(changes: [.year]), checked: [.year])
+        XCTAssertEqual(choices.fields(for: release(changes: [.year, .genre])), [.year],
+                       "genre was not shown again, so the earlier answer stands")
+    }
+
+    // MARK: - Year and genre the files already have
+
+    /// A reissue's year must not replace the original's unless asked.
+    func testAYearOrGenreTheFilesHaveStartsUnticked() {
+        let had = ConversionMetadata(year: 1973, genre: "Rock")
+        let match = release(changes: [.year, .genre, .album], current: had)
+        XCTAssertEqual(MatchFieldChoices().fields(for: match), [.album])
+        XCTAssertEqual(match.fieldsKeptByDefault, [.year, .genre])
+    }
+
+    func testAMissingYearOrGenreStartsTicked() {
+        let match = release(changes: [.year, .genre], current: ConversionMetadata(genre: " "))
+        XCTAssertEqual(MatchFieldChoices().fields(for: match), [.year, .genre])
+    }
+
+    func testTickingTheYearCarriesToLaterAlbums() {
+        let had = ConversionMetadata(year: 1973, genre: "Rock")
+        var choices = MatchFieldChoices()
+        choices.review(release(changes: [.year, .genre], current: had), checked: [.year])
+        XCTAssertEqual(choices.fields(for: release(changes: [.year, .genre], current: had)), [.year])
+    }
+
+    /// Leaving a box as it was found says nothing about albums with no year.
+    func testAYearLeftUntickedIsStillFilledWhereItIsMissing() {
+        var choices = MatchFieldChoices()
+        choices.review(release(changes: [.year, .album], current: ConversionMetadata(year: 1973)), checked: [.album])
+        XCTAssertEqual(choices.fields(for: release(changes: [.year])), [.year])
     }
 
     func testConfidenceTextCountsTracksForAnAudioMatch() {

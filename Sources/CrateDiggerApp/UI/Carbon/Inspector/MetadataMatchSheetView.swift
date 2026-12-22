@@ -5,10 +5,10 @@ import SwiftUI
 /// one checkbox per field that would change. Checked fields are written to the
 /// files on APPLY; unchecked are left exactly as they are.
 ///
-/// Fields default to checked — the user asked for a fix, so the common case is
-/// "yes, all of it" — but nothing is written until they say so, and the release
-/// that's proposing the change is named right there with its runners-up one
-/// click away.
+/// Fields default to checked, except a year or genre the files already have:
+/// the user asked for a fix, so the common case is "yes, all of it". Nothing is
+/// written until they say so, and the release that's proposing the change is
+/// named right there with its runners-up one click away.
 struct MetadataMatchSheetView: View {
     @Environment(\.carbon) private var theme
     @EnvironmentObject private var model: LibraryViewModel
@@ -175,7 +175,8 @@ struct MetadataMatchSheetView: View {
     private func fieldList(_ match: ReleaseMatch) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Checked fields are written to the \(match.trackProposals.count == 1 ? "file" : "files"). Unchecked fields keep their current value.")
+                Text("Checked fields are written to the \(match.trackProposals.count == 1 ? "file" : "files"). Unchecked fields keep their current value."
+                     + (match.fieldsKeptByDefault.isEmpty ? "" : " Year and Genre start unchecked where the files already have one."))
                     .font(CarbonFont.sans(10, weight: .regular))
                     .foregroundStyle(theme.ink3)
 
@@ -309,7 +310,7 @@ struct MetadataMatchSheetView: View {
                 }
                 .frame(width: 110, height: CarbonLayout.keyHeight)
                 .help("Apply this album as reviewed, then every remaining album whose best match is a confident one. "
-                      + "Fields you unticked here are left out of every later album too. "
+                      + "Your ticks here carry over to every later album. "
                       + "Anything looser stays here for you to review.")
             }
 
@@ -382,7 +383,7 @@ struct MetadataMatchSheetView: View {
     }
 
     private func seedChecks() {
-        checked = match?.fields(refusing: model.matchQueueRefusedFields) ?? []
+        checked = match.map(model.matchFieldChoices.fields(for:)) ?? []
         expandedFields = []
     }
 }

@@ -50,7 +50,7 @@ private struct GuideContent: View {
                     }
 
                     section("FIXING TAGS & ARTWORK", accent: theme.orange) {
-                        bullet("FIX TAGS matches a selected album against MusicBrainz and iTunes by name, and shows you every change before it writes anything.")
+                        bullet("FIX TAGS looks up whatever is highlighted, an album, an artist or a single track, on MusicBrainz and iTunes by name, and shows you every change before it writes anything.")
                         bullet("DEEP SCAN is for when the tags are blank or wrong: it fingerprints the audio and identifies the record from the sound, not the text.")
                         bullet("FIND ART searches the Cover Art Archive, Discogs, iTunes and Deezer, and shows what is already embedded in your files. Images stage first and are only written when you say so.")
                         bullet("The CLEANUP key in the Inspector relinks tracks whose files moved, finds duplicates, and flags albums whose covers are too small.")

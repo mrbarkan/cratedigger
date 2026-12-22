@@ -38,21 +38,21 @@ extension LibraryViewModel {
 
     /// One-press repair.
     ///
-    /// **With a selection** (a set in any browser column): re-read every
-    /// selected track's file, fill blank tags from it, then look the release up
+    /// **On what is picked** (a set in any browser column, else the row
+    /// highlighted in the focused one: all of that album, everything by that
+    /// artist, `tracksToRepair`): re-read every one of those tracks' files, fill blank tags from it, then look the release up
     /// online and offer the differences for review — the user picks which
     /// fields to overwrite. The local read runs first on purpose: filling
     /// blanks from the file's own tags gives the lookup better search terms
     /// than an empty crate row would.
     ///
-    /// **With nothing selected**: the whole source, but only tracks whose number
+    /// **With nothing picked, or `wholeSource`**: the whole source, but only tracks whose number
     /// is missing OR duplicated within its album (an album of all "11"s is as
     /// broken as one with blanks) — probing an entire library on every press is
     /// too slow, and looking every album up online would hammer the services.
-    /// This path stays local-only and never writes to the audio files. A
-    /// highlighted row is not a selection here: there is nearly always one, and
-    /// this path would never run.
-    func repairMissingMetadata() {
+    /// This path stays local-only and never writes to the audio files. There is
+    /// nearly always a highlighted row, so the key's right-click menu offers it.
+    func repairMissingMetadata(wholeSource: Bool = false) {
         guard canRepairMetadata, !isRepairingMetadata else { return }
         guard !refuseWhileLibraryDisconnected() else { return }
         heldRepairConflicts = []
@@ -69,12 +69,10 @@ extension LibraryViewModel {
             }
         }
 
-        let hasSelection = !(browser.selection.multiSelection?.ids.isEmpty ?? true)
-        let candidates = hasSelection
-            ? selectedTracksForCrateAdd()
-            : index.allTracks.filter {
-                MetadataRepairPlanner.needsRepair($0.metadata) || duplicatedIDs.contains($0.track.id)
-            }
+        let picked = wholeSource ? nil : tracksToRepair()
+        let candidates = picked ?? index.allTracks.filter {
+            MetadataRepairPlanner.needsRepair($0.metadata) || duplicatedIDs.contains($0.track.id)
+        }
         guard !candidates.isEmpty else {
             appAlert = .info(title: "Tags Check Out",
                              message: "Every track in this source has a track number, with no duplicates inside an album.")
@@ -88,7 +86,7 @@ extension LibraryViewModel {
         let probe = try? MetadataProbeService()
         let dupIDs = duplicatedIDs
         let total = candidates.count
-        let scoped = hasSelection
+        let scoped = picked != nil
 
         // Detached: the probes must not touch the main actor at all — the first
         // (sequential, main-inherited) version of this loop froze the app for
@@ -204,6 +202,26 @@ extension LibraryViewModel {
             await self.matchSelectionOnline(tracks: lookup.tracks, healedCount: lookup.healed,
                                             localConflicts: finalGroups, unreadable: finalUnreadable)
         }
+    }
+
+    /// The tracks FIX TAGS looks up, nil when nothing is picked.
+    ///
+    /// An album or artist row stands for all of it, even while a search shows
+    /// only part: half an album matches a release badly. Any other row or set
+    /// is what the browser is showing.
+    private func tracksToRepair() -> [LoadedTrack]? {
+        // The gallery draws records whatever the columns behind it have focused.
+        if showArtworkGallery, browser.selection.multiSelection?.ids.isEmpty ?? true {
+            return selectedAlbum.flatMap { index.albumOrVersion(id: $0.id) ?? $0 }?.tracks
+        }
+        guard let picked = browser.selection.pickedRows(focusedColumn: effectiveColumn) else { return nil }
+        let isSet = !(browser.selection.multiSelection?.ids.isEmpty ?? true)
+        let standsForAll = !isSet && [.artist, .albumArtist, .album].contains(browserView.facets[safe: picked.column])
+        var selection = browser.selection
+        selection.multiSelection = picked
+        let tracks = BrowserCascade.selectedTracks(view: browserView, in: standsForAll ? index : browsedIndex,
+                                                   selection: selection, context: facetContext)
+        return tracks.isEmpty ? nil : tracks
     }
 
     /// The tags the file itself carries, or nil when it is missing or can't be
@@ -325,7 +343,7 @@ extension LibraryViewModel {
             presentFixTagsFollowUp()
             return
         }
-        matchQueueRefusedFields = []
+        matchFieldChoices = MatchFieldChoices()
         matchQueueProgress = groups.count > 1
             ? MatchQueueProgress(current: 1, total: batches.count)
             : nil
@@ -409,7 +427,7 @@ extension LibraryViewModel {
         currentMatchAlbumLabel = nil
         currentMatchTracks = []
         matchQueueProgress = nil
-        matchQueueRefusedFields = []
+        matchFieldChoices = MatchFieldChoices()
         matchRevision += 1
         presentFixTagsFollowUp()
     }
@@ -432,8 +450,8 @@ extension LibraryViewModel {
     /// APPLY ALL: this album as reviewed, then every remaining queued album
     /// whose best match is confident enough to write unseen
     /// (`ReleaseMatch.canApplyUnattended`) — one batch write and one index
-    /// update instead of a sheet round-trip per album. A field unticked here is
-    /// left out of every later album.
+    /// update instead of a sheet round-trip per album. The ticks here carry over
+    /// to every later album (`MatchFieldChoices`).
     ///
     /// Albums under the bar are **kept in the queue** and reviewed as normal —
     /// skipping them silently would leave the user believing the whole run was
@@ -441,8 +459,8 @@ extension LibraryViewModel {
     func applyAllReleaseMatches(startingWith match: ReleaseMatch, fields: Set<MetadataRepairField>) {
         guard !refuseWhileLibraryDisconnected() else { return }
         let current = libraryTracksByID()
-        let refused = ReleaseMatch.refusals(after: matchQueueRefusedFields,
-                                            shown: match.changedFields, checked: fields)
+        var choices = matchFieldChoices
+        choices.review(match, checked: fields)
         var (updates, gone) = matchUpdates(for: match, fields: fields, in: current)
 
         var deferred: [AlbumMatchBatch] = []
@@ -453,7 +471,7 @@ extension LibraryViewModel {
                 deferred.append(batch)
                 continue
             }
-            let planned = matchUpdates(for: best, fields: best.fields(refusing: refused), in: current)
+            let planned = matchUpdates(for: best, fields: choices.fields(for: best), in: current)
             gone += planned.gone
             guard !planned.updates.isEmpty else { continue }
             updates += planned.updates
@@ -467,7 +485,7 @@ extension LibraryViewModel {
         } else {
             // Carry on reviewing the ones that need a human.
             advanceMatchQueue()
-            matchQueueRefusedFields = refused
+            matchFieldChoices = choices
             appAlert = .info(
                 title: "Applied \(appliedAlbums) Album\(appliedAlbums == 1 ? "" : "s")",
                 message: "\(deferred.count) album\(deferred.count == 1 ? "" : "s") "

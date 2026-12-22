@@ -1408,7 +1408,7 @@ final class LibraryViewModel: ObservableObject {
     /// conflicts are done with.
     var heldFixTagsReport: FixTagsReport?
     /// Fields unticked before an APPLY ALL, left off the rest of the queue.
-    var matchQueueRefusedFields: Set<MetadataRepairField> = []
+    var matchFieldChoices = MatchFieldChoices()
     /// Tag writes whose files or index update have not landed. Quit waits for
     /// them.
     var tagWritesRunning = 0

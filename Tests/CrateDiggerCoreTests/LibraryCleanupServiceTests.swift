@@ -545,28 +545,28 @@ final class LibraryCleanupServiceTests: XCTestCase {
         }
     }
 
-    // MARK: - Groups the owner has to judge
+    // MARK: - Versions of one recording
 
-    func testMonoAndStereoAreListedForReview() throws {
+    func testMonoAndStereoAreDuplicatesAndSaySo() throws {
         try withTemporaryDirectory(prefix: "CleanupMono") { dir in
             let mono = try entry(dir.appendingPathComponent("m.mp3"), title: "Song (Mono)")
             let stereo = try entry(dir.appendingPathComponent("s.mp3"), title: "Song (Stereo)")
             let found = groups([mono, stereo])
-            XCTAssertEqual(found.map(\.needsReview), [true])
-            XCTAssertTrue(found[0].defaultTickedPaths.isEmpty)
+            XCTAssertEqual(found.map(\.mixesVersions), [true])
+            XCTAssertEqual(found[0].defaultTickedPaths, [path(found[0].worstTracks[0])])
         }
     }
 
-    func testEditionsAreListedForReviewAndRemastersAreNot() throws {
+    func testEditionsAreMarkedAsVersionsAndRemastersAreNot() throws {
         try withTemporaryDirectory(prefix: "CleanupEdition") { dir in
             let plain = try entry(dir.appendingPathComponent("a.mp3"), album: "Nevermind")
             let deluxe = try entry(dir.appendingPathComponent("b.mp3"), album: "Nevermind (Deluxe Edition)")
-            XCTAssertEqual(groups([plain, deluxe]).map(\.needsReview), [true])
+            XCTAssertEqual(groups([plain, deluxe]).map(\.mixesVersions), [true])
 
             let remaster = try entry(dir.appendingPathComponent("c.mp3"), album: "Nevermind (Remastered)",
                                      bitrate: 128)
             let found = groups([plain, remaster])
-            XCTAssertEqual(found.map(\.needsReview), [false])
+            XCTAssertEqual(found.map(\.mixesVersions), [false])
             XCTAssertEqual(found[0].defaultTickedPaths, [path(remaster)])
         }
     }

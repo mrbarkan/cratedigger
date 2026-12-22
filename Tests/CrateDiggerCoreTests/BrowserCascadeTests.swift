@@ -194,6 +194,42 @@ final class BrowserCascadeTests: XCTestCase {
                        ["Blue in Green", "Human Behaviour", "So What", "Venus as a Boy"])
     }
 
+    // MARK: - The highlighted row
+
+    /// FIX TAGS works on the row highlighted in the focused column, taken as
+    /// literally as a set of one: the anchors on either side do not narrow it.
+    private func highlighted(_ view: BrowserView, anchors: [String?], focused: Int,
+                             multi: BrowserSelection.MultiSelection? = nil) -> [String]? {
+        let selection = BrowserSelection(anchors: anchors, multiSelection: multi)
+        return selection.pickedRows(focusedColumn: focused).map { picked in
+            BrowserCascade.selectedTracks(
+                view: view, in: index, selection: BrowserSelection(anchors: anchors, multiSelection: picked),
+                context: context).map(\.track.title).sorted()
+        }
+    }
+
+    func testTheHighlightedRowIsReadFromTheFocusedColumn() {
+        let anchors: [String?] = ["miles", "miles::kob", soWhat.track.id.uuidString]
+        XCTAssertEqual(highlighted(.classic, anchors: anchors, focused: 0),
+                       ["Blue in Green", "Pharaoh's Dance", "So What"])
+        XCTAssertEqual(highlighted(.classic, anchors: anchors, focused: 1), ["Blue in Green", "So What"])
+        XCTAssertEqual(highlighted(.classic, anchors: anchors, focused: 2), ["So What"])
+    }
+
+    /// "The whole album", though the Genre column holds only half of it.
+    func testAHighlightedAlbumIsWholeWhateverIsToItsLeft() {
+        let view = BrowserView([.genre, .album, .track])
+        XCTAssertEqual(highlighted(view, anchors: ["pop", "bjork::debut", nil], focused: 1),
+                       ["Human Behaviour", "Venus as a Boy"])
+    }
+
+    func testASetWinsOverTheHighlightedRowAndNothingIsNothing() {
+        let set = BrowserSelection.MultiSelection(column: 1, ids: ["bjork::debut"])
+        XCTAssertEqual(highlighted(.classic, anchors: ["miles", nil, nil], focused: 0, multi: set),
+                       ["Human Behaviour", "Venus as a Boy"])
+        XCTAssertNil(highlighted(.classic, anchors: ["miles", nil, nil], focused: 2))
+    }
+
     // MARK: - Quality
 
     private static func graded(_ title: String, album: String, format: String, kbps: Int? = nil,

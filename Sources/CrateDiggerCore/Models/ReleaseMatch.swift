@@ -266,20 +266,51 @@ public extension ReleaseMatch {
         return comparedTrackList ? percent : percent + " · TRACK LIST NOT CHECKED"
     }
 
-    /// What APPLY ALL writes for an album nobody reviewed: everything this
-    /// match would change except what the user has unticked.
-    func fields(refusing refused: Set<MetadataRepairField>) -> Set<MetadataRepairField> {
-        Set(changedFields).subtracting(refused)
+    /// Year and Genre, where the files already carry one: a reissue's year is
+    /// not the album's and a store's genre is an opinion, so these replace what
+    /// is there only when asked to.
+    var fieldsKeptByDefault: Set<MetadataRepairField> {
+        Set([MetadataRepairField.year, .genre].filter { field in
+            trackProposals.contains { proposal in
+                guard proposal.changedFields.contains(field) else { return false }
+                let value = MetadataRepairPlanner.value(of: field, in: proposal.current) ?? ""
+                return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        })
+    }
+}
+
+/// What the owner's ticks on reviewed albums mean for the albums after them:
+/// what a later sheet opens with, and what APPLY ALL writes unseen.
+public struct MatchFieldChoices: Equatable, Sendable {
+    /// Fields unticked that would have been written.
+    private var refused: Set<MetadataRepairField> = []
+    /// Fields ticked that would have been left alone (`fieldsKeptByDefault`).
+    private var accepted: Set<MetadataRepairField> = []
+
+    public init() {}
+
+    /// The fields that start ticked for `match`.
+    public func fields(for match: ReleaseMatch) -> Set<MetadataRepairField> {
+        Set(match.changedFields)
+            .subtracting(refused)
+            .subtracting(match.fieldsKeptByDefault.subtracting(accepted))
     }
 
-    /// The unticked fields after one more reviewed album. Only a field that was
-    /// shown can be refused, or one never seen would count as refused.
-    static func refusals(
-        after earlier: Set<MetadataRepairField>,
-        shown: [MetadataRepairField],
-        checked: Set<MetadataRepairField>
-    ) -> Set<MetadataRepairField> {
-        earlier.union(shown).subtracting(checked)
+    /// Takes in one reviewed album. Only a field that was shown and whose tick
+    /// was changed counts as an answer.
+    public mutating func review(_ match: ReleaseMatch, checked: Set<MetadataRepairField>) {
+        let startedTicked = fields(for: match)
+        let kept = match.fieldsKeptByDefault
+        for field in match.changedFields {
+            if checked.contains(field) {
+                refused.remove(field)
+                if kept.contains(field) { accepted.insert(field) }
+            } else if startedTicked.contains(field) {
+                refused.insert(field)
+                accepted.remove(field)
+            }
+        }
     }
 }
 

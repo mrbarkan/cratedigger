@@ -36,6 +36,15 @@ public struct BrowserSelection: Equatable, Sendable {
         if let multi = multiSelection, multi.column == column, !multi.ids.isEmpty { return multi.ids }
         return anchor(column).map { [$0] }
     }
+
+    /// The rows an action on "what is highlighted" means: the set, or else the
+    /// focused column's row as a set of one, which `selectedTracks` takes
+    /// literally (all of the album, everything by the artist). Nil when the
+    /// focused column has nothing highlighted.
+    public func pickedRows(focusedColumn: Int) -> MultiSelection? {
+        if let multi = multiSelection, !multi.ids.isEmpty { return multi }
+        return anchor(focusedColumn).map { MultiSelection(column: focusedColumn, ids: [$0]) }
+    }
 }
 
 /// How a value column (genre, year, …) is ordered.

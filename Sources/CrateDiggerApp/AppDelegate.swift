@@ -1446,8 +1446,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 model.showingRecordDividerSheet = false
                 if let showcase {
                     model.revealAlbum(showcase)
-                    // A selection is what sends FIX TAGS online; with nothing
-                    // selected it only checks the source's track numbers.
+                    // FIX TAGS takes a set before the highlighted row, so the
+                    // album is looked up whichever column has the focus.
                     model.selectAlbum(showcase, command: true, shift: false, ordered: albums, flat: false)
                 }
                 model.repairMissingMetadata()

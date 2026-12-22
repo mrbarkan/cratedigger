@@ -195,7 +195,7 @@ extension LibraryViewModel {
             currentMatchTracks = first.tracks
         } else {
             heldFixTagsReport = report
-            matchQueueRefusedFields = []
+            matchFieldChoices = MatchFieldChoices()
             pendingMatchBatches = Array(found.dropFirst())
             matchQueueProgress = found.count > 1 ? MatchQueueProgress(current: 1, total: found.count) : nil
             currentMatchAlbumLabel = first.albumLabel

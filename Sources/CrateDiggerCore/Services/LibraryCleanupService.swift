@@ -14,9 +14,9 @@ public struct DuplicateGroup: Sendable, Identifiable, Hashable {
     public var id: String { bestTrack.track.id.uuidString }
     public let bestTrack: LoadedTrack
     public let worstTracks: [LoadedTrack]
-    /// The copies differ in words that can name another recording (mono,
-    /// stereo, deluxe, an edition), so only the owner can say which to lose.
-    public let needsReview: Bool
+    /// The copies differ in words that name a version (mono, stereo, deluxe,
+    /// an edition). They count as duplicates, and the list says so.
+    public let mixesVersions: Bool
     /// Paths of members whose file is gone while their drive is connected.
     public let missingPaths: Set<String>
     /// Other library paths that reach the same file as a member, by the
@@ -26,13 +26,13 @@ public struct DuplicateGroup: Sendable, Identifiable, Hashable {
     public init(
         bestTrack: LoadedTrack,
         worstTracks: [LoadedTrack],
-        needsReview: Bool = false,
+        mixesVersions: Bool = false,
         missingPaths: Set<String> = [],
         aliasPaths: [String: [String]] = [:]
     ) {
         self.bestTrack = bestTrack
         self.worstTracks = worstTracks
-        self.needsReview = needsReview
+        self.mixesVersions = mixesVersions
         self.missingPaths = missingPaths
         self.aliasPaths = aliasPaths
     }
@@ -42,7 +42,7 @@ public struct DuplicateGroup: Sendable, Identifiable, Hashable {
 
     /// What is ticked for the Trash until the owner says otherwise.
     public var defaultTickedPaths: Set<String> {
-        needsReview ? [] : Set(worstTracks.map { TrackStore.key(for: $0.track.fileURL) })
+        Set(worstTracks.map { TrackStore.key(for: $0.track.fileURL) })
     }
 }
 
@@ -328,7 +328,7 @@ public final class LibraryCleanupService {
                 let group = DuplicateGroup(
                     bestTrack: ranked[0].loaded,
                     worstTracks: ranked.dropFirst().map(\.loaded),
-                    needsReview: Set(cluster.map { Self.variantWords($0.loaded.track) }).count > 1,
+                    mixesVersions: Set(cluster.map { Self.variantWords($0.loaded.track) }).count > 1,
                     missingPaths: Set(cluster.filter { !$0.isPresent }.map(\.path)),
                     aliasPaths: aliasPaths.filter { alias in cluster.contains { $0.path == alias.key } }
                 )

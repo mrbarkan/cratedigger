@@ -121,9 +121,9 @@ struct InspectorToolsBar: View {
                 .frame(height: geometry.keyHeight)
             }
 
-            // Select tracks → re-probe them, then look the release up online
-            // and offer the differences for review. With nothing selected it
-            // falls back to a local-only sweep of the source (see
+            // Re-probes the selection or the highlighted row, then looks the
+            // release up online and offers the differences for review. The
+            // right-click menu has the local-only sweep of the source (see
             // LibraryViewModel+MetadataRepair).
             // While a run is in flight the key becomes its own stop button —
             // a whole-library selection is thousands of file reads, and the
@@ -147,7 +147,11 @@ struct InspectorToolsBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: geometry.keyHeight)
             .disabled(!model.canRepairMetadata && !model.isRepairingMetadata)
-            .carbonTip("Look up the selected tracks online (MusicBrainz · iTunes) and choose which tags to correct. If the names don't match anything, Deep Scan identifies them by their audio instead. With nothing selected, checks the whole source against the files without going online.")
+            .carbonTip("Look up the highlighted album, artist or track online (MusicBrainz · iTunes) and choose which tags to correct. If the names don't match anything, Deep Scan identifies them by their audio instead. Right-click to check the whole source against its files without going online.")
+            .contextMenu {
+                Button("Check Whole Source for Missing Track Numbers") { model.repairMissingMetadata(wholeSource: true) }
+                    .disabled(!model.canRepairMetadata || model.isRepairingMetadata)
+            }
         }
         // A tool you work *in*, so it gets a movable, resizable panel.
         .carbonPanel(
