@@ -159,7 +159,10 @@ extension LibraryViewModel {
         let crates = smartCrates.filter { names.contains($0.name) }
         guard !crates.isEmpty else { return tracks }
         let library = smartCratesModel.library
-        let stats = currentListeningStore().allStats
+        let listening = currentListeningStore()
+        // Rules on plays and ratings would pick the wrong tracks.
+        guard !listening.isUnreadable else { return tracks }
+        let stats = listening.allStats
         return await Task.detached(priority: .userInitiated) { [tracks] in
             var tracks = tracks
             let members = SmartCrateBatch.evaluate(crates, in: library, statsByPath: stats).memberships
@@ -181,6 +184,8 @@ extension LibraryViewModel {
             preferences.keptPlaylists = renamed
             profile.podBox = preferences
             prefs.upsertExternalDeviceProfile(profile)
+            DeviceKeepMemoryStore().follow(.list(KeptPlaylist(kind: kind, name: from)),
+                                           renamedTo: .list(KeptPlaylist(kind: kind, name: to)), profileID: profile.id)
         }
     }
 

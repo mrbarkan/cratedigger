@@ -8,11 +8,15 @@ extension LibraryViewModel {
 
     /// Files that moved keep their place in what the app remembers of the
     /// owner's devices: which library track each file it sent is a copy of
-    /// (every device's journal, off the main actor since each may have to be
-    /// read first), and which track each imported play counted for (so Undo
-    /// Last Import finds it). Writes nothing to a device.
+    /// (every device's journal) and what the ticks have covered, both off the
+    /// main actor since each may have to be read first, and which track each
+    /// imported play counted for (so Undo Last Import finds it). Writes
+    /// nothing to a device.
     func repointDeviceRecords(_ moves: [String: String]) {
-        Self.journalMoves.async { DeviceWriteJournal.repointLibraryPaths(moves) }
+        Self.journalMoves.async {
+            DeviceWriteJournal.repointLibraryPaths(moves)
+            DeviceKeepMemoryStore().repoint(moves)
+        }
 
         var ledger = DevicePlayLedger(indexDirectory: cratesDirectoryURL)
         guard ledger.repoint(moves) else { return }

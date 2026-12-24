@@ -35,7 +35,9 @@ public final class ListeningStore {
     private let fileURL: URL
     private var byPath: [String: ListeningStats] = [:]
     private var isDirty = false
-    private var isUnreadable = false
+    /// The file is there and could not be read, so what the store holds is
+    /// not the owner's history.
+    public private(set) var isUnreadable = false
 
     public init(fileURL: URL) {
         self.fileURL = fileURL

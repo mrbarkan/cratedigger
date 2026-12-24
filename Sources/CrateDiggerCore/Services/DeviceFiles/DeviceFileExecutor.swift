@@ -20,6 +20,12 @@ public enum DeviceFileOperation: Sendable {
     case write(relativePath: String, role: DeviceFileRole, contents: DeviceFileContents, replacesForeign: Bool = false,
                subject: String? = nil, libraryPath: String? = nil)
     case delete(relativePath: String, reason: DeviceDeleteReason)
+    /// An audio file CrateDigger sent and the owner no longer keeps on the
+    /// device. It goes only while it is still the write of session `sentIn` on
+    /// a volume known by its UUID, its size unchanged, and every one of
+    /// `libraryFiles` (paths on the Mac it is a copy of) is there to read.
+    /// Not backed up: the library has it.
+    case deleteSentAudio(relativePath: String, sentIn: UUID, libraryFiles: [String])
     /// An audio file the user chose to Replace in the device review, written
     /// over the file at its path whether or not CrateDigger wrote that one.
     /// The write side of a `.userReplace` delete: the audio role's policy,
@@ -29,7 +35,8 @@ public enum DeviceFileOperation: Sendable {
 
     var relativePath: String {
         switch self {
-        case .write(let path, _, _, _, _, _), .delete(let path, _), .replaceAudio(let path, _, _): return path
+        case .write(let path, _, _, _, _, _), .delete(let path, _), .replaceAudio(let path, _, _),
+             .deleteSentAudio(let path, _, _): return path
         }
     }
 }
@@ -67,7 +74,8 @@ public enum DeviceFileOwnership: Equatable, Sendable {
 /// (`DeviceFileIO.removeProvenanceTwins`: only a twin that was not there
 /// before and holds nothing else; not journalled), (7) the journal records
 /// it. A delete needs the journal's proof for `ownedByCrateDigger` and backs
-/// the file up first. An AppleDouble twin is
+/// the file up first; audio the owner stopped keeping needs the proof of
+/// `deleteSentAudio` and is not backed up. An AppleDouble twin is
 /// proven and read through one descriptor, backed up from those bytes, and
 /// deleted only if the path still holds that very file, checked again
 /// immediately before the `unlink` (I4).
@@ -198,6 +206,13 @@ public struct DeviceFileExecutor {
                                     earlierIntents: earlierIntents)
                 case let .delete(path, reason):
                     outcome = delete(path, reason: reason, sessionID: sessionID, earlierIntents: earlierIntents)
+                case let .deleteSentAudio(path, sentIn, libraryFiles):
+                    // The library first: it can be slow (a drive waking up),
+                    // and the device file is proven last, right before it goes.
+                    outcome = Self.areReadable(libraryFiles, besides: volumeRoot)
+                        ? delete(path, reason: .sentAudio, sentIn: sentIn, sessionID: sessionID,
+                                 earlierIntents: earlierIntents)
+                        : .failed(Self.noLibraryFileReason)
                 }
             }
             outcomes.append(outcome)
@@ -369,7 +384,7 @@ public struct DeviceFileExecutor {
 
     // MARK: - Delete
 
-    private func delete(_ path: String, reason: DeviceDeleteReason, sessionID: UUID,
+    private func delete(_ path: String, reason: DeviceDeleteReason, sentIn: UUID? = nil, sessionID: UUID,
                         earlierIntents: (String) -> Bool) -> DeviceFileOutcome {
         let target: URL
         switch resolve(path, check: { try policy.checkDelete($0, reason: reason) }) {
@@ -388,6 +403,8 @@ public struct DeviceFileExecutor {
         switch reason {
         case .userReplace:
             break // the user chose this; no proof and no backup (duplicates spec)
+        case .sentAudio:
+            guard let sentIn, isSentAudio(path, size: size, sentIn: sentIn) else { return .refusedForeign }
         case .staleTemp:
             guard earlierIntents(DeviceWritePolicy.key(forRelativePath: path)) else { return .refusedForeign }
         case .ownedByCrateDigger:
@@ -484,6 +501,34 @@ public struct DeviceFileExecutor {
         return try DeviceFileIO.sha256(of: url) == recordedHash
     }
 
+    /// The audio file at `path` is what session `sentIn` wrote on this very
+    /// volume. Stricter than `isOwned` about the volume, because audio has no
+    /// hash to go by: a record or a session with no UUID proves nothing.
+    private func isSentAudio(_ path: String, size: Int64, sentIn: UUID) -> Bool {
+        guard let expectedVolumeUUID,
+              let record = journal.ownedRecord(forKey: DeviceWritePolicy.key(forRelativePath: path),
+                                               volumeUUID: expectedVolumeUUID)
+        else { return false }
+        return record.role == DeviceFileRole.audio.rawValue && record.volumeUUID == expectedVolumeUUID
+            && record.sessionID == sentIn && record.size == size
+    }
+
+    static let noLibraryFileReason = "Its file in the library is not on this Mac now, so this copy was kept"
+
+    /// Every path is a file on the Mac that can be read, and none is on the
+    /// device itself: a library can list files there, and then the file about
+    /// to go would be its own proof.
+    private static func areReadable(_ libraryFiles: [String], besides volumeRoot: URL) -> Bool {
+        !libraryFiles.isEmpty && libraryFiles.allSatisfy { path in
+            guard let real = realpath(path, nil) else { return false }
+            defer { free(real) }
+            var info = stat()
+            return stat(real, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG && info.st_size > 0
+                && access(real, R_OK) == 0
+                && DeviceWritePolicy.relativePath(of: URL(fileURLWithPath: String(cString: real)), under: volumeRoot) == nil
+        }
+    }
+
     /// One `tempIntent` per `.cdtmp` the writes in `ops` may leave, before
     /// the first of them. A failure here costs only the cleanup of a temp a
     /// crash leaves behind, which then reads as foreign: the safe way round.
@@ -493,7 +538,7 @@ public struct DeviceFileExecutor {
             switch op {
             case let .write(path, role, _, _, _, _): planned = (path, role)
             case let .replaceAudio(path, _, _): planned = (path, .audio)
-            case .delete: return nil
+            case .delete, .deleteSentAudio: return nil
             }
             let (path, role) = planned
             guard (try? policy.checkWrite(path, role: role)) != nil,

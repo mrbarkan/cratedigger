@@ -386,6 +386,7 @@ so there is nothing to run now. They are here so the list is complete.
 | M10 | Recommending Re-embed on PodBox | One named folder | Convert one album with art Re-embedded into `Music/_CrateDigger Test/`, eject, rescan | The album is in the library with a colour cover, and an `.m4b` keeps its chapters | Tracks missing or grey art: delete the folder; the note says "set the iPod to Image Files" instead |
 | M11 | `/Artwork/Covers` | One named file | For one album in a flat test profile, write `/Artwork/Covers/<Artist> - <Album>.jpg`, Update Art Cache | That cover shows for that album only | Delete the file; the feature is not built further |
 | M13 | Featured artists (known artists file) | One named file | Turn Featured Artists on, let CrateDigger write the file with one guest name, restart the iPod | The name stays whole in the Artists list | Delete `/.rockbox/library/user/known_artists.txt`; the feature stays off |
+| M15 | Keeping an iPod in sync | Removes the tracks of one album CrateDigger sent | Tick one test crate holding two albums, sync, take one album out of the crate, sync | Only that album goes; the other, and everything you put on the iPod yourself, stays | Anything else is listed for removal: press Cancel, untick everything for that iPod, and note what was listed. Removed audio is not kept, so send the album again from the Mac |
 
 ---
 

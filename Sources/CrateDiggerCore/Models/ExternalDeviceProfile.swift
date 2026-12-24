@@ -239,7 +239,13 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
         // Lenient: a value this build cannot read (one written by a newer
         // build) leaves the defaults rather than failing the whole profile,
         // which would make every saved profile read as gone.
-        podBox = (try? container.decodeIfPresent(PodBoxPreferences.self, forKey: .podBox)) ?? nil
+        do {
+            podBox = try container.decodeIfPresent(PodBoxPreferences.self, forKey: .podBox)
+        } catch {
+            var unread = PodBoxPreferences()
+            unread.keptListsAreIncomplete = true
+            podBox = unread
+        }
 
         if kind == .rockboxIPod {
             let stored = try container.nestedContainer(

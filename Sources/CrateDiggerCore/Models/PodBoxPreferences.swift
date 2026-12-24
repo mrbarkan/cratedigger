@@ -30,12 +30,24 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     public var findsArtistPicturesAutomatically: Bool
     /// Manual checks the owner has passed on this iPod ("M5", ...).
     public var passedChecks: Set<String>
-    /// The playlists and crates the owner wants on this iPod. Written only
-    /// once check M7 is in `passedChecks`.
+    /// The playlists, crates and smart crates the owner wants on this device:
+    /// one tick for both the music (`keepRules`) and the playlist, which is
+    /// written only once check M7 is in `passedChecks`.
     public var keptPlaylists: [KeptPlaylist]
+    /// Artists whose music the owner wants on it, by `Artist.name`.
+    public var keptArtists: [String]
+    /// Some of what was ticked was written in a way this build cannot read,
+    /// and is not in the lists above. Nothing is removed from the device
+    /// until the owner has looked at the ticks again, which clears this.
+    public var keptListsAreIncomplete: Bool
     /// Import plays as part of every SYNC, without the preview. Off, and
     /// offered only once the owner has seen one import by hand.
     public var importsPlaysOnSync: Bool
+
+    /// What to keep on the device, for `DeviceKeepPlanner`.
+    public var keepRules: DeviceKeepRules {
+        DeviceKeepRules(lists: keptPlaylists, artists: keptArtists, isIncomplete: keptListsAreIncomplete)
+    }
 
     public init() {
         appleDoubleCleanup = false
@@ -43,12 +55,14 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         findsArtistPicturesAutomatically = false
         passedChecks = []
         keptPlaylists = []
+        keptArtists = []
+        keptListsAreIncomplete = false
         importsPlaysOnSync = false
     }
 
     enum CodingKeys: String, CodingKey {
         case appleDoubleCleanup, artistPictures, findsArtistPicturesAutomatically, passedChecks, keptPlaylists,
-             importsPlaysOnSync
+             keptArtists, keptListsAreIncomplete, importsPlaysOnSync
     }
 
     public init(from decoder: Decoder) throws {
@@ -56,14 +70,20 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         let defaults = PodBoxPreferences()
         appleDoubleCleanup = (try? container.decodeIfPresent(Bool.self, forKey: .appleDoubleCleanup))
             .flatMap { $0 } ?? defaults.appleDoubleCleanup
-        artistPictures = try container.decodeIfPresent(ArtistPictureDestination.self, forKey: .artistPictures)
-            ?? defaults.artistPictures
+        // A place a newer build added must not take the ticks below with it.
+        artistPictures = (try? container.decodeIfPresent(ArtistPictureDestination.self, forKey: .artistPictures))
+            .flatMap { $0 } ?? defaults.artistPictures
         findsArtistPicturesAutomatically = try container.decodeIfPresent(
             Bool.self, forKey: .findsArtistPicturesAutomatically) ?? defaults.findsArtistPicturesAutomatically
         passedChecks = try container.decodeIfPresent(Set<String>.self, forKey: .passedChecks) ?? defaults.passedChecks
         // One by one: a kind a newer build added must not lose the others.
-        keptPlaylists = try container.decodeIfPresent([Lossy<KeptPlaylist>].self, forKey: .keptPlaylists)?
-            .compactMap(\.value) ?? defaults.keptPlaylists
+        // But a lost one reads as unticked, which removes music, so it is noted.
+        let lists = try container.decodeIfPresent([Lossy<KeptPlaylist>].self, forKey: .keptPlaylists) ?? []
+        let artists = try container.decodeIfPresent([Lossy<String>].self, forKey: .keptArtists) ?? []
+        keptPlaylists = lists.compactMap(\.value)
+        keptArtists = artists.compactMap(\.value)
+        keptListsAreIncomplete = try container.decodeIfPresent(Bool.self, forKey: .keptListsAreIncomplete) ?? false
+            || keptPlaylists.count < lists.count || keptArtists.count < artists.count
         importsPlaysOnSync = try container.decodeIfPresent(Bool.self, forKey: .importsPlaysOnSync)
             ?? defaults.importsPlaysOnSync
     }

@@ -34,6 +34,7 @@ final class DeviceWriteDoorLintTests: XCTestCase {
         ("Sources/CrateDiggerCore/Services/DeviceFiles", excluding: ["DeviceFileIO.swift"]),
         ("Sources/CrateDiggerCore/Services/PodBox", excluding: []),
         ("Sources/CrateDiggerCore/Services/DeviceTransfer", excluding: []),
+        ("Sources/CrateDiggerCore/Services/DeviceKeep", excluding: []),
         ("Sources/CrateDiggerCore/Services/Video", excluding: []),
         ("Sources/CrateDiggerCore/Services/FolderCoverArtWriter.swift", excluding: []),
         ("Sources/CrateDiggerApp/UI/ExternalDevices", excluding: []),
@@ -84,6 +85,11 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "makes the left-alone folder in Application Support, on the Mac"),
         ("DeviceTransfer/DeviceLeftAloneStore.swift", "try JSONEncoder().encode(sorted).write(to: url(for: profileID)",
          "saves the left-alone list in Application Support, on the Mac"),
+        // What a device's ticks have covered: a file in Application Support.
+        ("DeviceKeep/DeviceKeepMemory.swift", "try fileManager.createDirectory(at: url.deletingLastPathComponent()",
+         "makes the profile's folder in Application Support, on the Mac"),
+        ("DeviceKeep/DeviceKeepMemory.swift", "try data.write(to: url, options: .atomic)",
+         "saves what the ticks have covered in Application Support, on the Mac"),
         // Device sync: the staging folder is on the Mac.
         ("ExternalDevices/LibraryViewModel+DeviceSync.swift",
          "try? FileManager.default.createDirectory(at: stagingRoot",

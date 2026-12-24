@@ -1,0 +1,116 @@
+import XCTest
+@testable import CrateDiggerCore
+
+final class DeviceKeepMemoryTests: XCTestCase {
+    private var folder: URL!
+    private var store: DeviceKeepMemoryStore!
+    private let profile = UUID()
+    private let volume = "1234-ABCD"
+    private let session = UUID()
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("cd-keep-\(UUID().uuidString)")
+        store = DeviceKeepMemoryStore(directory: folder)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private var file: URL { folder.appendingPathComponent("\(profile.uuidString)/\(volume).json") }
+
+    private func memory(_ paths: [String: String]) -> DeviceKeepMemory {
+        DeviceKeepMemory(covered: paths.mapValues { .init(libraryPath: $0, sentIn: session) })
+    }
+
+    private func read() -> DeviceKeepMemoryStore.Reading { store.read(profileID: profile, volumeUUID: volume) }
+
+    func testNothingSavedIsAnEmptyMemory() {
+        XCTAssertEqual(read(), .memory(DeviceKeepMemory()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "reading writes nothing")
+    }
+
+    func testRoundTripPerVolumeAndProfile() throws {
+        let saved = memory(["music/a.m4a": "/Lib/a.flac"])
+        try store.save(saved, profileID: profile, volumeUUID: volume)
+        XCTAssertEqual(read(), .memory(saved))
+        XCTAssertEqual(store.read(profileID: profile, volumeUUID: "OTHER"), .memory(DeviceKeepMemory()))
+        XCTAssertEqual(store.read(profileID: UUID(), volumeUUID: volume), .memory(DeviceKeepMemory()))
+    }
+
+    func testADamagedFileReadsAsDamagedAndCanBeStartedAfresh() throws {
+        try store.save(memory(["music/a.m4a": "/Lib/a.flac"]), profileID: profile, volumeUUID: volume)
+        let whole = try Data(contentsOf: file)
+        for bytes in [Data(), whole.dropLast(20), Data(#"{"version":1}"#.utf8), Data("[]".utf8)] {
+            try bytes.write(to: file)
+            XCTAssertEqual(read(), .damaged)
+        }
+        store.repoint(["/Lib/a.flac": "/Lib/b.flac"])
+        XCTAssertEqual(read(), .damaged, "a move does not make it look sound")
+        try store.save(DeviceKeepMemory(), profileID: profile, volumeUUID: volume)
+        XCTAssertEqual(read(), .memory(DeviceKeepMemory()))
+    }
+
+    func testAFileOfAnotherVolumeReadsAsDamaged() throws {
+        try store.save(memory(["music/a.m4a": "/Lib/a.flac"]), profileID: profile, volumeUUID: "OTHER")
+        try FileManager.default.copyItem(at: file.deletingLastPathComponent().appendingPathComponent("OTHER.json"), to: file)
+        XCTAssertEqual(read(), .damaged)
+    }
+
+    func testAFileOfANewerVersionIsNeverSavedOver() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let newer = Data(#"{"version":2,"other":true}"#.utf8)
+        try newer.write(to: file)
+        XCTAssertEqual(read(), .newer)
+        XCTAssertThrowsError(try store.save(DeviceKeepMemory(), profileID: profile, volumeUUID: volume)) {
+            XCTAssertEqual($0 as? DeviceKeepMemoryError, .newerVersion)
+        }
+        store.repoint(["/Lib/a.flac": "/Lib/b.flac"])
+        store.follow(.artist("A"), renamedTo: .artist("B"), profileID: profile)
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    func testMovesReachEveryDeviceAndASwapReadsRight() throws {
+        let other = UUID()
+        let saved = memory(["1": "/Lib/a.flac", "2": "/Lib/b.flac", "3": "/Lib/c.flac"])
+        try store.save(saved, profileID: profile, volumeUUID: volume)
+        try store.save(saved, profileID: other, volumeUUID: "V2")
+        store.repoint(["/Lib/a.flac": "/Lib/b.flac", "/Lib/b.flac": "/Lib/a.flac"])
+        let expected = memory(["1": "/Lib/b.flac", "2": "/Lib/a.flac", "3": "/Lib/c.flac"])
+        XCTAssertEqual(read(), .memory(expected))
+        XCTAssertEqual(store.read(profileID: other, volumeUUID: "V2"), .memory(expected))
+    }
+
+    func testARenamedListKeepsItsCountOnThatProfileOnly() throws {
+        let old = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Jazz"))
+        let new = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Blue"))
+        var saved = DeviceKeepMemory()
+        saved.sources = [old.memoryKey: 12]
+        let other = UUID()
+        try store.save(saved, profileID: profile, volumeUUID: volume)
+        try store.save(saved, profileID: other, volumeUUID: volume)
+        store.follow(old, renamedTo: new, profileID: profile)
+        guard case .memory(let renamed) = read(),
+              case .memory(let untouched) = store.read(profileID: other, volumeUUID: volume) else { return XCTFail() }
+        XCTAssertEqual(renamed.sources, [new.memoryKey: 12])
+        XCTAssertEqual(untouched.sources, [old.memoryKey: 12])
+    }
+
+    // MARK: Rules
+
+    func testAnArtistIsWhoTheBrowserFilesTheAlbumUnder() {
+        let own = keepSong("/Lib/a/1.flac", "Myth")
+        let guest = keepSong("/Lib/a/2.flac", "Guest Song", artist: "Someone Else", number: 2, albumArtist: "Beach House")
+        let other = keepSong("/Lib/b/1.flac", "Else", artist: "Other", album: "B")
+        let rules = DeviceKeepRules(artists: ["beach house", "Nobody"])
+        let tracks = rules.artistTracks(in: [own, guest, other])
+        XCTAssertEqual(tracks[.artist("beach house")]?.map(\.track.title), ["Myth", "Guest Song"])
+        XCTAssertNil(tracks[.artist("Nobody")], "no tracks means not found, not empty")
+    }
+
+    func testATickTwiceIsOneSource() {
+        let list = KeptPlaylist(kind: .playlist, name: "Drive")
+        XCTAssertEqual(DeviceKeepRules(lists: [list, list], artists: ["A", "A"]).sources, [.list(list), .artist("A")])
+        XCTAssertTrue(DeviceKeepRules(isIncomplete: true).isEmpty)
+    }
+}

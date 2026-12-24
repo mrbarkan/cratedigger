@@ -27,8 +27,8 @@ public enum DeviceTransferDoorError: Error, Equatable, LocalizedError {
 }
 
 /// What a transfer does to a device, policy first: copy audio, delete what
-/// the user chose to Replace, write an album's cover, and copy a video and
-/// its poster (with the policy's video roles enabled). Every one goes through one `DeviceFileExecutor` (the guarded door, spec invariant
+/// the user chose to Replace or no longer keeps there, write an album's
+/// cover, and copy a video and its poster (with the policy's video roles enabled). Every one goes through one `DeviceFileExecutor` (the guarded door, spec invariant
 /// I1), so it is checked against the volume, the write policy and the
 /// journal, lands through a flushed temp and a rename, and carries no
 /// extended attributes but the `com.apple.provenance` macOS will not let go;
@@ -142,6 +142,27 @@ public struct DeviceTransferDoor: @unchecked Sendable {
         case .refusedForeign: throw DeviceTransferDoorError.failed("Not a file, so it was left alone")
         case let outcome: throw Self.error(for: outcome)
         }
+    }
+
+    /// Deletes an audio file CrateDigger sent and the owner no longer keeps
+    /// on the device; see `DeviceFileOperation.deleteSentAudio` for what it
+    /// takes. Returns false when it was already gone.
+    public func removeSentAudio(at relativePath: String, sentIn: UUID, libraryFiles: [String]) throws -> Bool {
+        switch apply(.deleteSentAudio(relativePath: relativePath, sentIn: sentIn, libraryFiles: libraryFiles)) {
+        case .deleted: return true
+        case .alreadyGone: return false
+        case .refusedForeign: throw DeviceTransferDoorError.failed(Self.changedReason)
+        case let outcome: throw Self.error(for: outcome)
+        }
+    }
+
+    static let changedReason = "It has changed on the device since CrateDigger sent it, so it was kept"
+
+    /// Deletes the cover at `relativePath` if CrateDigger wrote it and it is
+    /// unchanged (a copy is kept on the Mac). Returns whether it went.
+    public func removeOwnCover(at relativePath: String) -> Bool {
+        guard (try? policy.checkWrite(relativePath, role: .cover)) != nil else { return false }
+        return apply(.delete(relativePath: relativePath, reason: .ownedByCrateDigger)) == .deleted
     }
 
     /// Writes `data` as the cover at `destination`. A transfer replaces a

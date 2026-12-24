@@ -19,8 +19,12 @@ public enum DeviceFileRole: String, Sendable, Hashable, CaseIterable {
 public enum DeviceDeleteReason: String, Sendable, Hashable {
     /// A macOS `._` twin; the executor re-proves its bytes before deleting.
     case appleDouble
-    /// A file the journal proves CrateDigger wrote.
+    /// A file the journal proves CrateDigger wrote, by its hash.
     case ownedByCrateDigger
+    /// An audio file CrateDigger wrote that the owner no longer keeps on the
+    /// device. Audio has no hash in the journal, so the executor asks for more
+    /// (`DeviceFileOperation.deleteSentAudio`).
+    case sentAudio
     /// An audio file the user chose to Replace (the duplicates spec).
     case userReplace
     /// A leftover `.cdtmp` from an interrupted write.
@@ -108,7 +112,7 @@ public struct DeviceWritePolicy: Sendable {
         let keys = try Self.validatedKeys(relativePath)
         try Self.refuseProtected(keys)
         switch reason {
-        case .userReplace:
+        case .userReplace, .sentAudio:
             try checkWrite(relativePath, role: .audio)
         case .staleTemp:
             try checkWrite(relativePath, role: .temp)
