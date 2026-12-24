@@ -70,6 +70,10 @@ final class DeviceWritePolicyTests: XCTestCase {
         }
     }
 
+    func testAllowsNamesAboveTheBMP() {
+        assertAllowed("Music/\u{20000}/Prince \u{1F49C}/01 \u{1F3B8}.mp3", .audio)
+    }
+
     func testDeniesScrobblerLog() {
         let rootPolicy = DeviceWritePolicy(musicSubpath: "", enabledRoles: allRoles)
         for role in allRoles { assertDenied(".scrobbler.log", role, policy: rootPolicy) }

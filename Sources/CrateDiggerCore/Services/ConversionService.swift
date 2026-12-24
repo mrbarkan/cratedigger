@@ -574,6 +574,14 @@ public final class ConversionService {
                 log: Self.sameFileLogMessage
             )
         }
+        if CopyProtection.isProtected(queued.job.sourceURL) {
+            return ConversionExecutionResult(
+                queuedID: queued.id,
+                status: .failed,
+                warning: nil,
+                log: CopyProtection.conversionRefusal(queued.job.sourceURL)
+            )
+        }
         do {
             let command = try preparedCommand(for: queued)
             defer {

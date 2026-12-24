@@ -60,6 +60,14 @@ final class FATNameTests: XCTestCase {
         XCTAssertEqual(FATName.component(fits, extension: "jpg"), fits + ".jpg")
     }
 
+    /// A code point above U+FFFF is two of FAT's UTF-16 units.
+    func testCodePointsAboveTheBMPCountTwoUnits() throws {
+        XCTAssertEqual(FATName.component("Prince \u{1F49C}", extension: "jpg"), "Prince \u{1F49C}.jpg")
+        let long = try XCTUnwrap(FATName.component(String(repeating: "\u{20000}", count: 200), extension: "jpg"))
+        XCTAssertEqual(long, String(repeating: "\u{20000}", count: 125) + ".jpg")
+        XCTAssertEqual(long.utf16.count, 254, "one more would be 256")
+    }
+
     func testNothingLeftGivesNil() {
         XCTAssertNil(FATName.component("???", extension: nil))
         XCTAssertNil(FATName.component("...", extension: "jpg"))

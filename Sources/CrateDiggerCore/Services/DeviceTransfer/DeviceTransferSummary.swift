@@ -46,8 +46,8 @@ public struct DeviceTransferSummary {
         )
     }
 
-    /// Copies that failed, tracks no destination could be planned for, and
-    /// old files a Replace could not remove.
+    /// Copies that failed, tracks the plan left out (copy protected, or no
+    /// destination), and old files a Replace could not remove.
     public static func failedCount(for plan: DeviceTransferFilePlan, outcome: DeviceTransferExecutor.Outcome) -> Int {
         outcome.failed.count + plan.unplanned.count + outcome.failedDeletions.count
     }

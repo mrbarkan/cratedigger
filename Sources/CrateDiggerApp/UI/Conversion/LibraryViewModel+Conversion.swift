@@ -135,9 +135,13 @@ extension LibraryViewModel {
                 return
             }
 
+            // Copy-protected files are refused, never written, so they need no room.
+            let writable = await Task.detached(priority: .userInitiated) {
+                CopyProtection.split(sourceTracks).open
+            }.value
             if let problem = validateBatchPreflight(
                 destinationRoot: destinationRoot,
-                sourceTracks: sourceTracks,
+                sourceTracks: writable,
                 outputFormat: selection.outputFormat
             ) {
                 appAlert = problem

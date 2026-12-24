@@ -75,7 +75,8 @@ public struct DeviceRecordSlices: Sendable {
             replacedAlbums: plan.replacedAlbums,
             keptBothAlbums: plan.keptBothAlbums,
             gapAlbums: plan.gapAlbums,
-            unplanned: plan.unplanned
+            unplanned: plan.unplanned,
+            heldBack: plan.heldBack
         )
     }
 }
