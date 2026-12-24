@@ -23,15 +23,17 @@ public enum RockboxImage {
     }
 }
 
-/// The header of a `.codec` file. Decoders from two different builds differ
-/// here, and the player cannot run one built for another load address.
+/// The header of a `.codec` file: a decoder, or an encoder of a build that can
+/// record. Those of two different builds differ here, and the player cannot
+/// run one built for another load address.
 public struct RockboxCodecHeader: Hashable, Sendable {
     public let target: UInt16, apiVersion: UInt16, loadAddress: UInt32
 
     public init?(_ data: Data) {
         let bytes = [UInt8](data.prefix(12))
-        // The magic is "RCOD", stored little-endian.
-        guard bytes.count == 12, bytes[0..<4] == [0x44, 0x4f, 0x43, 0x52] else { return nil }
+        // The magic, stored little-endian: "RCOD" for a decoder, "RENC" for an encoder.
+        guard bytes.count == 12, ["DOCR", "CNER"].contains(where: { bytes[0..<4].elementsEqual($0.utf8) })
+        else { return nil }
         target = UInt16(bytes[4]) | UInt16(bytes[5]) << 8
         apiVersion = UInt16(bytes[6]) | UInt16(bytes[7]) << 8
         loadAddress = bytes[8..<12].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }

@@ -18,7 +18,11 @@ struct FirmwareSection: View {
                 liveRows(live)
             }
             Toggle("Look for new firmware once a day when an iPod is connected", isOn: $checksDaily)
-                .onChange(of: checksDaily) { PreferencesStore.shared.checksForFirmware = $0 }
+                .onChange(of: checksDaily) { isOn in
+                    PreferencesStore.shared.checksForFirmware = isOn
+                    if isOn { context.model.checkDueFirmware() }
+                }
+            caption("For every iPod. Takes effect at once, without Save.")
 
             if !parked.isEmpty {
                 Text("Also on this iPod")
@@ -44,13 +48,13 @@ struct FirmwareSection: View {
         LabeledContent(FirmwareText.installLine(live)) {
             if live.updateSource != nil {
                 Button("Check for Updates") {
-                    context.model.checkFirmware(profileID: context.profileID, byHand: true)
+                    context.model.checkFirmware(profileID: context.profileID)
                 }
                 .disabled(state.isChecking)
             }
         }
-        if live.sourceID == nil {
-            caption("CrateDigger does not know who made this build, so it cannot look for a newer one.")
+        if let reason = FirmwareText.notCheckedLine(live) {
+            caption(reason)
         }
         if state.isChecking {
             caption("Checking…")

@@ -284,11 +284,14 @@ An unknown build is not checked; its row says so.
 | Up to date | A valid receipt has the release's SHA-256. Without one: `rockbox.ipod` **and every decoder** equal the zip's by CRC |
 | Incomplete | `rockbox.ipod` equals, a decoder does not. Update is offered |
 | Newer available | The release's file is at least one day newer than the build, in UTC, or its version is higher |
+| Newer than the release | The build is from a later day than the release's file |
 | Can't tell | Anything else: "There may be a newer build" |
 | Could not check | It failed, with the reason. Never shown as up to date |
 
 The release comes from GitHub's API, 60 requests an hour per address without an
-account, so a refusal says to try later and the daily check is not repeated.
+account, so a refusal says to try later and the daily check is not repeated. A
+failed daily check leaves a newer release found before in place, and one that
+never reached GitHub is tried again within the hour.
 CRCs come from the end of the zip with an explicit from-to range (GitHub refuses
 "the last N bytes"). Only the current release's notes are shown, as plain text;
 PodBox replaces them each time.
@@ -310,7 +313,7 @@ again once, since it may have been replaced meanwhile, then refused. Then:
 - `rockbox.ipod` has the model's letters (`ipvd`), and its first four bytes,
   big-endian, equal the model number (5) plus every byte after the eighth.
 - `.rockbox/codecs` holds at least mpa, aac, alac, flac and vorbis, and all its
-  decoders have one target, one version and **one load address**.
+  decoders, and encoders where a build has them, have one target, one version and **one load address**.
 
 PodBox's `-no-tools` zip is preferred. The Mac keeps the packages of the
 installs it can still go back to. A zip the owner picks passes the same checks

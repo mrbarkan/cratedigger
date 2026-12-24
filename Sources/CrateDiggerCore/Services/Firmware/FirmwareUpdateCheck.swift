@@ -5,6 +5,8 @@ public enum FirmwareUpdateAnswer: Codable, Equatable, Sendable {
     /// The firmware itself is the release's, but not every decoder is.
     case incomplete
     case newer
+    /// The build on the iPod is from a later day than the newest release.
+    case ahead
     case cannotTell
     /// Could not check, with the reason. Never shown as up to date.
     case failed(String)
@@ -26,17 +28,27 @@ public struct FirmwareCheckRecord: Codable, Equatable, Sendable {
     }
 }
 
+/// The firmware or its decoders could not be read from the iPod.
+public struct FirmwareUnreadableError: LocalizedError {
+    public init() {}
+    public var errorDescription: String? {
+        "CrateDigger could not read the firmware on the iPod. Reconnect it, then press Check for Updates."
+    }
+}
+
 /// Is the release newer than the install? Only proof says "up to date".
 public enum FirmwareUpdateCheck {
     private static let image = "rockbox.ipod"
 
     /// CRC-32 by path inside the folder: `rockbox.ipod` and `codecs/*.codec`,
-    /// in lower case as FAT compares names. nil when any of them cannot be read.
-    public static func liveCRCs(folder: URL) -> [String: UInt32]? {
+    /// in lower case as FAT compares names. nil when any of them cannot be
+    /// read, or when `isCancelled` said to let go of the iPod.
+    public static func liveCRCs(folder: URL, isCancelled: () -> Bool = { false }) -> [String: UInt32]? {
         let codecs = folder.appendingPathComponent("codecs", isDirectory: true)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: codecs.path) else { return nil }
         var crcs: [String: UInt32] = [:]
         for path in [image] + names.map({ "codecs/" + $0 }) where isCompared(path) {
+            guard !isCancelled() else { return nil }
             let file = folder.appendingPathComponent(path)
             // A short read, as from an iPod pulled out, is not the file.
             guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int,
@@ -59,7 +71,8 @@ public enum FirmwareUpdateCheck {
         return crcs
     }
 
-    private static func isCompared(_ path: String) -> Bool {
+    /// `rockbox.ipod` or a file of `codecs/*.codec`, as FAT compares names.
+    static func isCompared(_ path: String) -> Bool {
         let parts = path.lowercased().split(separator: "/", omittingEmptySubsequences: false)
         if parts.count == 1 { return parts[0] == image }
         return parts.count == 2 && parts[0] == "codecs" && parts[1].hasSuffix(".codec")
@@ -77,8 +90,9 @@ public enum FirmwareUpdateCheck {
         }
         switch FirmwareCatalogue.source(id: release.sourceID)?.buildMark {
         case .day:
-            if let build = install.firmware.build?.buildDate, isDay(of: release.fileDate, after: build) {
-                return .newer
+            if let build = install.firmware.build?.buildDate.flatMap(dayNumber),
+               let published = dayNumber(utcDay(of: release.fileDate)), build != published {
+                return published > build ? .newer : .ahead
             }
         case .version:
             if let build = install.firmware.build?.version.flatMap(versionNumbers),
@@ -97,14 +111,34 @@ public enum FirmwareUpdateCheck {
         return last > now || now.timeIntervalSince(last) >= 24 * 60 * 60
     }
 
-    private static func isDay(of date: Date, after build: DateComponents) -> Bool {
+    /// What to keep of a check that failed; nil for nothing, so that the day's
+    /// check is still to come. The button's own failure is always kept, since
+    /// someone waits for it.
+    public static func record(ofFailure error: Error, byHand: Bool, previous: FirmwareCheckRecord?,
+                              installKey: String, now: Date) -> FirmwareCheckRecord? {
+        if !byHand {
+            // GitHub was never asked: another try costs it nothing.
+            if let error = error as? FirmwareFetchError, error == .offline || error == .unreachable { return nil }
+            // A newer release found earlier is still there.
+            if let previous, previous.installKey == installKey, previous.answer == .newer {
+                return FirmwareCheckRecord(checkedAt: now, installKey: installKey, answer: .newer,
+                                           release: previous.release)
+            }
+        }
+        return FirmwareCheckRecord(checkedAt: now, installKey: installKey,
+                                   answer: .failed(error.localizedDescription), release: nil)
+    }
+
+    private static func utcDay(of date: Date) -> DateComponents {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
-        let day = calendar.dateComponents([.year, .month, .day], from: date)
-        guard let year = day.year, let month = day.month, let number = day.day,
-              let builtYear = build.year, let builtMonth = build.month, let builtDay = build.day
-        else { return false }
-        return (year, month, number) > (builtYear, builtMonth, builtDay)
+        return calendar.dateComponents([.year, .month, .day], from: date)
+    }
+
+    /// 20261223, so that days can be compared. nil when a part is missing.
+    private static func dayNumber(_ day: DateComponents) -> Int? {
+        guard let year = day.year, let month = day.month, let number = day.day else { return nil }
+        return (year * 100 + month) * 100 + number
     }
 
     /// The numbers of "v3.0.1" or "2.2.1". nil for text without at least two,

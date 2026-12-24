@@ -101,7 +101,8 @@ final class FirmwareReleaseFetcherTests: XCTestCase {
         let cases: [(Answer, FirmwareFetchError)] = [
             (Answer(status: 403), .limited), (Answer(status: 429), .limited),
             (Answer(status: 404), .noRelease("PodBox")), (Answer(status: 500), .unreadable),
-            (Answer(error: .notConnectedToInternet), .offline), (Answer(error: .timedOut), .unreadable),
+            (Answer(error: .notConnectedToInternet), .offline), (Answer(error: .timedOut), .unreachable),
+            (Answer(error: .cannotFindHost), .unreachable), (Answer(error: .networkConnectionLost), .unreachable),
             (Answer(body: Data(count: 2 * 1024 * 1024 + 1)), .unreadable),
         ]
         for (answer, expected) in cases {
@@ -110,6 +111,8 @@ final class FirmwareReleaseFetcherTests: XCTestCase {
         }
         XCTAssertEqual(FirmwareFetchError.noRelease("PodBox").errorDescription,
                        "PodBox has no release to read right now. Try again later.")
+        XCTAssertEqual(FirmwareFetchError.unreachable.errorDescription,
+                       "CrateDigger could not reach GitHub. Check the internet connection and try again.")
     }
 
     func testARedirectToAForeignHostIsNotFollowed() async {

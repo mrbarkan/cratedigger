@@ -75,8 +75,9 @@ public struct FirmwarePackage: Sendable {
     public init(zip: FirmwareZip, target: String) throws // FirmwarePackageError: LocalizedError
 }
 ```
+- A path longer than 255 UTF-16 units as a whole is an unsafe name. `codecs/*.codec` is matched as FAT compares names, without letter case.
 - Image: first four bytes, big-endian, equal the model number plus every byte after the eighth, mod 2^32; bytes 4–7 are the letters.
-- Codec header, little-endian: u32 magic `0x52434F44`, u16 target, u16 version, u32 load address.
+- Codec header, little-endian: u32 magic `0x52434F44` (a decoder) or `0x52454E43` (an encoder, which builds that can record also keep in `codecs/`), u16 target, u16 version, u32 load address.
 - `FirmwarePackageError` cases and texts: `wrongModel(found:wanted:)` "This firmware is for the iPod Classic. This iPod is an iPod Video."; `ownBootloader` "This firmware needs its own bootloader, which CrateDigger does not install."; `notFirmware`, `damaged(String)`, `unsafeName(String)`, `tooLarge`, `decodersDisagree`, `decoderMissing(String)`.
 
 - [ ] Zip tests: stored and deflated entries read back; wrong CRC, wrong size, encrypted, ZIP64, multi-disk, unknown method, cut-off file, directory offset past the end, an entry whose data overlaps the directory, 10,001 entries, an unpacked total over the cap (from the directory, before anything is inflated), an entry that inflates to more than it declares: each throws. A comment at the end is fine. A data-descriptor entry is read from the directory's sizes. The tail alone gives the same entries, and `.directoryStartsAt` when it is short.
@@ -119,14 +120,16 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
 }
 public enum FirmwareInstallFinder {
     public static func installs(volumeRoot: URL) -> [FirmwareInstall]           // live first, then parked by name
-    public static func size(of install: FirmwareInstall, volumeRoot: URL) -> (files: Int, bytes: Int64)
+    public static func size(of install: FirmwareInstall, volumeRoot: URL, isCancelled: () -> Bool = { false }) -> (files: Int, bytes: Int64)?
 }
-public enum FirmwareUpdateAnswer: Codable, Equatable, Sendable { case upToDate, incomplete, newer, cannotTell, failed(String) }
+public enum FirmwareUpdateAnswer: Codable, Equatable, Sendable { case upToDate, incomplete, newer, ahead, cannotTell, failed(String) }
 public enum FirmwareUpdateCheck {
     /// CRC-32 by path inside the folder: rockbox.ipod and codecs/*.codec. nil when any of them cannot be read.
-    public static func liveCRCs(folder: URL) -> [String: UInt32]?
+    public static func liveCRCs(folder: URL, isCancelled: () -> Bool = { false }) -> [String: UInt32]?
     public static func answer(install: FirmwareInstall, release: FirmwareRelease, live: [String: UInt32]?, archive: [String: UInt32]?) -> FirmwareUpdateAnswer
     public static func isDue(last: Date?, now: Date) -> Bool   // nil, a day or more ago, or in the future
+    /// What a failed check leaves; nil for nothing.
+    public static func record(ofFailure error: Error, byHand: Bool, previous: FirmwareCheckRecord?, installKey: String, now: Date) -> FirmwareCheckRecord?
 }
 public protocol FirmwareReleaseFetching: Sendable {
     func release(for source: FirmwareSource, target: String) async throws -> FirmwareRelease
@@ -144,10 +147,10 @@ Catalogue, `ipodvideo` only:
 
 - `sourceID`: a valid receipt's; else `podbox` when the flavour is podBox; else nil. A `Distribution:` line in `rockbox-info.txt` naming a source's name counts too.
 - Finder: folders in the root whose key begins with `.rockbox`, not symlinks, holding `rockbox.ipod`; never `-new`, `-ready` or `-trash` of `.rockbox-cd`.
-- Answer, in this order: valid receipt with the release's SHA-256 → `upToDate`. CRCs of both sides known: image and every archive decoder equal → `upToDate`; image equal, a decoder differs or is missing → `incomplete`. Then the mark: day → `newer` when the UTC day of `fileDate` is after the build day; version → `newer` when the tag's numbers are higher than the build's (`v3.0.1` over `2.2.1`), `upToDate` never from a number alone. Else `cannotTell`.
+- Answer, in this order: valid receipt with the release's SHA-256 → `upToDate`. CRCs of both sides known: image and every archive decoder equal → `upToDate`; image equal, a decoder differs or is missing → `incomplete`. Then the mark: day → `newer` when the UTC day of `fileDate` is after the build day, `ahead` when it is before it; version → `newer` when the tag's numbers are higher than the build's (`v3.0.1` over `2.2.1`), `upToDate` never from a number alone. Else `cannotTell`.
 - Fetcher: `https://api.github.com/repos/<repo>/releases/tags/<tag>` or `/releases/latest`, `Accept: application/vnd.github+json`, 15 s, 2 MB cap. CRCs: `Range: bytes=<from>-<to>` for the last 64 KB, more when the directory starts earlier (at most 2 MB), only a 206 accepted. HTTPS only; first host `api.github.com` or `github.com`, redirects only to those or `*.githubusercontent.com`. No cookies, no cache.
-- Failure texts: 403 or 429 "GitHub is limiting requests from this network. Try again in an hour."; offline "This Mac is offline."; 404 "<name> has no release to read right now. Try again later."; no file "<name>'s newest release has nothing for this iPod model."; else "GitHub gave an answer CrateDigger could not read. Try again later."
-- `PreferencesStore`: `checksForFirmware: Bool` (default true), `firmwareCheck(profileID:) -> FirmwareCheckRecord?` and its setter. `FirmwareCheckRecord: Codable, Equatable { checkedAt: Date; installKey: String; answer: FirmwareUpdateAnswer; release: FirmwareRelease? }`; `installKey` is folder build text plus receipt ID, so a changed firmware makes the record void.
+- Failure texts: 403 or 429 "GitHub is limiting requests from this network. Try again in an hour."; offline "This Mac is offline."; no answer at all "CrateDigger could not reach GitHub. Check the internet connection and try again."; 404 "<name> has no release to read right now. Try again later."; no file "<name>'s newest release has nothing for this iPod model."; else "GitHub gave an answer CrateDigger could not read. Try again later."
+- `PreferencesStore`: `checksForFirmware: Bool` (default true), `firmwareCheck(profileID:) -> FirmwareCheckRecord?` and its setter. `FirmwareCheckRecord: Codable, Equatable { checkedAt: Date; installKey: String; answer: FirmwareUpdateAnswer; release: FirmwareRelease? }`; `installKey` is folder build text, receipt ID and a mark of the decoders' names, sizes and dates, so a changed firmware or repaired decoders make the record void.
 
 - [ ] Tests: parsing of the three fixtures (names, digest without `sha256:`, no asset for a model, a draft or malformed answer, notes with CRLF); every row of the answer rules, with 23:50 and 00:10 UTC on both sides and a Mac in another time zone; receipts that count, do not count and are garbage; the finder on a `FakeIPod` with a parked backup, a `-new`, a symlink, a file named `.rockbox-x` and `._.rockbox_backup`; `liveCRCs` with `._` twins present and with an unreadable decoder; `isDue`; the fetcher against a stub `URLProtocol` (range sizes, 200 instead of 206, 403, a redirect to a foreign host); preferences round trip and a record from a newer app that does not decode.
 - [ ] Implement, run, commit.
@@ -158,10 +161,10 @@ Catalogue, `ipodvideo` only:
 - Create: `Sources/CrateDiggerApp/UI/ExternalDevices/LibraryViewModel+Firmware.swift`, `FirmwareSection.swift`; Core `Services/Firmware/FirmwareText.swift` with its test
 - Modify: `LibraryViewModel.swift` (one `@Published var firmwareStates: [UUID: FirmwareState]`, posting the usual notification), `LibraryViewModel+PodBox.swift` (call after the probe), `DevicesPreferencesView.swift`, `OLEDDisplay.swift` (ticker), `CLAUDE.md` (extension count and a short rule), `docs/PODBOX_CHECKS.md` (M16a passed; M16b, M17 named)
 
-**Interfaces — produces:** `FirmwareState { installs: [FirmwareInstall]; sizes: [String: Int64]; record: FirmwareCheckRecord?; isChecking: Bool }`; `refreshFirmware()` after each probe; `checkFirmware(profileID:byHand:)`; `FirmwareText` (pure): the install line "PodBox · build of 13 Nov 2026", the answer line, the ticker.
+**Interfaces — produces:** `FirmwareState { installs: [FirmwareInstall]; sizes: [String: Int64]; record: FirmwareCheckRecord?; isChecking: Bool }`; `refreshFirmware()` after each probe; `checkFirmware(profileID:)` for the button; `checkDueFirmware()` after each probe, every hour and when the switch is turned on; `FirmwareText` (pure): the install line "PodBox · build of 13 Nov 2026", the answer line, the ticker.
 
-- Automatic check: `checksForFirmware`, a profile matched by volume UUID, a live install with a source, `isDue`, and nothing busy. Reading the iPod counts as `isReadingDevice`; it happens off the main actor and a device gone meanwhile stores nothing. A failure is stored with its date, so the daily check does not repeat; the button always checks.
-- Section, above PodBox's: the live line; **Check for Updates**; the answer; for `newer` and `cannotTell` a **What's New** disclosure with the notes as plain text, "These notes cover only the newest release.", and **Open PodBox's Page** (the catalogue's address, not one from the answer); the daily switch; **Also on this iPod** with title, date and size of each parked install. Unknown live build: "CrateDigger does not know who made this build, so it cannot look for a newer one." It says "Installing from CrateDigger comes in a later version." nowhere: what is not there is not mentioned.
+- Automatic check: `checksForFirmware`, a profile matched by volume UUID, a live install with a source, `isDue`, and nothing busy: it waits for a running job. iPods are checked one after another. Each check first lists the installs again. Reading the iPod is a quiet read (`quietDeviceRead`) that Eject stops, and so is the walk for sizes; a stopped read or a device gone meanwhile stores nothing. A failure is stored with its date, so the daily check does not repeat, but it does not replace a `newer` found before, and when GitHub was never reached nothing is stored. The button always checks and always shows its failure.
+- Section, above PodBox's: the live line; **Check for Updates**; the answer; for `newer` and `cannotTell` a **What's New** disclosure with the notes as plain text, "These notes cover only the newest release.", and **Open PodBox's Page** (the catalogue's address, not one from the answer); the daily switch; **Also on this iPod** with title, date and size of each parked install. Unknown live build: "CrateDigger does not know who made this build, so it cannot look for a newer one." A known maker without a file for the model: "CrateDigger cannot look for new firmware for this iPod model yet." Under the switch: "For every iPod. Takes effect at once, without Save." It says "Installing from CrateDigger comes in a later version." nowhere: what is not there is not mentioned.
 - Sizes are walked only when the section is on screen.
 - Ticker on DEVICES, below the update-art-cache step and above MUSIC DIR: prefix `NEW FIRMWARE`, text `PODBOX 23 DEC AVAILABLE`. Clicking opens Preferences ▸ Devices.
 

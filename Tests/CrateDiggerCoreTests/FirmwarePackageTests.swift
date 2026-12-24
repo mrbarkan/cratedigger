@@ -2,9 +2,9 @@ import XCTest
 @testable import CrateDiggerCore
 
 final class FirmwarePackageTests: XCTestCase {
-    private func codec(loadAddress: UInt32 = 0x03e00000) -> Data {
+    private func codec(magic: UInt32 = 0x52434F44, loadAddress: UInt32 = 0x03e00000) -> Data {
         var data = Data()
-        data.append32(0x52434F44)
+        data.append32(magic)
         data.append16(15)
         data.append16(0x33)
         data.append32(loadAddress)
@@ -121,6 +121,27 @@ final class FirmwarePackageTests: XCTestCase {
         assert(replacing(".rockbox/codecs/flac.codec", with: codec(loadAddress: 0x40000000)),
                refusedAs: .decodersDisagree)
         assert(replacing(".rockbox/codecs/flac.codec", with: nil), refusedAs: .decoderMissing("flac.codec"))
+        // FAT ignores letter case, so this is a decoder too.
+        assert(good + [.init(".rockbox/codecs/WMA.CODEC", codec(loadAddress: 1))], refusedAs: .decodersDisagree)
+    }
+
+    /// RockPod and RockWheel can record, so they bring encoders as well.
+    func testEncodersAreTakenButAreNoDecoders() throws {
+        let encoder = ".rockbox/codecs/aiff_enc.codec"
+        let package = try open(good + [.init(encoder, codec(magic: 0x52454E43))])
+        XCTAssertEqual(package.files.count, 8)
+        assert(good + [.init(encoder, codec(magic: 0x52454E43, loadAddress: 1))], refusedAs: .decodersDisagree)
+        assert(replacing(".rockbox/codecs/flac.codec", with: nil) + [.init(encoder, codec(magic: 0x52454E43))],
+               refusedAs: .decoderMissing("flac.codec"))
+    }
+
+    /// Without the limit on the whole path this one name takes twenty seconds.
+    func testAVeryDeepPathIsRefusedAtOnce() {
+        let deep = ".rockbox/" + String(repeating: "a/", count: 30_000) + "a"
+        let start = Date()
+        assert(good + [.init(deep, "x")], refusedAs: .unsafeName(deep))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertNoThrow(try open(good + [.init(".rockbox/" + String(repeating: "a/", count: 100) + "a", "x")]))
     }
 
     /// The package CrateDigger is written against, when one is at hand:
@@ -134,7 +155,7 @@ final class FirmwarePackageTests: XCTestCase {
         let package = try FirmwarePackage(zip: zip, target: "ipodvideo")
         XCTAssertGreaterThan(package.files.count, 100)
         XCTAssertEqual(package.build.target, "ipodvideo")
-        XCTAssertNotNil(package.build.buildDate)
+        XCTAssertNotNil(package.build.version)
         XCTAssertEqual(try FirmwareZip.entries(tail: data.suffix(64 * 1024), archiveSize: data.count), zip.entries)
         print("real package: \(zip.entries.count) entries, \(package.files.count) files taken, "
               + "\(package.leftOut.count) left out, version \(package.build.version ?? "?")")

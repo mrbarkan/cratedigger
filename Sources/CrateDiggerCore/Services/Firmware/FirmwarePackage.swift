@@ -50,7 +50,7 @@ public struct FirmwarePackage: Sendable {
     public let build: RockboxBuildInfo
 
     private static let folder = ".rockbox/"
-    private static let neededDecoders = ["mpa", "aac", "alac", "flac", "vorbis"].map { $0 + ".codec" }
+    private static let neededDecoders = ["mpa", "aac", "alac", "flac", "vorbis"].map { "codecs/\($0).codec" }
 
     public init(zip: FirmwareZip, target: String) throws {
         try Self.checkNames(zip.entries)
@@ -77,17 +77,17 @@ public struct FirmwarePackage: Sendable {
             guard let contents = try? zip.contents(of: file.entry) else {
                 throw FirmwarePackageError.damaged(file.path)
             }
-            let parts = file.path.split(separator: "/")
-            if file.path == "rockbox-info.txt" {
+            let path = file.path.lowercased() // as FAT compares names
+            if path == "rockbox-info.txt" {
                 build = DeviceFirmwareProbe.buildInfo(rockboxInfo: String(decoding: contents, as: UTF8.self))
-            } else if file.path == "rockbox.ipod" {
+            } else if path == "rockbox.ipod" {
                 hasImage = true
                 if !RockboxImage.isIntact(contents, target: target) { damaged = file.path }
-            } else if parts.count == 2, parts[0] == "codecs", file.path.hasSuffix(".codec") {
+            } else if FirmwareUpdateCheck.isCompared(path) {
                 guard let header = RockboxCodecHeader(contents) else {
                     throw FirmwarePackageError.damaged(file.path)
                 }
-                decoders[parts[1].lowercased()] = header
+                decoders[path] = header
             }
         }
 
@@ -96,7 +96,7 @@ public struct FirmwarePackage: Sendable {
         guard found == target else { throw FirmwarePackageError.wrongModel(found: found, wanted: target) }
         if let damaged { throw FirmwarePackageError.damaged(damaged) }
         if let missing = Self.neededDecoders.first(where: { decoders[$0] == nil }) {
-            throw FirmwarePackageError.decoderMissing(missing)
+            throw FirmwarePackageError.decoderMissing(String(missing.dropFirst("codecs/".count)))
         }
         guard Set(decoders.values).count == 1 else { throw FirmwarePackageError.decodersDisagree }
 
@@ -105,12 +105,15 @@ public struct FirmwarePackage: Sendable {
         self.build = build
     }
 
-    /// No link, no path that leaves its folder, no name FAT cannot hold, and no
-    /// two names that are one name there (FAT ignores letter case).
+    /// No link, no path that leaves its folder or is too long, no name FAT
+    /// cannot hold, and no two names that are one name there (FAT ignores
+    /// letter case).
     private static func checkNames(_ entries: [FirmwareZip.Entry]) throws {
         var spellings: [String: (path: String, isFolder: Bool)] = [:]
         for entry in entries {
             let refused = FirmwarePackageError.unsafeName(entry.path)
+            // The whole path, so that a very deep one is not worked through below.
+            guard entry.path.utf16.count <= FATName.maximumComponentUnits else { throw refused }
             var parts = entry.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             if entry.isFolder { parts.removeLast() }
             guard !entry.isLink, !parts.isEmpty, parts.allSatisfy(isSafe) else { throw refused }
@@ -131,8 +134,7 @@ public struct FirmwarePackage: Sendable {
 
     /// An empty part is what "/x" and "a//b" leave; "." and ".." end in a dot.
     private static func isSafe(_ name: String) -> Bool {
-        !name.isEmpty && name.utf16.count <= FATName.maximumComponentUnits
-            && !name.hasSuffix(".") && !name.hasSuffix(" ")
+        !name.isEmpty && !name.hasSuffix(".") && !name.hasSuffix(" ")
             && !name.unicodeScalars.contains {
                 $0.value < 0x20 || $0.value == 0x7F || "\\:*?\"<>|".unicodeScalars.contains($0)
             }

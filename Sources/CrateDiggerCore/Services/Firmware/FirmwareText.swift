@@ -2,19 +2,28 @@ import Foundation
 
 /// The words about a firmware, for the Firmware section and the DEVICES ticker.
 public enum FirmwareText {
-    /// "PodBox · build of 13 Nov 2026".
+    /// "PodBox · build of 13 Nov 2026", "Unknown Rockbox build · 11 Aug 2026".
     public static func installLine(_ install: FirmwareInstall) -> String {
         [install.title, buildText(install)].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// "build of 13 Nov 2026", else "version 3.0.1"; nil when the folder says neither.
+    /// "build of 13 Nov 2026", else "version 3.0.1"; nil when the folder says
+    /// neither. The bare day after a title that already says "build".
     public static func buildText(_ install: FirmwareInstall) -> String? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         if let date = install.firmware.build?.buildDate.flatMap(calendar.date(from:)) {
-            return "build of " + day(date, "d MMM yyyy")
+            return (install.sourceID == nil ? "" : "build of ") + day(date, "d MMM yyyy")
         }
         return install.firmware.build?.version.map { "version \($0)" }
+    }
+
+    /// Why there is no looking for a newer build of this install; nil when there is.
+    public static func notCheckedLine(_ install: FirmwareInstall) -> String? {
+        guard install.updateSource == nil else { return nil }
+        return install.sourceID == nil
+            ? "CrateDigger does not know who made this build, so it cannot look for a newer one."
+            : "CrateDigger cannot look for new firmware for this iPod model yet."
     }
 
     public static func answerLine(_ answer: FirmwareUpdateAnswer, sourceName: String,
@@ -28,6 +37,9 @@ public enum FirmwareText {
         case .newer:
             let name = release.map { ": " + releaseName($0, dayFormat: "d MMM yyyy") } ?? ""
             return "A newer \(sourceName) is available\(name)."
+        case .ahead:
+            let date = release.map { ", from \(day($0.fileDate, "d MMM yyyy"))" } ?? ""
+            return "This build is newer than \(sourceName)'s newest release\(date)."
         case .cannotTell:
             let date = release.map { " Its newest release is from \(day($0.fileDate, "d MMM yyyy"))." } ?? ""
             return "There may be a newer build of \(sourceName).\(date)"

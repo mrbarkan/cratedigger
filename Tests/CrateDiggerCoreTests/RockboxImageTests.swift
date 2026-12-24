@@ -43,5 +43,7 @@ final class RockboxImageTests: XCTestCase {
         XCTAssertEqual(header?.loadAddress, 0x03e00000)
         XCTAssertNil(RockboxCodecHeader(bytes.prefix(11)))
         XCTAssertNil(RockboxCodecHeader(Data(repeating: 0, count: 12)))
+        // An encoder, "RENC", has the same header.
+        XCTAssertEqual(RockboxCodecHeader(Data([0x43, 0x4e, 0x45, 0x52]) + bytes.dropFirst(4)), header)
     }
 }

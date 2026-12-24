@@ -67,7 +67,7 @@ final class FirmwareUpdateCheckTests: XCTestCase {
             let early = FirmwareFixtures.release(fileDate: "2026-11-14T00:10:00Z")
             XCTAssertEqual(answer(install("-261113"), late), .cannotTell, zone)
             XCTAssertEqual(answer(install("-261113"), early), .newer, zone)
-            XCTAssertEqual(answer(install("-261114"), late), .cannotTell, zone)
+            XCTAssertEqual(answer(install("-261114"), late), .ahead, zone)
             XCTAssertEqual(answer(install("-261114"), early), .cannotTell, zone)
         }
     }
@@ -75,7 +75,8 @@ final class FirmwareUpdateCheckTests: XCTestCase {
     func testAMonthAndAYearAreNewer() {
         XCTAssertEqual(answer(install("-261130"), FirmwareFixtures.release()), .newer)
         XCTAssertEqual(answer(install("-251231"), FirmwareFixtures.release()), .newer)
-        XCTAssertEqual(answer(install("-270101"), FirmwareFixtures.release()), .cannotTell)
+        XCTAssertEqual(answer(install("-261224"), FirmwareFixtures.release()), .ahead)
+        XCTAssertEqual(answer(install("-270101"), FirmwareFixtures.release()), .ahead)
         XCTAssertEqual(answer(install(nil), FirmwareFixtures.release()), .cannotTell)
     }
 
@@ -115,6 +116,16 @@ final class FirmwareUpdateCheckTests: XCTestCase {
         XCTAssertNil(FirmwareUpdateCheck.liveCRCs(folder: folder))
     }
 
+    func testLiveCRCsStopWhenAsked() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        try ipod.addFile(".rockbox/rockbox.ipod", Data("image".utf8))
+        try ipod.addFile(".rockbox/codecs/mpa.codec", Data("mpa".utf8))
+        var asked = 0
+        XCTAssertNil(FirmwareUpdateCheck.liveCRCs(folder: ipod.root.appendingPathComponent(".rockbox"),
+                                                  isCancelled: { asked += 1; return true }))
+        XCTAssertEqual(asked, 1)
+    }
+
     func testTheArchivesCRCsComeFromTheFirmwareFolderOnly() throws {
         let zip = try FirmwareZip(data: ZipMaker.zip([
             .init(".rockbox/rockbox.ipod", "image"), .init(".rockbox/codecs/FLAC.codec", "flac"),
@@ -133,6 +144,34 @@ final class FirmwareUpdateCheckTests: XCTestCase {
         XCTAssertFalse(FirmwareUpdateCheck.isDue(last: now.addingTimeInterval(-86_399), now: now))
         XCTAssertTrue(FirmwareUpdateCheck.isDue(last: now.addingTimeInterval(-86_400), now: now))
         XCTAssertTrue(FirmwareUpdateCheck.isDue(last: now.addingTimeInterval(60), now: now))
+    }
+
+    func testWhatAFailedCheckLeaves() {
+        let day = Date(timeIntervalSince1970: 2_000_000_000)
+        func record(_ answer: FirmwareUpdateAnswer, key: String = "k", at date: Date = day,
+                    release: FirmwareRelease? = FirmwareFixtures.release()) -> FirmwareCheckRecord {
+            FirmwareCheckRecord(checkedAt: date, installKey: key, answer: answer, release: release)
+        }
+        func left(_ error: Error, byHand: Bool = false, previous: FirmwareCheckRecord?) -> FirmwareCheckRecord? {
+            FirmwareUpdateCheck.record(ofFailure: error, byHand: byHand, previous: previous, installKey: "k", now: day)
+        }
+        let yesterday = day.addingTimeInterval(-86_400)
+        let limited = record(.failed(FirmwareFetchError.limited.localizedDescription), release: nil)
+        let newer = record(.newer, at: yesterday)
+
+        // What was found still holds; only the date moves on.
+        XCTAssertEqual(left(FirmwareFetchError.limited, previous: newer), record(.newer))
+        // Not when it was about another firmware, or was not news.
+        XCTAssertEqual(left(FirmwareFetchError.limited, previous: record(.newer, key: "old")), limited)
+        XCTAssertEqual(left(FirmwareFetchError.limited, previous: record(.upToDate)), limited)
+        XCTAssertEqual(left(FirmwareFetchError.limited, previous: nil), limited)
+        // GitHub was never asked, so the day's check is still to come.
+        XCTAssertNil(left(FirmwareFetchError.offline, previous: newer))
+        XCTAssertNil(left(FirmwareFetchError.unreachable, previous: nil))
+        // Whoever pressed the button is told.
+        XCTAssertEqual(left(FirmwareFetchError.limited, byHand: true, previous: newer), limited)
+        XCTAssertEqual(left(FirmwareFetchError.offline, byHand: true, previous: newer),
+                       record(.failed("This Mac is offline."), release: nil))
     }
 
     func testPreferences() throws {

@@ -28,6 +28,8 @@ final class FirmwareTextTests: XCTestCase {
     func testAnUnknownBuildHasNoDate() {
         XCTAssertEqual(FirmwareText.installLine(install(nil, flavour: .unknownRockbox)), "Unknown Rockbox build")
         XCTAssertNil(FirmwareText.buildText(install(nil)))
+        XCTAssertEqual(FirmwareText.installLine(install("-260811", flavour: .unknownRockbox)),
+                       "Unknown Rockbox build · 11 Aug 2026")
     }
 
     // MARK: The answers
@@ -40,12 +42,14 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertEqual(answer(.newer), "A newer PodBox is available: 23 Dec 2026.")
         XCTAssertEqual(answer(.cannotTell),
                        "There may be a newer build of PodBox. Its newest release is from 23 Dec 2026.")
+        XCTAssertEqual(answer(.ahead), "This build is newer than PodBox's newest release, from 23 Dec 2026.")
         XCTAssertEqual(answer(.failed("This Mac is offline.")), "Could not check. This Mac is offline.")
     }
 
     func testAnAnswerWithoutAReleaseNamesNoDate() {
         XCTAssertEqual(answer(.newer, release: nil), "A newer PodBox is available.")
         XCTAssertEqual(answer(.cannotTell, release: nil), "There may be a newer build of PodBox.")
+        XCTAssertEqual(answer(.ahead, release: nil), "This build is newer than PodBox's newest release.")
     }
 
     /// A version firmware is named by its number, not by the file's day.
@@ -61,7 +65,7 @@ final class FirmwareTextTests: XCTestCase {
     func testOnlyANewerReleaseReachesTheTicker() {
         let release = FirmwareFixtures.release()
         XCTAssertEqual(FirmwareText.ticker(.newer, release: release), "PODBOX 23 DEC AVAILABLE")
-        for quiet: FirmwareUpdateAnswer in [.upToDate, .incomplete, .cannotTell, .failed("No.")] {
+        for quiet: FirmwareUpdateAnswer in [.upToDate, .incomplete, .ahead, .cannotTell, .failed("No.")] {
             XCTAssertNil(FirmwareText.ticker(quiet, release: release))
         }
         XCTAssertNil(FirmwareText.ticker(.newer, release: nil))
@@ -80,5 +84,13 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertNil(install(target: "ipod6g").updateSource)
         XCTAssertNil(install(target: nil).updateSource)
         XCTAssertNil(install(flavour: .unknownRockbox).updateSource)
+    }
+
+    func testAnInstallThatCannotBeCheckedSaysWhy() {
+        XCTAssertNil(FirmwareText.notCheckedLine(install()))
+        XCTAssertEqual(FirmwareText.notCheckedLine(install(target: "ipod6g")),
+                       "CrateDigger cannot look for new firmware for this iPod model yet.")
+        XCTAssertEqual(FirmwareText.notCheckedLine(install(flavour: .unknownRockbox)),
+                       "CrateDigger does not know who made this build, so it cannot look for a newer one.")
     }
 }

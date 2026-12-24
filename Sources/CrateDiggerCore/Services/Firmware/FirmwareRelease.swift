@@ -4,6 +4,8 @@ import Foundation
 public enum FirmwareFetchError: Error, Equatable, LocalizedError {
     case limited
     case offline
+    /// No answer came: no way out of the network, a time-out, a lost connection.
+    case unreachable
     /// The source's name.
     case noRelease(String)
     /// The source's name.
@@ -14,6 +16,8 @@ public enum FirmwareFetchError: Error, Equatable, LocalizedError {
         switch self {
         case .limited: return "GitHub is limiting requests from this network. Try again in an hour."
         case .offline: return "This Mac is offline."
+        case .unreachable:
+            return "CrateDigger could not reach GitHub. Check the internet connection and try again."
         case .noRelease(let name): return "\(name) has no release to read right now. Try again later."
         case .noAsset(let name): return "\(name)'s newest release has nothing for this iPod model."
         case .unreadable: return "GitHub gave an answer CrateDigger could not read. Try again later."

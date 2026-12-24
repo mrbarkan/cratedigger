@@ -100,7 +100,7 @@ extension LibraryViewModel {
     /// Reads a device for the app's own sake, off the main actor, so nobody
     /// is told to wait for it: `ejectDevice` stops it and goes on. `read` asks
     /// `Task.isCancelled`.
-    private func quietDeviceRead<Result: Sendable>(_ read: @escaping @Sendable () -> Result) async -> Result {
+    func quietDeviceRead<Result: Sendable>(_ read: @escaping @Sendable () -> Result) async -> Result {
         let id = UUID()
         let task = Task.detached(priority: .utility) { read() }
         quietDeviceReads[id] = {
@@ -115,6 +115,7 @@ extension LibraryViewModel {
     /// volume from unmounting.
     func stopQuietDeviceReads() async {
         deviceKeepGeneration += 1   // the comparison under way starts no other read
+        quietDeviceReadStops += 1   // nor does a firmware check
         for stop in Array(quietDeviceReads.values) { await stop() }
     }
 

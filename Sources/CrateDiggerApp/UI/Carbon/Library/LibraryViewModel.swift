@@ -1422,6 +1422,11 @@ final class LibraryViewModel: ObservableObject {
     var deviceKeepListings: [MountedDevice.ID: DeviceMusicListing] = [:]
     /// Stops one read of a device made for the app's own sake (`quietDeviceRead`).
     var quietDeviceReads: [UUID: @MainActor () async -> Void] = [:]
+    /// How often `stopQuietDeviceReads` ran: a firmware check that started
+    /// before the last one reads nothing more.
+    var quietDeviceReadStops = 0
+    /// `checkDueFirmware` is at work.
+    var isCheckingDueFirmware = false
     var deviceKeepCancellables = Set<AnyCancellable>()
     /// The question before a SYNC removes anything. One-shot, and always
     /// answered: `LibraryPresentations` presents it and clears it.
@@ -1891,6 +1896,7 @@ final class LibraryViewModel: ObservableObject {
         // Devices already plugged in at launch are probed too (read-only).
         refreshDeviceFirmware()
         wireDeviceKeep()
+        wireFirmwareChecks()
 
         if let outputUID = prefs.selectedOutputDeviceUID {
             playback.setOutputDeviceUID(outputUID)

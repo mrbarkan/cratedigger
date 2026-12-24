@@ -332,7 +332,7 @@ PodBox is a Rockbox firmware for iPods that keeps its own library from the files
 
 ### Firmware
 
-Core's `Services/Firmware/` knows the firmwares (`FirmwareCatalogue`), lists the `.rockbox*` folders of an iPod (`FirmwareInstallFinder`) and decides whether a newer release exists (`FirmwareUpdateCheck`); `LibraryViewModel+Firmware` runs the check after each probe and Preferences ▸ Devices ▸ Firmware shows it. **It only reads the iPod**: nothing installs yet. Only proof says "up to date", a check that failed says "Could not check", and an iPod that went during a check stores nothing. The daily check needs a volume UUID match, a known source with a file for the model and an idle device. Release notes are other people's text, shown verbatim. Design: `docs/superpowers/specs/2026-12-24-firmware-design.md`.
+Core's `Services/Firmware/` knows the firmwares (`FirmwareCatalogue`), lists the `.rockbox*` folders of an iPod (`FirmwareInstallFinder`) and decides whether a newer release exists (`FirmwareUpdateCheck`); `LibraryViewModel+Firmware` runs the check (`checkDueFirmware`: after each probe, every hour and when its switch goes on, one iPod after another) and Preferences ▸ Devices ▸ Firmware shows it. **It only reads the iPod**: nothing installs yet. Only proof says "up to date", a check that failed says "Could not check", and an iPod that went during a check stores nothing. Its reads are quiet ones (`quietDeviceRead`): they never make the device busy, and Eject stops them. The daily check needs a volume UUID match, a known source with a file for the model and an idle device. Release notes are other people's text, shown verbatim. Design: `docs/superpowers/specs/2026-12-24-firmware-design.md`.
 
 ### Artist profiles
 

@@ -114,6 +114,8 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
         } catch where ReleaseProviderSupport.isCancellation(error) {
             // Not a failed check: the caller stores nothing.
             throw CancellationError()
+        } catch is URLError {
+            throw FirmwareFetchError.unreachable
         } catch {
             throw FirmwareFetchError.unreadable
         }

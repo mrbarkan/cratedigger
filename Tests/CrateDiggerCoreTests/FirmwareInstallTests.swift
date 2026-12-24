@@ -77,7 +77,36 @@ final class FirmwareInstallTests: XCTestCase {
         try ipod.addFile(".rockbox/codecs/._mpa.codec", FakeIPod.appleDoubleBytes())
         let install = try XCTUnwrap(FirmwareInstallFinder.installs(volumeRoot: ipod.root).first)
         let size = FirmwareInstallFinder.size(of: install, volumeRoot: ipod.root)
-        XCTAssertEqual(size.files, 2)
-        XCTAssertEqual(size.bytes, 15)
+        XCTAssertEqual(size?.files, 2)
+        XCTAssertEqual(size?.bytes, 15)
+        // Eject stops it, and half a size is none.
+        var asked = 0
+        XCTAssertNil(FirmwareInstallFinder.size(of: install, volumeRoot: ipod.root,
+                                                isCancelled: { asked += 1; return asked > 1 }))
+        XCTAssertEqual(asked, 2)
+    }
+
+    /// Repairing the decoders of the same build makes an "incomplete" answer void.
+    func testTheKeyFollowsTheDecoders() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        try addInstall(ipod, ".rockbox")
+        let decoder = try ipod.addFile(".rockbox/codecs/flac.codec", Data("cut".utf8))
+        func key() throws -> String {
+            try XCTUnwrap(FirmwareInstallFinder.installs(volumeRoot: ipod.root).first).installKey
+        }
+        let broken = try key()
+        XCTAssertEqual(try key(), broken)
+        try ipod.addFile(".rockbox/codecs/._flac.codec", FakeIPod.appleDoubleBytes())
+        XCTAssertEqual(try key(), broken) // a Mac's twin is no decoder
+
+        let old = try FileManager.default.attributesOfItem(atPath: decoder.path)[.modificationDate] as? Date
+        try ipod.addFile(".rockbox/codecs/flac.codec", Data("whole".utf8))
+        try FileManager.default.setAttributes([.modificationDate: try XCTUnwrap(old)], ofItemAtPath: decoder.path)
+        let resized = try key()
+        XCTAssertNotEqual(resized, broken)
+        // The same size, copied over again.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+                                              ofItemAtPath: decoder.path)
+        XCTAssertNotEqual(try key(), resized)
     }
 }

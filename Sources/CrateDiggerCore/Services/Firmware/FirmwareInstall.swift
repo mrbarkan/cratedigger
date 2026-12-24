@@ -9,12 +9,15 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
     /// Who made it, as far as the folder tells: its receipt, then a
     /// `Distribution:` line in `rockbox-info.txt`, then PodBox's own layout.
     public let sourceID: String?
+    /// Changes with the name, size or date of any decoder.
+    let decoderMark: String
 
     public init(folderName: String, firmware: DeviceFirmware, receipt: FirmwareReceipt?,
-                distribution: String? = nil) {
+                distribution: String? = nil, decoderMark: String = "") {
         self.folderName = folderName
         self.firmware = firmware
         self.receipt = receipt
+        self.decoderMark = decoderMark
         let named = distribution.flatMap { line in
             FirmwareCatalogue.sources.first { line.localizedCaseInsensitiveContains($0.name) }
         }
@@ -36,10 +39,11 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
         return source
     }
 
-    /// Changes when another firmware is in the folder, so that a stored update
-    /// answer about it no longer counts.
+    /// Changes when another firmware is in the folder, or other decoders for
+    /// the same one, so that a stored update answer about it no longer counts.
     public var installKey: String {
-        [folderName, firmware.build?.version ?? "", receipt?.installID.uuidString ?? ""].joined(separator: "|")
+        [folderName, firmware.build?.version ?? "", receipt?.installID.uuidString ?? "", decoderMark]
+            .joined(separator: "|")
     }
 }
 
@@ -73,16 +77,31 @@ public enum FirmwareInstallFinder {
             DeviceFirmwareProbe.configValues(String(decoding: $0, as: UTF8.self))["distribution"]
         }
         return FirmwareInstall(folderName: name, firmware: firmware,
-                               receipt: FirmwareReceipt.read(inFolder: folder), distribution: distribution)
+                               receipt: FirmwareReceipt.read(inFolder: folder), distribution: distribution,
+                               decoderMark: decoderMark(folder: folder))
     }
 
-    /// How much the install holds, without the Mac's `._` files.
-    public static func size(of install: FirmwareInstall, volumeRoot: URL) -> (files: Int, bytes: Int64) {
+    private static func decoderMark(folder: URL) -> String {
+        let codecs = folder.appendingPathComponent("codecs", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: codecs.path)) ?? []
+        let lines = names.filter { FirmwareUpdateCheck.isCompared("codecs/" + $0) }.sorted().map { name in
+            let file = try? FileManager.default.attributesOfItem(atPath: codecs.appendingPathComponent(name).path)
+            let date = (file?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\(name) \(file?[.size] as? Int ?? 0) \(Int(date))"
+        }
+        return String(FirmwareZip.crc32(Data(lines.joined(separator: "\n").utf8)), radix: 16)
+    }
+
+    /// How much the install holds, without the Mac's `._` files. nil when
+    /// `isCancelled` said to let go of the iPod.
+    public static func size(of install: FirmwareInstall, volumeRoot: URL,
+                            isCancelled: () -> Bool = { false }) -> (files: Int, bytes: Int64)? {
         let folder = volumeRoot.appendingPathComponent(install.folderName, isDirectory: true)
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
         var total: (files: Int, bytes: Int64) = (0, 0)
         for case let url as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys)
             ?? FileManager.DirectoryEnumerator() {
+            guard !isCancelled() else { return nil }
             guard !url.lastPathComponent.hasPrefix("._"),
                   let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
             else { continue }
