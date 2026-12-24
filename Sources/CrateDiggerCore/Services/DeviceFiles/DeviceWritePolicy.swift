@@ -9,6 +9,10 @@ public enum DeviceFileRole: String, Sendable, Hashable, CaseIterable {
     case artistPicture, artistFolderPicture         // phase 2
     case lyrics, playlist                           // phase 4
     case centralCover, ignoreMarker, knownArtists   // phase 5
+    case video, videoPoster                         // only on a player that shows video
+
+    /// What a session that sends videos enables.
+    public static let forVideos: Set<DeviceFileRole> = [.temp, .video, .videoPoster]
 }
 
 /// Why a file is being deleted from a device.
@@ -54,10 +58,11 @@ public struct DeviceWritePolicy: Sendable {
     static let knownArtistsKey = ".rockbox/library/user/known_artists.txt"
 
     /// What a `._` twin may belong to for an AppleDouble delete (spec D21):
-    /// audio, pictures, playlists, lyrics and documents PodBox reads. The
+    /// audio, video, pictures, playlists, lyrics and documents PodBox reads. The
     /// policy's own audio extensions count too. Other twins are not ours to tidy.
     public static let appleDoubleMediaExtensions: Set<String> = LibraryScanService.defaultSupportedExtensions.union([
         "jpg", "jpeg", "png", "bmp", "gif", "webp", "m3u", "m3u8", "lrc", "lrc8", "snc", "epub", "pdf", "cue",
+        "m4v", "mp4", "mov", "mkv",
     ])
 
     private static let deniedKeys = Set(deniedTrees.map(componentKey))
@@ -266,6 +271,31 @@ public struct DeviceWritePolicy: Sendable {
             }
         case .knownArtists:
             throw forbidden("the known artists file has one fixed place") // handled in checkWrite
+        case .video:
+            guard Self.isVideoFolder(folder) else {
+                throw forbidden("videos go in Movies, TV Shows or Music Videos")
+            }
+            guard ext == "m4v" else { throw forbidden("a video is an .m4v file") }
+        case .videoPoster:
+            let isShelfPoster = folder.count == 2 && nameKey == "poster.jpg"
+                && [Self.moviesKey, Self.tvKey].contains(folder[0])
+            guard isShelfPoster || (folder == [Self.musicVideosKey] && ext == "jpg") else {
+                throw forbidden("a video's poster goes beside its video")
+            }
+        }
+    }
+
+    private static let moviesKey = componentKey(VideoDestination.moviesFolder)
+    private static let tvKey = componentKey(VideoDestination.tvFolder)
+    private static let musicVideosKey = componentKey(VideoDestination.musicVideosFolder)
+
+    /// Movies/<movie>, TV Shows/<show>/Season <n>, or Music Videos, and no other folder.
+    private static func isVideoFolder(_ folder: [String]) -> Bool {
+        switch folder.first {
+        case moviesKey: return folder.count == 2
+        case tvKey: return folder.count == 3 && folder[2].hasPrefix("season ")
+        case musicVideosKey: return folder.count == 1
+        default: return false
         }
     }
 

@@ -26,9 +26,9 @@ public enum DeviceTransferDoorError: Error, Equatable, LocalizedError {
     }
 }
 
-/// The three things a transfer does to a device, policy first: copy audio,
-/// delete what the user chose to Replace, write an album's cover. Every one
-/// goes through one `DeviceFileExecutor` (the guarded door, spec invariant
+/// What a transfer does to a device, policy first: copy audio, delete what
+/// the user chose to Replace, write an album's cover, and copy a video and
+/// its poster (with the policy's video roles enabled). Every one goes through one `DeviceFileExecutor` (the guarded door, spec invariant
 /// I1), so it is checked against the volume, the write policy and the
 /// journal, lands through a flushed temp and a rename, and carries no
 /// extended attributes but the `com.apple.provenance` macOS will not let go;
@@ -149,14 +149,7 @@ public struct DeviceTransferDoor: @unchecked Sendable {
     /// `.appeared`, unless it already holds these very bytes. Returns false
     /// when the bytes there are already these.
     public func writeCover(_ data: Data, to destination: URL, replacesExisting: Bool = true) throws -> Bool {
-        guard let path = relativePath(of: destination) else {
-            throw DeviceTransferDoorError.outsideVolume(destination.path)
-        }
-        do {
-            try policy.checkWrite(path, role: .cover)
-        } catch DeviceWritePolicyError.forbidden(let reason) {
-            throw DeviceTransferDoorError.forbidden(reason)
-        }
+        let path = try checkedPath(destination, role: .cover)
         if !replacesExisting, FileManager.default.fileExists(atPath: destination.path) {
             // A read only. One that appears after this still meets the
             // executor's exclusive rename, and a foreign one its refusal.
@@ -172,14 +165,50 @@ public struct DeviceTransferDoor: @unchecked Sendable {
         }
     }
 
+    // MARK: - Videos
+
+    /// Whose file is at `destination`, from the journal and its size alone.
+    public func ownership(at destination: URL) throws -> DeviceFileOwnership {
+        guard let path = relativePath(of: destination) else {
+            throw DeviceTransferDoorError.outsideVolume(destination.path)
+        }
+        return executor.ownership(of: path)
+    }
+
+    /// Copies a finished video on the Mac to `destination`. One CrateDigger
+    /// put there is replaced only when `replacesOurs`; anything else at the
+    /// name is `.appeared` and left alone.
+    public func copyVideo(from source: URL, to destination: URL, replacesOurs: Bool) throws {
+        let path = try checkedPath(destination, role: .video)
+        if !replacesOurs, executor.ownership(of: path) != .absent { throw DeviceTransferDoorError.appeared }
+        switch apply(.write(relativePath: path, role: .video, contents: .file(source))) {
+        case .written, .unchanged: return
+        case let outcome: throw Self.error(for: outcome)
+        }
+    }
+
+    /// Writes a poster where there is none, or over our own when
+    /// `replacesOurs`. Returns false when the one there was left as it is.
+    public func writeVideoPoster(_ data: Data, to destination: URL, replacesOurs: Bool) throws -> Bool {
+        let path = try checkedPath(destination, role: .videoPoster)
+        if !replacesOurs, executor.ownership(of: path) != .absent { return false }
+        switch apply(.write(relativePath: path, role: .videoPoster, contents: .data(data))) {
+        case .written: return true
+        case .unchanged, .refusedForeign: return false
+        case let outcome: throw Self.error(for: outcome)
+        }
+    }
+
     // MARK: - Private
 
-    private func audioPath(_ destination: URL) throws -> String {
+    private func audioPath(_ destination: URL) throws -> String { try checkedPath(destination, role: .audio) }
+
+    private func checkedPath(_ destination: URL, role: DeviceFileRole) throws -> String {
         guard let path = relativePath(of: destination) else {
             throw DeviceTransferDoorError.outsideVolume(destination.path)
         }
         do {
-            try policy.checkWrite(path, role: .audio)
+            try policy.checkWrite(path, role: role)
         } catch DeviceWritePolicyError.forbidden(let reason) {
             throw DeviceTransferDoorError.forbidden(reason)
         }
