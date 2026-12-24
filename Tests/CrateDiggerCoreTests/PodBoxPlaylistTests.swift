@@ -1,0 +1,271 @@
+#if canImport(XCTest)
+import Foundation
+import XCTest
+@testable import CrateDiggerCore
+
+private let bom = Data([0xef, 0xbb, 0xbf])
+
+private func song(_ path: String, title: String, album: String = "Teen Dream", number: Int? = 1,
+                  seconds: Double = 291) -> LoadedTrack {
+    LoadedTrack(
+        track: AudioTrack(fileURL: URL(fileURLWithPath: path), title: title, artist: "Beach House", album: album,
+                          durationSeconds: seconds, trackNumber: number),
+        metadata: ConversionMetadata(title: title, artist: "Beach House", album: album, trackNumber: number))
+}
+
+final class PodBoxPlaylistWriterTests: XCTestCase {
+    func testRendersExactlyWhatThePlayerWrites() {
+        let relative = String(FakeIPod.playlistLine.dropFirst("/<HDD0>/".count).dropLast())
+        XCTAssertEqual(PodBoxPlaylistWriter.render(relativePaths: [relative], prefix: "/<HDD0>"),
+                       bom + Data(FakeIPod.playlistLine.utf8))
+    }
+
+    func testAccentsAreWrittenComposed() {
+        let decomposed = "Music/Gdańsk.m4a".decomposedStringWithCanonicalMapping
+        let data = PodBoxPlaylistWriter.render(relativePaths: [decomposed], prefix: "/<HDD0>")
+        XCTAssertEqual(data, bom + Data("/<HDD0>/Music/Gdańsk.m4a\n".precomposedStringWithCanonicalMapping.utf8))
+    }
+
+    func testFileNames() {
+        func name(_ playlist: String, taken: Set<String> = []) -> String? {
+            PodBoxPlaylistWriter.fileName(for: playlist, taken: taken)
+        }
+        XCTAssertEqual(name("Road: Trip?"), "Road- Trip.m3u8")
+        XCTAssertEqual(name("Mix~1"), "Mix-1.m3u8", "a FAT short name the policy refuses")
+        XCTAssertEqual(name("Rock", taken: ["rock.m3u8"]), "Rock (CrateDigger).m3u8")
+        XCTAssertEqual(name("Rock", taken: ["rock.m3u8", "rock (cratedigger).m3u8"]), "Rock (CrateDigger 2).m3u8")
+        XCTAssertNil(name("..."))
+        let long = name(String(repeating: "é", count: 300))!
+        XCTAssertTrue(FATName.fitsPlayerPath("Playlists/" + long, prefix: "/<HDD0>"), long)
+    }
+}
+
+final class PodBoxPlaylistReaderTests: XCTestCase {
+    func testBOMCommentsAndLineEndings() {
+        let data = bom + Data("#EXTM3U\r\n/<HDD0>/Music/Gdańsk.m4a  \r\n\r\n#EXTINF:1,x\r\n..\\Music\\b.mp3".utf8)
+        XCTAssertEqual(PodBoxPlaylistReader.paths(in: data), ["/<HDD0>/Music/Gdańsk.m4a", "../Music/b.mp3"])
+    }
+
+    func testOtherBytesAreReadInTheCodepage() {
+        XCTAssertEqual(PodBoxPlaylistReader.paths(in: Data([0x2f, 0xe9, 0x0a])), ["/é"])
+    }
+
+    func testLinesBecomePathsFromTheVolume() {
+        func path(_ line: String) -> String { PodBoxPlaylistReader.volumePath(line, playlistDirectory: "Playlists") }
+        XCTAssertEqual(path("/<HDD0>/Music/a.mp3"), "/<HDD0>/Music/a.mp3")
+        XCTAssertEqual(path("../Music/a.mp3"), "/Music/a.mp3")
+        XCTAssertEqual(path("./a.mp3"), "/Playlists/a.mp3")
+    }
+}
+
+/// Every test ends by proving the player's own files were not touched.
+final class DevicePlaylistPlannerTests: XCTestCase {
+    private var iPod: FakeIPod!
+    private var before: [String: String] = [:]
+    private var journalDir: URL!
+    private var journal: DeviceWriteJournal!
+    private let volume = "VOLUME-UUID-1"
+    private let folder = "Music/Beach House/2010 Teen Dream"
+    private let road = KeptPlaylist(kind: .playlist, name: "Road")
+    private let zebra = song("/Lib/zebra.flac", title: "Zebra")
+    private let norway = song("/Lib/norway.flac", title: "Norway", number: 3)
+    private let gone = song("/Lib/used.flac", title: "Used to Be", number: 4)
+
+    override func setUpWithError() throws {
+        iPod = try FakeIPod()
+        try iPod.addAlbum(category: nil, artist: "Beach House", folder: "2010 Teen Dream",
+                          tracks: ["01 - Zebra.m4a", "03 - Norway.m4a"], cover: false)
+        before = try iPod.manifest()
+        journalDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DevicePlaylistTests-\(UUID().uuidString)", isDirectory: true)
+        journal = DeviceWriteJournal(profileID: UUID(), directory: journalDir)
+    }
+
+    override func tearDownWithError() throws {
+        iPod.assertPlayerStateUntouched(since: before)
+        try? FileManager.default.removeItem(at: journalDir)
+        iPod = nil
+    }
+
+    // MARK: Helpers
+
+    private var catalog: [LoadedTrack] {
+        [("01 - Zebra.m4a", "Zebra", 1), ("03 - Norway.m4a", "Norway", 3)].map { file, title, number in
+            song(iPod.root.appendingPathComponent("\(folder)/\(file)").path, title: title, number: number)
+        }
+    }
+
+    private func firmware(prefix: String? = "/<HDD0>", config: String? = nil) -> DeviceFirmware {
+        DeviceFirmware(flavour: .podBox, layout: 5, build: nil,
+                       config: PodBoxConfig(defaultConfig: nil, config: config), playerPathPrefix: prefix)
+    }
+
+    private func plan(_ kept: [KeptPlaylist], _ tracks: [KeptPlaylist: [LoadedTrack]],
+                      firmware: DeviceFirmware? = nil) -> DevicePlaylistPlan {
+        DevicePlaylistPlanner.plan(kept: kept, tracks: tracks, catalog: catalog, library: [zebra, norway, gone],
+                                   volumeRoot: iPod.root, firmware: firmware ?? self.firmware(),
+                                   journal: journal, volumeUUID: volume)
+    }
+
+    @discardableResult
+    private func apply(_ plan: DevicePlaylistPlan, file: StaticString = #filePath, line: UInt = #line) -> [DeviceFileOutcome] {
+        let policy = DevicePlaylistPlanner.policy(from: DeviceWritePolicy(musicSubpath: "Music"),
+                                                  firmware: firmware())
+        let outcomes = DeviceFileExecutor(volumeRoot: iPod.root, expectedVolumeUUID: volume, policy: policy,
+                                          journal: journal, volumeUUID: { [volume] _ in volume },
+                                          freeSpace: { _ in 1 << 40 }, rootMustBeMountPoint: false)
+            .apply(plan.operations, sessionID: UUID())
+        XCTAssertTrue(outcomes.allSatisfy { [.written, .deleted].contains($0) }, "\(outcomes)", file: file, line: line)
+        return outcomes
+    }
+
+    private var playlists: [String] {
+        iPod.allRelativePaths(under: "Playlists").map { String($0.dropFirst("Playlists/".count)) }
+    }
+
+    private func text(_ name: String) throws -> String {
+        String(decoding: try Data(contentsOf: iPod.root.appendingPathComponent("Playlists/\(name)")).dropFirst(3),
+               as: UTF8.self)
+    }
+
+    private let zebraLine = "/<HDD0>/Music/Beach House/2010 Teen Dream/01 - Zebra.m4a\n"
+    private let norwayLine = "/<HDD0>/Music/Beach House/2010 Teen Dream/03 - Norway.m4a\n"
+
+    // MARK: Writing
+
+    func testWritesTheFilesOnTheDeviceInOrderAndCountsTheRest() throws {
+        let plan = plan([road], [road: [norway, gone, zebra]])
+        XCTAssertEqual(plan.missing, [road: 1])
+        apply(plan)
+        XCTAssertEqual(try text("Road.m3u8"), norwayLine + zebraLine)
+        XCTAssertEqual(self.plan([road], [road: [norway, gone, zebra]]).operations.count, 0, "nothing changed")
+    }
+
+    func testNoPrefixNoPlaylists() {
+        let plan = plan([road], [road: [zebra]], firmware: firmware(prefix: nil))
+        XCTAssertNotNil(plan.refusal)
+        XCTAssertTrue(plan.operations.isEmpty)
+    }
+
+    func testAPlayersPlaylistIsNeverOverwritten() throws {
+        let pl = KeptPlaylist(kind: .crate, name: "pl")
+        let plan = plan([pl], [pl: [zebra]])
+        apply(plan)
+        XCTAssertEqual(playlists, ["Pl.m3u8", "pl (CrateDigger).m3u8"])
+        XCTAssertEqual(try text("Pl.m3u8"), FakeIPod.playlistLine)
+    }
+
+    func testTwoListsOfOneNameGetTwoFiles() {
+        let crate = KeptPlaylist(kind: .crate, name: "Road")
+        apply(plan([road, crate], [road: [zebra], crate: [norway]]))
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road (CrateDigger).m3u8", "Road.m3u8"])
+        XCTAssertTrue(plan([crate, road], [road: [zebra], crate: [norway]]).operations.isEmpty,
+                      "each keeps the file it has, whatever order they are ticked in")
+        apply(plan([crate], [crate: [norway]]))
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road.m3u8"], "the one left takes the plain name")
+    }
+
+    func testOurFileEditedOnTheIPodIsLeftAlone() throws {
+        apply(plan([road], [road: [zebra]]))
+        try iPod.addFile("Playlists/Road.m3u8", Data("edited\n".utf8))
+
+        let again = plan([road], [road: [zebra]])
+        XCTAssertEqual(again.changedOnDevice, ["Road.m3u8"])
+        apply(again)
+        apply(plan([], [:]))
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road.m3u8"])
+    }
+
+    func testTooManyEntriesAreReported() {
+        XCTAssertEqual(DevicePlaylistPlanner.entryLimit(firmware()), 2000)
+        XCTAssertEqual(DevicePlaylistPlanner.entryLimit(firmware(config: "max files in playlist: 1000\n")), 1000)
+        let many = plan([road], [road: Array(repeating: zebra, count: 2001)])
+        XCTAssertEqual(many.overLimit, [road: 1])
+        XCTAssertEqual(many.operations.count, 1)
+    }
+
+    // MARK: Removing
+
+    func testUntickingRemovesOnlyOurs() {
+        apply(plan([road], [road: [zebra]]))
+        apply(plan([], [:]))
+        XCTAssertEqual(playlists, ["Pl.m3u8"])
+    }
+
+    func testARenameThatWasFollowedMovesTheFile() {
+        apply(plan([road], [road: [zebra]]))
+        let kept = KeptPlaylist.renaming([road], .playlist, from: "Road", to: "Trip")
+        XCTAssertEqual(kept, [KeptPlaylist(kind: .playlist, name: "Trip")])
+        apply(plan(kept, [kept[0]: [zebra]]))
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Trip.m3u8"])
+    }
+
+    func testARenameInCaseOnlyKeepsOneFile() {
+        apply(plan([road], [road: [zebra]]))
+        let kept = KeptPlaylist(kind: .playlist, name: "ROAD")
+        apply(plan([kept], [kept: [zebra, norway]]))
+        XCTAssertEqual(playlists.map { $0.lowercased() }, ["pl.m3u8", "road.m3u8"])
+    }
+
+    func testAListTheLibraryCannotFindStaysAsItIs() throws {
+        apply(plan([road], [road: [zebra]]))
+        let lost = plan([road], [:])
+        XCTAssertEqual(lost.notFound, [road])
+        XCTAssertTrue(lost.operations.isEmpty)
+    }
+
+    func testNothingOnTheDeviceWritesNothing() {
+        let plan = plan([road], [road: [gone]])
+        XCTAssertEqual(plan.empty, [road])
+        XCTAssertTrue(plan.operations.isEmpty)
+        XCTAssertTrue(self.plan([road], [road: []]).operations.isEmpty)
+    }
+
+    func testAnEmptiedListKeepsAFileThatStillPlaysAndLosesADeadOne() throws {
+        apply(plan([road], [road: [zebra]]))
+        XCTAssertTrue(plan([road], [road: [gone]]).operations.isEmpty)
+
+        try FileManager.default.removeItem(at: iPod.root.appendingPathComponent("\(folder)/01 - Zebra.m4a"))
+        apply(plan([road], [road: [zebra]]))
+        XCTAssertEqual(playlists, ["Pl.m3u8"])
+    }
+
+    // MARK: The gate and reading back
+
+    func testTheGate() {
+        func refusal(_ capabilities: DeviceCapabilities = .playlistCatalog, trigger: DeviceSessionTrigger = .userAction,
+                     uuid: Bool = true, m7: Bool = true) -> String? {
+            DevicePlaylistPlanner.refusal(capabilities: capabilities, trigger: trigger, matchedByUUID: uuid, passedM7: m7)
+        }
+        XCTAssertNil(refusal())
+        XCTAssertNotNil(refusal([]))
+        XCTAssertNotNil(refusal(trigger: .mount))
+        XCTAssertNotNil(refusal(uuid: false))
+        XCTAssertEqual(refusal(m7: false), DevicePlaylistPlanner.waitsForM7)
+    }
+
+    func testThePlayersPlaylistsAreListedAndRead() throws {
+        try iPod.addFile("Playlists/Mine.m3u", Data("../\(folder)/03 - Norway.m4a\n/<HDD0>/Music/nothing.mp3\n".utf8))
+        try iPod.addFile("Playlists/notes.txt", Data())
+        let files = PodBoxPlaylistReader.files(volumeRoot: iPod.root, playlistDirectory: "Playlists")
+        XCTAssertEqual(files.map(\.name), ["Mine", "Pl"])
+
+        let lines = try XCTUnwrap(PodBoxPlaylistReader.read(files[0], volumeRoot: iPod.root))
+        let resolver = DevicePlayResolver(catalog: catalog, library: [zebra, norway], mountRoot: iPod.root,
+                                          pathPrefix: "/<HDD0>")
+        let found = PodBoxPlaylistReader.tracks(lines: lines, playlistDirectory: "Playlists", resolver: resolver)
+        XCTAssertEqual(found.tracks, [norway])
+        XCTAssertEqual(found.unmatched, ["/<HDD0>/Music/nothing.mp3"])
+    }
+
+    func testKeptPlaylistsAreSavedWithTheProfile() throws {
+        var preferences = PodBoxPreferences()
+        preferences.keptPlaylists = [road]
+        let data = try JSONEncoder().encode(preferences)
+        XCTAssertEqual(try JSONDecoder().decode(PodBoxPreferences.self, from: data), preferences)
+        let newer = Data(#"{"keptPlaylists":[{"kind":"later","name":"x"},{"kind":"crate","name":"y"}]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(PodBoxPreferences.self, from: newer).keptPlaylists,
+                       [KeptPlaylist(kind: .crate, name: "y")])
+    }
+}
+#endif

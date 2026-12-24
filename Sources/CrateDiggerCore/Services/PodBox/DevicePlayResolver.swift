@@ -94,7 +94,7 @@ public struct DevicePlayResolver: Sendable {
 
     /// Foundation drops `/private` from some spellings of a path and not
     /// others, so neither side keeps it.
-    private static func plainPath(_ url: URL) -> String {
+    static func plainPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path
         return path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
     }

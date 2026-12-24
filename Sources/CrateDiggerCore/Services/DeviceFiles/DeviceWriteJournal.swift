@@ -134,14 +134,18 @@ public final class DeviceWriteJournal: @unchecked Sendable {
         return a == b
     }
 
-    /// The audio files on this volume that are ours, by the rule of
+    /// The files of one role on this volume that are ours, by the rule of
     /// `ownedRecord`, one record each and in no order. Whether a file is still
-    /// the one recorded is for the caller to check (`size`).
-    public func ownedAudioRecords(volumeUUID: String?) -> [DeviceFileRecord] {
+    /// the one recorded is for the caller to check (`size`, `sha256`).
+    public func ownedRecords(role: DeviceFileRole, volumeUUID: String?) -> [DeviceFileRecord] {
         lock.lock()
         defer { lock.unlock() }
         return historyByKey.values.compactMap { ownedRecord(in: $0, volumeUUID: volumeUUID) }
-            .filter { $0.role == DeviceFileRole.audio.rawValue }
+            .filter { $0.role == role.rawValue }
+    }
+
+    public func ownedAudioRecords(volumeUUID: String?) -> [DeviceFileRecord] {
+        ownedRecords(role: .audio, volumeUUID: volumeUUID)
     }
 
     /// Which library track each of those was a copy of: device key to library path.

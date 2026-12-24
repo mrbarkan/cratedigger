@@ -30,16 +30,20 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     public var findsArtistPicturesAutomatically: Bool
     /// Manual checks the owner has passed on this iPod ("M5", ...).
     public var passedChecks: Set<String>
+    /// The playlists and crates the owner wants on this iPod. Written only
+    /// once check M7 is in `passedChecks`.
+    public var keptPlaylists: [KeptPlaylist]
 
     public init() {
         appleDoubleCleanup = false
         artistPictures = .off
         findsArtistPicturesAutomatically = false
         passedChecks = []
+        keptPlaylists = []
     }
 
     enum CodingKeys: String, CodingKey {
-        case appleDoubleCleanup, artistPictures, findsArtistPicturesAutomatically, passedChecks
+        case appleDoubleCleanup, artistPictures, findsArtistPicturesAutomatically, passedChecks, keptPlaylists
     }
 
     public init(from decoder: Decoder) throws {
@@ -52,5 +56,16 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         findsArtistPicturesAutomatically = try container.decodeIfPresent(
             Bool.self, forKey: .findsArtistPicturesAutomatically) ?? defaults.findsArtistPicturesAutomatically
         passedChecks = try container.decodeIfPresent(Set<String>.self, forKey: .passedChecks) ?? defaults.passedChecks
+        // One by one: a kind a newer build added must not lose the others.
+        keptPlaylists = try container.decodeIfPresent([Lossy<KeptPlaylist>].self, forKey: .keptPlaylists)?
+            .compactMap(\.value) ?? defaults.keptPlaylists
+    }
+}
+
+private struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
     }
 }
