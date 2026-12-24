@@ -6,14 +6,14 @@ Written 2026-12-24 at the owner's request: "write the design for the update
 check and installer. lay ground for support to other firmwares. I'd love to be
 able to try different rockbox based firmwares easily from cratedigger".
 Third version, after two reviews and a rehearsal on the Mac with a copy of the
-owner's real folder. **Waiting for
-the owner's approval. Nothing is built.** Branch `feat/firmware`, from
+owner's real folder. **Approved by the owner on 2026-12-24.** M16a passed the same
+day and changed how a switch is done ("Going back, switching, trying"). Branch `feat/firmware`, from
 `feat/podbox-sync`, which it needs. Step 2 below can ship by itself.
 
 PodBox facts were read from its source at `a03f3dd4` and its release of
 2026-12-23, other projects from their release pages the same week, FAT facts
-from tests on a disk image, the owner's iPod by reading it only. **No install or
-swap was tried on an iPod.** Calls the owner has not seen are marked
+from tests on a disk image. On the owner's iPod one folder was renamed away and
+back (M16a). **No install or change of firmware was tried on an iPod.** Calls the owner has not seen are marked
 **(my call)**.
 
 Decided by the owner on 2026-12-24:
@@ -149,15 +149,19 @@ FINISHED`. It opens a sheet that says what was found and what each button does.
   when the root fallback is missing too, can run the damaged image it has just
   loaded (`rb-loader.c`, `bootloader/ipod.c`; the same in Rockbox 4.0).
 - **On the Video, no firmware is not a dead iPod.** The bootloader shows an
-  error, and USB or the buttons bring Apple's disk mode. Read in source; M16a
-  proves it.
+  error, and USB or the buttons bring Apple's disk mode. Proven in M16a.
 - **Old PodBox builds cannot be downloaded.** One release, `latest`, is replaced
   each time. A copy of the owner's 13 Nov install was made and compared on
   2026-12-24 (1,308 files, 166 MB, 13 seconds); it is the only one.
 - **Same file name, different firmware.** PodBox and RockPod both publish
   `rockbox-ipodvideo-5g.zip`.
 - **An eject hands the disk back to PodBox**, which then reads and writes its
-  folder. An unmount alone should not; read in source, checked in M16a.
+  folder. An unmount alone does not (M16a).
+- **Apple's disk mode cannot be trusted with long work.** In M16a it stopped
+  answering some ten seconds into reading the firmware folder, and macOS dropped
+  the disk after three minutes of retries. The same files read in 12 seconds
+  with PodBox running, before and after. Why is not known. Renames, an unmount, a
+  mount and a disk check had worked in it just before.
 - **PodBox restarts after a swap.** It asks when `rockbox.ipod` has another
   date, and restarts without asking when anything in `library/database` differs,
   dates and order included. It may first save settings into whatever is now
@@ -321,7 +325,7 @@ All directly in the root; a folder moved up from inside another leaves a fault.
 | Name | What |
 |---|---|
 | `/.rockbox` | live |
-| `/.rockbox-cd-new` | being built. Never offered, only removed |
+| `/.rockbox-cd-new` | being built. Never offered; removed, or gone on with in Put Back a Copy |
 | `/.rockbox-cd-ready` | built and checked |
 | `/.rockbox-cd-<source>-<build>[-n]` | parked by CrateDigger |
 | `/.rockbox-cd-trash` | being removed. Never offered |
@@ -383,20 +387,30 @@ Going back never puts the new library under the old firmware.
 own list, in place of the old folder and the package. It gets a new install ID.
 With no live folder, step 1 and the first rename fall away. If the live folder
 cannot be copied whole, the sheet names the files and the owner may go on: it is
-parked as it is and not removed.
+parked as it is and not removed. Without a live folder this long write has to
+happen in disk mode, so it goes file by file: each is flushed, and when the iPod
+stops answering, the next connect goes on with what is missing in `-new`. Step 3
+then proves all of it. A parked install that passes its checks is always offered
+first, since that needs only a rename.
 
 **Trying a new firmware** is steps 0 to 5 with the package alone.
 
-**Another firmware is only switched to in Apple's disk mode**, and that comes
-first, before step 0, so nothing on the iPod changes in between. Otherwise
-PodBox could write its settings into the other firmware's folder. The sheet:
+**Another firmware is only switched to in Apple's disk mode**; otherwise PodBox
+could write its settings into the other firmware's folder. **Only the swap
+happens there.** Everything long comes first, with the firmware running: steps 0
+to 3 for a new one, steps 0 and 1 and the incoming folder's checks for a parked
+one. Then the sheet:
 
 1. CrateDigger ejects the iPod. Wait until it shows its menu.
 2. Hold Menu + Select until the logo shows, then hold Select + Play.
 3. The iPod shows "Do not disconnect". Press Continue.
 
 Continue only works when the iPod left the USB bus after step 1 and came back,
-and does not give the name of a running firmware. Closing the sheet forgets it;
+and does not give the name of a running firmware. PodBox had the disk back in
+between, so step 4 differs here: files of the live folder that changed since the
+copy are copied to the Mac again and compared, up to 20 MB, instead of starting
+over. The incoming folder must still have its list of names and sizes, and its
+`rockbox.ipod` its hash. Then the two renames. Closing the sheet forgets it;
 nothing goes on by itself later. Afterwards: "Press Eject, then hold Menu +
 Select until the logo shows." PodBox to PodBox may be done while it runs.
 
@@ -446,6 +460,7 @@ to SWITCHING the state is always "The firmware on IPOD has not changed."
 | Unmount refused | "Another app is using IPOD. Close it and try again." |
 | No mount after | "Unplug the iPod and connect it again." |
 | Check fails | "What was written does not match. Try another cable or port." |
+| iPod stops answering for 20 seconds | "The iPod stopped answering. Unplug it, hold Menu + Select until the logo shows, and connect it again." Never a wait without an end: the work runs off the main thread, and the sheet can be closed |
 | iPod gone | "Connect it again. CrateDigger will show what is left to do." |
 
 ### What the rest of the app must notice
@@ -483,7 +498,7 @@ to SWITCHING the state is always "The firmware on IPOD has not changed."
 
 ## Order of work
 
-0. **M16a by hand** (below). If it fails, the design changes first.
+0. **M16a by hand** (below). Passed on 2026-12-24.
 1. **Ground.** Catalogue, zip reader and checks, the probe on any folder,
    receipts, the prefix rule. No device is written to.
 2. **Update check** and the Firmware section, reading only.
@@ -515,15 +530,20 @@ ProkBox5g and ModernPodOS bring their own bootloaders and are left out.
 
 Each starts with a fresh proven copy on the Mac and a word to the owner.
 
-- **M16a. The way back works.** (1) Unmount and mount without eject: PodBox
+- **M16a. The way back works. Passed 2026-12-24**: PodBox stayed on USB through an
+  unmount; without a live folder the iPod said it can't load rockbox.ipod; it
+  came back as "iPod" by "Apple" (05AC:1209); after the rename back PodBox
+  started, the disk was clean and all 1,308 files were there, three of them and
+  one new file written by PodBox since. Long reading in disk mode failed (see
+  Facts). The steps were: (1) Unmount and mount without eject: PodBox
   stays on its USB screen. (2) Rename `/.rockbox`, eject, restart: what does the
   iPod show? (3) Connect: does the disk come up, and under what USB name?
   (4) Rename back, restart, PodBox is as before. If the disk does not come up:
   hold Menu + Select, then Select + Play.
 - **M16b. Before release.** Update, use it a day: settings, EQ, highest volume and
   volume steps, Jive, menus, playlists, plays, playing, video. Go Back, then forward.
-- **M17. Before release of step 4.** The August build in disk mode, play a song,
-  switch back: PodBox has its plays and settings.
+- **M17. Before release of step 4.** The August build, swapped in disk mode, play a
+  song, switch back: PodBox has its plays and settings.
 
 ## Left to the builder
 
