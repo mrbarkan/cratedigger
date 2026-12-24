@@ -69,6 +69,8 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "writes a prepared picture into that cache, on the Mac"),
         ("PodBox/ArtistPictureStore.swift", "try data.write(to: fileURL, options: .atomic)",
          "saves library.cdartists in the library's index folder, on the Mac"),
+        ("PodBox/DevicePlayLedger.swift", "try data.write(to: fileURL, options: .atomic)",
+         "saves library.cddeviceplays in the library's index folder, on the Mac"),
         // The Artist Pictures sheet's DEBUG preview keeps made-up profiles in
         // a temporary folder of its own.
         ("ExternalDevices/ArtistPicturesSheetController.swift",

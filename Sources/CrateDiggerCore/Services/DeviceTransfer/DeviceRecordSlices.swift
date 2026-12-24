@@ -48,7 +48,8 @@ public struct DeviceRecordSlices: Sendable {
                 overwrites: false,
                 kind: .new,
                 album: identities[source.track.id]
-                    ?? DeviceAlbumIdentity(artist: source.track.artist, album: source.track.album)
+                    ?? DeviceAlbumIdentity(artist: source.track.artist, album: source.track.album),
+                isRecordingSlice: true
             ))
             byPath[job.destinationURL.path] = job
             let folder = job.destinationURL.deletingLastPathComponent().standardizedFileURL

@@ -89,7 +89,7 @@ final class ArtistPicturePlannerTests: XCTestCase {
         try album("Air", folder: "1998 Moon Safari")
         let plan = plan(["air": picture])
         XCTAssertEqual(paths(plan), ["Artwork/People/Air.jpg"])
-        guard case let .write(_, role, .data(data), replacesForeign, subject)? = plan.operations.first else {
+        guard case let .write(_, role, .data(data), replacesForeign, subject, _)? = plan.operations.first else {
             return XCTFail("expected a write")
         }
         XCTAssertEqual(role, .artistPicture)
@@ -294,7 +294,7 @@ final class ArtistPicturePlannerTests: XCTestCase {
                      ArtistOnDevice(name: "Cee", albumFolders: ["Music/Mixed/C1"], trackCount: 1)]
         let plan = plan(["ay": picture, "bee": picture, "cee": picture], artists: three, tree: crowdedTree())
         XCTAssertEqual(paths(plan), ["Artwork/People/Ay.jpg", "Music/Bee/folder.jpg"])
-        guard case let .write(_, role, _, _, _)? = plan.operations.last else { return XCTFail("no write") }
+        guard case let .write(_, role, _, _, _, _)? = plan.operations.last else { return XCTFail("no write") }
         XCTAssertEqual(role, .artistFolderPicture)
         XCTAssertEqual(plan.overBudget, ["Cee"])
     }

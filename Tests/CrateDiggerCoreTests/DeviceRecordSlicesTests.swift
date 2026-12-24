@@ -30,6 +30,7 @@ final class DeviceRecordSlicesTests: XCTestCase {
         XCTAssertEqual(slices.alreadyThere, 1)
         XCTAssertEqual(slices.copies.map(\.destinationURL.lastPathComponent), ["02 Second.mp3"])
         XCTAssertEqual(slices.copies.map(\.overwrites), [false])
+        XCTAssertEqual(slices.copies.map(\.libraryPath), [nil], "a part of the recording, not a copy of it")
         XCTAssertEqual(Set(slices.jobs.keys), [device.appendingPathComponent("02 Second.mp3").path])
     }
 

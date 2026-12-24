@@ -42,7 +42,8 @@ extension LibraryViewModel {
 
     /// Points what names a file by its path, outside the crates, at where the
     /// song is now: the play queue, the convert queue, the stored resume point,
-    /// the listening guards and the playlists. `moves` maps a `TrackStore.key`
+    /// the listening guards, the playlists, and what the app remembers of
+    /// files it sent to devices. `moves` maps a `TrackStore.key`
     /// path to the new one; every funnel that changes a path calls this.
     ///
     /// Rereading the playlist on screen is the caller's `selectSource`. Returns
@@ -80,6 +81,8 @@ extension LibraryViewModel {
                 prefs.playbackSnapshotData = updated
             }
         }
+
+        repointDeviceRecords(moves)
 
         let failed = playlistService.repointTracks(moves)
         playlists = playlistService.listPlaylists()

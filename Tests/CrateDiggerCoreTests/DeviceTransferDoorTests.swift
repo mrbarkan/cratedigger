@@ -68,6 +68,18 @@ final class DeviceTransferDoorTests: XCTestCase {
                        ["\(album)/02 - Silver Soul.m4a"])
     }
 
+    func testAudioRecordsSayWhichLibraryTrackTheyAre() throws {
+        let source = try macFile("staged.m4a"), better = try macFile("better.m4a", Data("better audio".utf8))
+        let destination = url("\(album)/02 - Silver Soul.m4a")
+        try door.copyAudio(from: source, to: destination, libraryPath: "/Lib/silver.flac")
+        XCTAssertEqual(door.journal.records.last?.libraryPath, "/Lib/silver.flac")
+        try door.copyAudio(from: better, to: destination, overwrites: true, libraryPath: "/Lib/silver 24.flac")
+        XCTAssertEqual(door.journal.records.last?.kind, .replaced)
+        XCTAssertEqual(door.journal.records.last?.libraryPath, "/Lib/silver 24.flac")
+        _ = try door.writeCover(Data([0xff, 0xd8]), to: url("\(album)/cover.jpg"))
+        XCTAssertNil(door.journal.records.last?.libraryPath)
+    }
+
     func testCopyAudioIntoRockboxIsRefusedAndWritesNothing() throws {
         let source = try macFile("x.mp3")
         XCTAssertThrowsError(try door.copyAudio(from: source, to: url(".rockbox/x.mp3"))) { error in

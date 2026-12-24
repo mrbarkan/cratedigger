@@ -113,7 +113,7 @@ public struct DeviceTransferMatcher {
         settings: ExternalDeviceTransferSettings,
         leftAlone: Set<DeviceAlbumIdentity>
     ) -> [DeviceAlbumComparison] {
-        let sent = Self.uniqueByPath(sending)
+        let sent = DeviceTrackIdentity.uniqueByPath(sending)
         let sentIdentities = DeviceAlbumIdentity.identities(for: sent)
         let sentKeys = planner.albumFolderKeys(for: sent)
 
@@ -145,7 +145,7 @@ public struct DeviceTransferMatcher {
     /// The device's albums by identity, each split into its folders (one folder
     /// per copy, e.g. `Kind of Blue` and `Kind of Blue [2]` after a Keep both).
     private func deviceCopies(of catalog: [LoadedTrack]) -> [DeviceAlbumIdentity: [DeviceCopy]] {
-        let unique = Self.uniqueByPath(catalog)
+        let unique = DeviceTrackIdentity.uniqueByPath(catalog)
         let identities = DeviceAlbumIdentity.identities(for: unique)
         var copies: [DeviceAlbumIdentity: [DeviceCopy]] = [:]
         for track in unique {
@@ -288,11 +288,11 @@ public struct DeviceTransferMatcher {
     ) -> [(index: Int, bySlot: Bool)?] {
         var pairs: [(index: Int, bySlot: Bool)?] = Array(repeating: nil, count: sent.count)
         var claimed = Array(repeating: false, count: deviceTracks.count)
-        let deviceSlots = deviceTracks.map(Slot.init)
+        let deviceSlots = deviceTracks.map(DeviceTrackSlot.init)
 
         if bySlot {
             for (offset, track) in sent.enumerated() {
-                let slot = Slot(track)
+                let slot = DeviceTrackSlot(track)
                 guard slot.number != nil,
                       let index = preferred(for: track, among: deviceSlots.indices.filter {
                           !claimed[$0] && deviceSlots[$0] == slot
@@ -304,12 +304,12 @@ public struct DeviceTransferMatcher {
         }
 
         for (offset, track) in sent.enumerated() where pairs[offset] == nil {
-            let numbered = bySlot && Slot(track).number != nil
-            let title = foldedTitle(track)
+            let numbered = bySlot && DeviceTrackSlot(track).number != nil
+            let title = DeviceTrackIdentity.foldedTitle(track)
             guard let index = preferred(for: track, among: deviceTracks.indices.filter {
                 !claimed[$0]
                     && (!numbered || deviceSlots[$0].number == nil)
-                    && foldedTitle(deviceTracks[$0]) == title
+                    && DeviceTrackIdentity.foldedTitle(deviceTracks[$0]) == title
             }, in: deviceTracks) else { continue }
             claimed[index] = true
             pairs[offset] = (index, false)
@@ -339,7 +339,7 @@ public struct DeviceTransferMatcher {
     // MARK: - Different release
 
     private static func isDifferentRelease(_ sent: LoadedTrack, _ device: LoadedTrack) -> Bool {
-        if foldedTitle(sent) != foldedTitle(device) { return true }
+        if DeviceTrackIdentity.foldedTitle(sent) != DeviceTrackIdentity.foldedTitle(device) { return true }
         if let lhs = trackTotal(sent), let rhs = trackTotal(device), lhs != rhs { return true }
         return false
     }
@@ -353,7 +353,7 @@ public struct DeviceTransferMatcher {
             var result: [Int: Set<Int>] = [:]
             for track in tracks {
                 guard let total = trackTotal(track) else { continue }
-                result[Slot(track).disc, default: []].insert(total)
+                result[DeviceTrackSlot(track).disc, default: []].insert(total)
             }
             return result
         }
@@ -412,17 +412,6 @@ public struct DeviceTransferMatcher {
 
     // MARK: - Helpers
 
-    /// Drops later entries at a path already seen: a crate listing one file
-    /// twice must not send it twice.
-    private static func uniqueByPath(_ tracks: [LoadedTrack]) -> [LoadedTrack] {
-        var seen: Set<String> = []
-        return tracks.filter { seen.insert($0.track.fileURL.standardizedFileURL.path).inserted }
-    }
-
-    private static func foldedTitle(_ track: LoadedTrack) -> String {
-        DeviceAlbumIdentity.fold(nonEmpty(track.metadata.title) ?? track.track.title)
-    }
-
     private static func trackTotal(_ track: LoadedTrack) -> Int? {
         track.metadata.trackTotal ?? track.track.trackTotal
     }
@@ -452,17 +441,6 @@ private struct Candidate {
     let deviceArt: Int?
 
     var matchedCount: Int { same.count + changed.count }
-}
-
-/// Where a track sits in its album: (disc, or 1, track number).
-private struct Slot: Equatable {
-    let disc: Int
-    let number: Int?
-
-    init(_ track: LoadedTrack) {
-        disc = track.metadata.discNumber ?? track.track.discNumber ?? 1
-        number = track.metadata.trackNumber ?? track.track.trackNumber
-    }
 }
 
 /// What "the same form" means on a copy-mode device. Lossless files ignore

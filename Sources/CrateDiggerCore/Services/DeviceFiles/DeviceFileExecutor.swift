@@ -15,19 +15,21 @@ public enum DeviceFileOperation: Sendable {
     /// is still backed up first.
     /// `subject` names who the file is for (an artist picture's player key),
     /// kept in the journal record so a later plan can tell whose it is.
+    /// `libraryPath` is the library file an audio write came from, kept in
+    /// its journal record; other roles ignore it.
     case write(relativePath: String, role: DeviceFileRole, contents: DeviceFileContents, replacesForeign: Bool = false,
-               subject: String? = nil)
+               subject: String? = nil, libraryPath: String? = nil)
     case delete(relativePath: String, reason: DeviceDeleteReason)
     /// An audio file the user chose to Replace in the device review, written
     /// over the file at its path whether or not CrateDigger wrote that one.
     /// The write side of a `.userReplace` delete: the audio role's policy,
     /// no proof of ownership, and (as for that delete, by the duplicates
     /// spec) no backup. Where nothing is there it is an ordinary write.
-    case replaceAudio(relativePath: String, contents: DeviceFileContents)
+    case replaceAudio(relativePath: String, contents: DeviceFileContents, libraryPath: String? = nil)
 
     var relativePath: String {
         switch self {
-        case .write(let path, _, _, _, _), .delete(let path, _), .replaceAudio(let path, _): return path
+        case .write(let path, _, _, _, _, _), .delete(let path, _), .replaceAudio(let path, _, _): return path
         }
     }
 }
@@ -180,12 +182,13 @@ public struct DeviceFileExecutor {
                 outcome = .refusedWrongVolume
             } else {
                 switch op {
-                case let .write(path, role, contents, replacesForeign, subject):
+                case let .write(path, role, contents, replacesForeign, subject, libraryPath):
                     outcome = write(path, role: role, contents: contents, replacesForeign: replacesForeign,
-                                    subject: subject, sessionID: sessionID, earlierIntents: earlierIntents)
-                case let .replaceAudio(path, contents):
+                                    subject: subject, libraryPath: libraryPath, sessionID: sessionID,
+                                    earlierIntents: earlierIntents)
+                case let .replaceAudio(path, contents, libraryPath):
                     outcome = write(path, role: .audio, contents: contents, replacesForeign: false,
-                                    userReplace: true, subject: nil, sessionID: sessionID,
+                                    userReplace: true, subject: nil, libraryPath: libraryPath, sessionID: sessionID,
                                     earlierIntents: earlierIntents)
                 case let .delete(path, reason):
                     outcome = delete(path, reason: reason, sessionID: sessionID, earlierIntents: earlierIntents)
@@ -200,7 +203,7 @@ public struct DeviceFileExecutor {
     // MARK: - Write
 
     private func write(_ path: String, role: DeviceFileRole, contents: DeviceFileContents, replacesForeign: Bool,
-                       userReplace: Bool = false, subject: String?,
+                       userReplace: Bool = false, subject: String?, libraryPath: String?,
                        sessionID: UUID, earlierIntents: (String) -> Bool) -> DeviceFileOutcome {
         // (2) The file and the temp it lands through, as given and as resolved.
         let tempPath = path + DeviceFileIO.tempSuffix
@@ -321,8 +324,9 @@ public struct DeviceFileExecutor {
         let written = regularFileSize(target)
         let sha = role == .audio ? nil : try? DeviceFileIO.sha256(of: target)
         let record = DeviceFileRecord(relativePath: path, kind: kind, role: role.rawValue, size: written,
-                                      sha256: sha, backupFile: backupFile, volumeUUID: sessionVolumeUUID,
-                                      sessionID: sessionID, subject: subject)
+                                      sha256: sha, backupFile: backupFile,
+                                      libraryPath: role == .audio ? libraryPath : nil,
+                                      volumeUUID: sessionVolumeUUID, sessionID: sessionID, subject: subject)
         do {
             try journal.append([record])
         } catch {
@@ -455,8 +459,8 @@ public struct DeviceFileExecutor {
         let intents: [DeviceFileRecord] = ops.compactMap { op in
             let planned: (path: String, role: DeviceFileRole)
             switch op {
-            case let .write(path, role, _, _, _): planned = (path, role)
-            case let .replaceAudio(path, _): planned = (path, .audio)
+            case let .write(path, role, _, _, _, _): planned = (path, role)
+            case let .replaceAudio(path, _, _): planned = (path, .audio)
             case .delete: return nil
             }
             let (path, role) = planned

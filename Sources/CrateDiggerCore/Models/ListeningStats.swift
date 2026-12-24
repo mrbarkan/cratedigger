@@ -104,9 +104,35 @@ public struct ListeningStats: Codable, Sendable, Equatable {
     }
 
     public mutating func recordPlay(at date: Date, calendar: Calendar = .current) {
+        recordPlay(at: date, month: Self.monthKey(for: date, calendar: calendar))
+    }
+
+    /// `lastPlayed` never goes back: a play brought in from an iPod can be
+    /// older than one already counted here.
+    mutating func recordPlay(at date: Date, month: String) {
         playCount += 1
-        lastPlayed = date
-        playsByMonth[Self.monthKey(for: date, calendar: calendar), default: 0] += 1
+        lastPlayed = max(lastPlayed ?? date, date)
+        playsByMonth[month, default: 0] += 1
+    }
+
+    /// A play from a player whose clock was not set. It counts, but no month
+    /// gets it and `lastPlayed` stays: any date for it would be made up.
+    public mutating func recordUndatedPlay() {
+        playCount += 1
+    }
+
+    /// Takes back one imported play. `date` and `month` are what it was
+    /// counted under (nil for an undated one). `lastPlayed` goes back to
+    /// `previous` only if this play is still the last.
+    public mutating func removeImportedPlay(at date: Date?, month: String?, restoringLastPlayed previous: Date?) {
+        playCount = max(0, playCount - 1)
+        guard let date, let month else { return }
+        if let plays = playsByMonth[month] { playsByMonth[month] = plays > 1 ? plays - 1 : nil }
+        if lastPlayed == date { lastPlayed = previous }
+    }
+
+    public mutating func removeImportedSkip() {
+        skipCount = max(0, skipCount - 1)
     }
 
     /// A skip leaves `lastPlayed` alone: you did not listen to it, so it should

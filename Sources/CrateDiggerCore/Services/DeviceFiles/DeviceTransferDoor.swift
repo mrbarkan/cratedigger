@@ -110,12 +110,15 @@ public struct DeviceTransferDoor: @unchecked Sendable {
     /// the device. A file already at `destination` is replaced only when
     /// `overwrites` (the user chose Replace in the review); otherwise it is
     /// `.appeared` and left alone, unless it already holds these very bytes,
-    /// which is the copy already done.
-    public func copyAudio(from source: URL, to destination: URL, overwrites: Bool = false) throws {
+    /// which is the copy already done. `libraryPath` is the library track it
+    /// is a copy of (`ListeningStore.key(for:)`), for the journal; `source`
+    /// may be a converted file in a staging folder.
+    public func copyAudio(from source: URL, to destination: URL, overwrites: Bool = false,
+                          libraryPath: String? = nil) throws {
         let path = try audioPath(destination)
         let op: DeviceFileOperation = overwrites
-            ? .replaceAudio(relativePath: path, contents: .file(source))
-            : .write(relativePath: path, role: .audio, contents: .file(source))
+            ? .replaceAudio(relativePath: path, contents: .file(source), libraryPath: libraryPath)
+            : .write(relativePath: path, role: .audio, contents: .file(source), libraryPath: libraryPath)
         switch apply(op) {
         case .written, .unchanged: return
         case .refusedForeign: throw DeviceTransferDoorError.appeared

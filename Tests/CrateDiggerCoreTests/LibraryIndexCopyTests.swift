@@ -148,6 +148,7 @@ final class LibraryIndexCopyTests: XCTestCase {
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Personal Crate.cdcrate")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/library.cdtracks")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/library.cdplays")))
+        XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/library.cddeviceplays")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Upper.CDCRATE")))
         XCTAssertTrue(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Never Played.cdsmart")))
         XCTAssertFalse(LibraryIndexFiles.isIndexFile(URL(fileURLWithPath: "/x/Old.cdlib")))

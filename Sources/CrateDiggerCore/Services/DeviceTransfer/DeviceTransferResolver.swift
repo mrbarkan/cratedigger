@@ -88,13 +88,25 @@ public struct DeviceTransferFilePlan: Sendable {
         public let kind: Kind
         /// The album the copy belongs to, so its deletions can wait on it.
         public let album: DeviceAlbumIdentity
+        /// One side of a Record Divider recording cut into tracks: `source`
+        /// is the recording, and this file is only a part of it.
+        public let isRecordingSlice: Bool
 
-        public init(source: LoadedTrack, destinationURL: URL, overwrites: Bool, kind: Kind, album: DeviceAlbumIdentity) {
+        /// The library track this will be a copy of (`ListeningStore.key(for:)`).
+        /// nil when it is no one track's copy.
+        public var libraryPath: String? {
+            guard !isRecordingSlice, source.track.fileURL.isFileURL else { return nil }
+            return ListeningStore.key(for: source.track.fileURL)
+        }
+
+        public init(source: LoadedTrack, destinationURL: URL, overwrites: Bool, kind: Kind, album: DeviceAlbumIdentity,
+                    isRecordingSlice: Bool = false) {
             self.source = source
             self.destinationURL = destinationURL
             self.overwrites = overwrites
             self.kind = kind
             self.album = album
+            self.isRecordingSlice = isRecordingSlice
         }
     }
 

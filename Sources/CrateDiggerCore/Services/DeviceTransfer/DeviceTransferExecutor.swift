@@ -227,7 +227,7 @@ public struct DeviceTransferExecutor {
             throw DeviceTransferDoorError.appeared
         }
         let file = try source(item)
-        try door.copyAudio(from: file, to: item.destinationURL, overwrites: item.overwrites)
+        try door.copyAudio(from: file, to: item.destinationURL, overwrites: item.overwrites, libraryPath: item.libraryPath)
     }
 
     // MARK: - Helpers

@@ -269,7 +269,7 @@ public enum ArtistPictureSession {
                                       passedM5: Bool) -> (operations: [DeviceFileOperation], heldBack: Int) {
         guard !passedM5 else { return (plan.operations, 0) }
         let bySubject = Dictionary(plan.operations.compactMap { op -> (String, DeviceFileOperation)? in
-            guard case let .write(_, _, _, _, subject?) = op else { return nil }
+            guard case let .write(_, _, _, _, subject?, _) = op else { return nil }
             return (subject, op)
         }, uniquingKeysWith: { first, _ in first })
         func operation(for name: String) -> DeviceFileOperation? {

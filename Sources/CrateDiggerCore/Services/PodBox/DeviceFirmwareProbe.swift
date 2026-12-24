@@ -197,7 +197,7 @@ public enum DeviceFirmwareProbe {
 
     /// At most `cap` bytes of a regular file, opened for reading only. nil
     /// when it is missing, not a regular file or cannot be read.
-    private static func readCapped(_ url: URL, cap: Int, fileManager: FileManager) -> Data? {
+    static func readCapped(_ url: URL, cap: Int, fileManager: FileManager) -> Data? {
         guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let handle = try? FileHandle(forReadingFrom: url)
