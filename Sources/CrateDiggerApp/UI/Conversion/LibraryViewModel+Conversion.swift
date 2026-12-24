@@ -803,6 +803,7 @@ extension LibraryViewModel {
         secureRipCancellation?.cancel()
         activeConversionService?.cancel()
         conversionTask?.cancel()
+        videosSheet?.stop()
         AppLog.conversion.notice("User requested conversion cancellation")
     }
 

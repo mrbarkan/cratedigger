@@ -84,21 +84,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// A quit while files are being rewritten waits for them. A cover embed cut
     /// off mid-file leaves that track without its new art, and a tag write cut
     /// off before its index update leaves the library showing the old tags. A
-    /// tag batch ends after the file it is on.
+    /// tag batch ends after the file it is on, and a video run after a copy
+    /// that has begun.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = mainWindowController?.model,
-              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 else { return .terminateNow }
+              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 || model.isRunningVideos
+        else { return .terminateNow }
         let quitWhenDone = { [weak model] in
-            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0 else { return }
+            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0,
+                  !model.isRunningVideos else { return }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         model.onArtworkEmbedsFinished = quitWhenDone
         model.onTagWritesFinished = quitWhenDone
         model.tagWriteStop.stop()
+        if model.isRunningVideos { model.stopVideos(ended: quitWhenDone) }
         // Say why the app is still open; it quits by itself when they end.
-        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE" : "FINISHING COVERS", seconds: 600)
+        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE"
+            : model.artworkEmbedsRunning > 0 ? "FINISHING COVERS" : "FINISHING VIDEO", seconds: 600)
         AppLog.library.notice(
-            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s) and \(model.tagWritesRunning) tag write(s) to finish"
+            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s), \(model.tagWritesRunning) tag write(s) and \(model.isRunningVideos ? 1 : 0) video run(s) to finish"
         )
         return .terminateLater
     }
@@ -377,6 +382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.importSACDISO()
     }
 
+    @objc private func convertVideos(_ sender: Any?) {
+        mainWindowController?.convertVideos()
+    }
+
     @objc private func newSmartCrate(_ sender: Any?) {
         mainWindowController?.newSmartCrate()
     }
@@ -563,6 +572,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// CRATEDIGGER_ARTIST_PICTURES=1 presents the Artist Pictures sheet at
     /// +4 s with twelve made-up artists, one or more in every state
     /// (`ArtistPicturesSheetModel.debugSample`): no device, no network.
+    /// CRATEDIGGER_VIDEOS=choosing (or `running`, `finished`) presents the
+    /// Convert Videos sheet at +4 s with made-up videos in every state
+    /// (`VideosSheetModel.debugSample`).
     private func installSnapshotHookIfRequested() {
         let env = ProcessInfo.processInfo.environment
         if env["CRATEDIGGER_MINI"] != nil {
@@ -623,6 +635,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 host.presentAsSheet(ArtistPicturesSheetController(
                     sheet: sheet, maxGridHeight: DeviceReviewSheetController.maxListHeight(for: host.view.window)))
                 sheet.load()
+            }
+        }
+        // The Convert Videos sheet with made-up videos: no device, no ffmpeg,
+        // nothing written.
+        if let raw = env["CRATEDIGGER_VIDEOS"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                guard let host = self?.mainWindowController?.window?.contentViewController else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                host.presentAsSheet(VideosSheetController(
+                    sheet: .debugSample(raw), maxListHeight: DeviceReviewSheetController.maxListHeight(for: host.view.window)))
             }
         }
         if let raw = env["CRATEDIGGER_DEVICE_REVIEW"] {
@@ -1818,6 +1840,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
              #selector(transferToDevice(_:)):
             return (mainWindowController?.currentSelectionURL() != nil)
                 && !(mainWindowController?.isConversionRunning ?? false)
+        case #selector(convertVideos(_:)):
+            // The sheet can be hidden while it works; this brings it back.
+            menuItem.title = mainWindowController?.model.hasVideosUnderWay == true ? "Show Videos…" : "Convert Videos…"
+            return true
         case #selector(cancelConversion(_:)):
             // Not during a SYNC: it has no cancel.
             return mainWindowController?.canCancelConversion ?? false
@@ -1947,6 +1973,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let transferItem = makeItem(title: "Transfer to Device…", action: #selector(transferToDevice(_:)), key: "t")
         transferItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(transferItem)
+        fileMenu.addItem(makeItem(title: "Convert Videos…", action: #selector(convertVideos(_:))))
         fileMenu.addItem(makeItem(title: "Cancel Conversion", action: #selector(cancelConversion(_:)), key: "."))
         fileMenuItem.submenu = fileMenu
 

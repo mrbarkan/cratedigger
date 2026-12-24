@@ -54,6 +54,27 @@ public struct RockboxBuildInfo: Equatable, Codable, Sendable {
         return (year, month, day) >= (2026, 11, 24)
     }
 
+    /// The first PodBox that plays video on this model, by build date; nil
+    /// for a model that never does. The iPods came on 22 Dec 2026 (e7be6103),
+    /// the H2 a day later (df650b37).
+    private var firstVideoBuild: (Int, Int, Int)? {
+        switch target {
+        case "ipodvideo", "ipod6g": return (2026, 12, 22)
+        case "erosqnative": return (2026, 12, 23)
+        default: return nil
+        }
+    }
+
+    /// The model can show video, whatever build it runs now.
+    public var isVideoModel: Bool { firstVideoBuild != nil }
+
+    /// Whether a PodBox of this build plays video. An unknown date counts as newer.
+    public var playsVideo: Bool {
+        guard let first = firstVideoBuild else { return false }
+        guard let year = buildDate?.year, let month = buildDate?.month, let day = buildDate?.day else { return true }
+        return (year, month, day) >= first
+    }
+
     /// `<git hash>-<YYMMDD>` per Rockbox's `tools/version.sh`.
     private static func parseVersion(_ version: String) -> (hash: String?, date: DateComponents)? {
         guard let dash = version.lastIndex(of: "-") else { return nil }
@@ -213,6 +234,29 @@ public struct DeviceFirmware: Equatable, Sendable {
         return nil
     }
 
+    /// Why videos can only go to a folder on the Mac for this player, or nil
+    /// when it plays them.
+    public var videoNotice: String? {
+        guard flavour == .podBox else {
+            return "Videos need PodBox, which this \(modelName) does not run. You can still convert them to a folder on this Mac"
+        }
+        guard let build, build.isVideoModel else {
+            return "PodBox does not play videos on this \(modelName). You can still convert them to a folder on this Mac"
+        }
+        guard build.playsVideo else {
+            return "The PodBox on this \(modelName) is too old for videos. Update PodBox to a build from 22 Dec 2026 or later, or convert them to a folder on this Mac"
+        }
+        return nil
+    }
+
+    /// `videoNotice` for a device whose probe may have found no Rockbox at all.
+    public static func videoNotice(for firmware: DeviceFirmware?) -> String? {
+        guard let firmware else {
+            return "Videos need an iPod that runs PodBox, which this device does not. You can still convert them to a folder on this Mac"
+        }
+        return firmware.videoNotice
+    }
+
     private static func formatBuildDate(_ components: DateComponents) -> String? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -239,6 +283,7 @@ public struct DeviceCapabilities: OptionSet, Sendable {
     public static let playbackLogImport = DeviceCapabilities(rawValue: 1 << 4)
     public static let scrobblerLogImport = DeviceCapabilities(rawValue: 1 << 5)
     public static let lyricsSidecar = DeviceCapabilities(rawValue: 1 << 6)
+    public static let video = DeviceCapabilities(rawValue: 1 << 7)
 
     /// `fileSystem` is the volume's type name: "msdos", "exfat", "apfs", ...
     /// A nil `firmware` means the device has no `.rockbox` folder.
@@ -257,6 +302,7 @@ public struct DeviceCapabilities: OptionSet, Sendable {
             // File features: they depend on the firmware, not on its library
             // layout, so a newer or not-yet-started PodBox keeps them.
             caps.insert(.centralPeopleArtwork)
+            if firmware.build?.playsVideo == true { caps.insert(.video) }
             if firmware.playerPathPrefix != nil, let playlists = firmware.config.playlistDirectory,
                !Self.isInDeniedTree(playlists) {
                 caps.insert(.playlistCatalog)

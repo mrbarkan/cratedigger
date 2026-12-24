@@ -39,6 +39,11 @@ public enum DeviceFileOutcome: Equatable, Sendable {
          deleted, alreadyGone, refusedNotAppleDouble, failed(String)
 }
 
+/// Who put the file at a path there.
+public enum DeviceFileOwnership: Equatable, Sendable {
+    case absent, ours, notOurs
+}
+
 /// The one door PodBox writers go through (spec invariant I1): every
 /// operation is checked against the volume, the policy and the journal, and
 /// only then handed to `DeviceFileIO`.
@@ -54,7 +59,8 @@ public enum DeviceFileOutcome: Equatable, Sendable {
 /// `.cdtmp`, both as given and after resolving symlinks (I2), (3) an existing
 /// file with identical bytes is left alone (I5), (4) there is room for it plus
 /// `freeSpaceMargin`, (5) a file the journal proves ours is backed up and
-/// replaced, anything else is foreign and refused (I3), (6) the bytes land
+/// replaced (a video is replaced without a backup, below), anything else is
+/// foreign and refused (I3), (6) the bytes land
 /// through a flushed temp and a rename, attributes stripped (I8), and on FAT
 /// or exFAT the `._` twin macOS made for the file's (and each new folder's)
 /// unremovable `com.apple.provenance` is taken away again
@@ -270,7 +276,11 @@ public struct DeviceFileExecutor {
                 if !userReplace {
                     let owned = try isOwned(path, at: target, size: size)
                     guard owned || (replacesForeign && role == .cover) else { return .refusedForeign }
-                    backupFile = try journal.backUp(fileAt: target, relativePath: path, sessionID: sessionID)
+                    // Our own video is a conversion the Mac can make again, and
+                    // often gigabytes: a copy of each would fill the Mac.
+                    if role != .video {
+                        backupFile = try journal.backUp(fileAt: target, relativePath: path, sessionID: sessionID)
+                    }
                 }
                 kind = .replaced
             } catch {
@@ -322,7 +332,14 @@ public struct DeviceFileExecutor {
         // (7) The journal: no hash for audio (spec D18). A hash that cannot be
         // read leaves the record without one, so the file reads as not ours.
         let written = regularFileSize(target)
-        let sha = role == .audio ? nil : try? DeviceFileIO.sha256(of: target)
+        // A video's hash is taken from the Mac's copy, since reading gigabytes
+        // back from an iPod takes as long as writing them.
+        let sha: String?
+        switch role {
+        case .audio: sha = nil
+        case .video: sha = try? hash(of: contents)
+        default: sha = try? DeviceFileIO.sha256(of: target)
+        }
         let record = DeviceFileRecord(relativePath: path, kind: kind, role: role.rawValue, size: written,
                                       sha256: sha, backupFile: backupFile,
                                       libraryPath: role == .audio ? libraryPath : nil,
@@ -333,6 +350,21 @@ public struct DeviceFileExecutor {
             return .failed("\(target.lastPathComponent) was written but could not be recorded, so CrateDigger will treat it as not its own: \(describe(error))")
         }
         return .written
+    }
+
+    // MARK: - Ownership
+
+    /// Whose file is at `path`, by the journal and the size alone: quick
+    /// enough to ask for a whole list. A replace proves the bytes as well.
+    func ownership(of path: String) -> DeviceFileOwnership {
+        switch fileState(path.split(separator: "/").reduce(volumeRoot) { $0.appendingPathComponent(String($1)) }) {
+        case .missing: return .absent
+        case .other: return .notOurs
+        case .regular(let size):
+            let record = journal.ownedRecord(forKey: DeviceWritePolicy.key(forRelativePath: path),
+                                             volumeUUID: sessionVolumeUUID)
+            return record?.sha256 != nil && record?.size == size ? .ours : .notOurs
+        }
     }
 
     // MARK: - Delete

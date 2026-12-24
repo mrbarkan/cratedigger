@@ -254,6 +254,46 @@ final class DeviceTransferDoorTests: XCTestCase {
         let result = FolderCoverArtWriter.FixArtText.result(counts, noArtwork: 1, plan: plan, deviceName: "IPOD")
         XCTAssertEqual(result.message, "Added a cover.jpg to 2 album folders on IPOD. 2 album folders already had one and were left as they were. 1 album folder has no artwork in its tracks to copy out.")
     }
+
+    func testVideosAndPostersReplaceOnlyOurOwnAndOnlyWhenAsked() throws {
+        let iPod = try FakeIPod()
+        let before = try iPod.manifest()
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("door-video-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let door = DeviceTransferDoor.onTempFolder(iPod.root, musicSubpath: "Music", journalDirectory: scratch,
+                                                   enabledRoles: DeviceFileRole.forVideos)
+        let source = scratch.appendingPathComponent("video.m4v")
+        let video = iPod.root.appendingPathComponent("Movies/Heat (1995)/Heat (1995).m4v")
+        let poster = video.deletingLastPathComponent().appendingPathComponent("poster.jpg")
+
+        XCTAssertEqual(try door.ownership(at: video), .absent)
+        try Data("one".utf8).write(to: source)
+        try door.copyVideo(from: source, to: video, replacesOurs: false)
+        XCTAssertEqual(try door.ownership(at: video), .ours)
+        XCTAssertTrue(try door.writeVideoPoster(Data("a".utf8), to: poster, replacesOurs: false))
+        XCTAssertFalse(try door.writeVideoPoster(Data("b".utf8), to: poster, replacesOurs: false))
+        XCTAssertEqual(try Data(contentsOf: poster), Data("a".utf8))
+
+        try Data("three".utf8).write(to: source)
+        XCTAssertThrowsError(try door.copyVideo(from: source, to: video, replacesOurs: false)) {
+            XCTAssertEqual($0 as? DeviceTransferDoorError, .appeared)
+        }
+        try door.copyVideo(from: source, to: video, replacesOurs: true)
+        XCTAssertEqual(try Data(contentsOf: video), Data("three".utf8))
+        XCTAssertNil(door.journal.backupFolderIfUsed(sessionID: door.sessionID), "a video is not copied back to the Mac")
+
+        // Same size, other bytes: the quick look is fooled, the replace is not.
+        try Data("owner".utf8).write(to: video)
+        XCTAssertEqual(try door.ownership(at: video), .ours)
+        try Data("fourth".utf8).write(to: source)
+        XCTAssertThrowsError(try door.copyVideo(from: source, to: video, replacesOurs: true))
+        XCTAssertEqual(try Data(contentsOf: video), Data("owner".utf8))
+
+        let music = DeviceTransferDoor.onTempFolder(iPod.root, musicSubpath: "Music", journalDirectory: scratch)
+        XCTAssertThrowsError(try music.copyVideo(from: source, to: video, replacesOurs: true), "the role is off by default")
+        try iPod.assertPlayerStateUntouched(since: before)
+    }
 }
 
 /// Hands the artwork's bytes through untouched, so a test can see exactly what landed.
@@ -269,10 +309,11 @@ extension DeviceTransferDoor {
     /// mount-point check is off, the volume reports a fixed UUID, and there
     /// is always room. Every other check applies.
     static func onTempFolder(_ root: URL, musicSubpath: String, journalDirectory: URL,
+                             enabledRoles: Set<DeviceFileRole> = [.audio, .cover, .temp],
                              sessionID: UUID = UUID()) -> DeviceTransferDoor {
         let executor = DeviceFileExecutor(
             volumeRoot: root, expectedVolumeUUID: "TEST-VOLUME",
-            policy: DeviceWritePolicy(musicSubpath: musicSubpath),
+            policy: DeviceWritePolicy(musicSubpath: musicSubpath, enabledRoles: enabledRoles),
             journal: DeviceWriteJournal(profileID: UUID(), directory: journalDirectory),
             volumeUUID: { _ in "TEST-VOLUME" }, freeSpace: { _ in 1 << 40 },
             rootMustBeMountPoint: false)

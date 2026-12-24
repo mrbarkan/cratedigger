@@ -280,8 +280,8 @@ struct DevicesPreferencesView: View {
     }
 
     /// Read-only, and only while the device is mounted and has `.rockbox`:
-    /// what the mount-time probe found. Then, while it is mounted, the
-    /// cleanup of the Mac's `._` files, which runs only when pressed.
+    /// what the mount-time probe found, and sending videos to it. Then, while
+    /// it is mounted, the cleanup of the Mac's `._` files, which runs only when pressed.
     @ViewBuilder
     private var firmwareRows: some View {
         if let firmware {
@@ -296,6 +296,14 @@ struct DevicesPreferencesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+        if let mountedDevice, let model, let firmware {
+            LabeledContent("Videos") {
+                Button("Send Videos…") { model.sendVideos(to: mountedDevice) }
+            }
+            Text((firmware.videoNotice ?? "Converts videos to the form PodBox plays and puts them in Movies, TV Shows or Music Videos on the iPod") + ".")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         if let mountedDevice, let model {
             LabeledContent("Mac files") {
