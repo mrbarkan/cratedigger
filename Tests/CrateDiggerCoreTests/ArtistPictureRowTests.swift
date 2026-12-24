@@ -111,9 +111,33 @@ final class ArtistPictureRowTests: XCTestCase {
     }
 
     func testRowUnnameable() {
-        let row = only("!!!")
-        XCTAssertEqual(row.state, .unnameable)
-        XCTAssertEqual(row.id, "!!!", "a name that folds to nothing keeps its own text as id")
+        let row = only("???")
+        XCTAssertEqual(row.state, .unnameable, "FAT cannot hold the name, and the player keys no other")
+        XCTAssertEqual(row.id, "???", "a name that folds to nothing keeps its own text as id")
+    }
+
+    /// The photo on the artist page of "!!!" goes to the iPod like any
+    /// other, but nothing is looked up for it: a search finds other acts.
+    func testRowForASymbolName() throws {
+        XCTAssertEqual(only("!!!").state, .none)
+        XCTAssertEqual(only("!!!").id, "!!!")
+        XCTAssertEqual(ArtistPictureRow.findTargets([only("!!!"), only("Air")]).map(\.name), ["Air"])
+        try found("!!!", source: .owner, sourceID: nil)
+        XCTAssertEqual(only("!!!").state, .ready)
+        XCTAssertEqual(only("! ! !").state, .ready, "the player takes both spellings for one name")
+        XCTAssertEqual(only("@").state, .none)
+    }
+
+    /// A PodBox that skips such names must not be offered a picture for one.
+    func testSymbolNameIsUnnameableOnAnOlderBuild() throws {
+        try found("!!!", source: .owner, sourceID: nil)
+        func state(_ version: String) -> ArtistPictureRow.State {
+            ArtistPictureRow.rows(artists: [artist("!!!")], tree: tree(),
+                                  build: RockboxBuildInfo(target: "ipodvideo", version: version), profiles: store,
+                                  uncertain: [:], now: now)[0].state
+        }
+        XCTAssertEqual(state("-261108"), .unnameable)
+        XCTAssertEqual(state("-261124"), .ready)
     }
 
     func testBadgesBySource() throws {

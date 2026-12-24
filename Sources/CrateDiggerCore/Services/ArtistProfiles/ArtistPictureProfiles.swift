@@ -8,7 +8,7 @@ import Foundation
 /// Find looks up all read profiles through this, so they agree.
 public struct ArtistPictureProfiles: Sendable {
     private let byKey: [String: ArtistProfile]
-    /// The player's keys (`key` and `altKey` of each profile's name) to a folded key.
+    /// The player's keys (`key` and `altKey` of each profile's name) to its profile key.
     private let byPlayerKey: [UInt32: String]
 
     public init(_ profiles: [ArtistProfile]) {
@@ -30,13 +30,11 @@ public struct ArtistPictureProfiles: Sendable {
     }
 
     /// The profile for any spelling the player takes for the same person;
-    /// the exact fold first. nil for a name nothing keys.
+    /// its own profile key first. nil for a blank name.
     public func profile(forName name: String) -> ArtistProfile? {
-        let folded = PodBoxArtName.folded(name)
-        guard !folded.isEmpty else { return nil }
-        if let exact = byKey[folded] { return exact }
+        if let exact = byKey[ArtistProfileKey.key(for: name)] { return exact }
         for key in Self.playerKeys(name) {
-            if let folded = byPlayerKey[key], let profile = byKey[folded] { return profile }
+            if let profileKey = byPlayerKey[key], let profile = byKey[profileKey] { return profile }
         }
         return nil
     }

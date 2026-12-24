@@ -1,11 +1,11 @@
 import Foundation
 
-/// One piece of advice about what the iPod will make of the music on it,
+/// One piece of advice about what the player will make of the music on it,
 /// shown as a caption in Preferences ▸ Devices.
 public struct PodBoxNote: Identifiable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case macFiles, artistArtOff, musicNotScanned, playLogOff, unnameableArtists,
-             pathTooLong, compilationWithoutAlbumArtist, embeddedArtOnly, newerLayout, notBooted
+             symbolNamesNeedUpdate, pathTooLong, compilationWithoutAlbumArtist, embeddedArtOnly, newerLayout, notBooted
     }
 
     public let kind: Kind, text: String, items: [String], menuPath: String?
@@ -35,27 +35,35 @@ public enum PodBoxAdvisor {
             notes.append(PodBoxNote(kind: .macFiles,
                                     text: "PodBox is reading \(count(macFiles, "Mac file", "Mac files")) as music."))
         }
-        if podBox, !config.artistArt {
-            notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this iPod.",
-                                    menuPath: "Settings ▸ Library ▸ Art Cache"))
+        if podBox, !config.artistArt, !config.isUnreadable {
+            notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this player.",
+                                    menuPath: "Settings ▸ Appearance ▸ Interface Elements ▸ Art Rows ▸ Artist Art Rows"))
         }
         let music = "/" + DeviceArtTree.trimmedSlashes(musicSubpath)
         if podBox, !config.scanPaths.contains(where: { covers($0, music) }) {
             notes.append(PodBoxNote(kind: .musicNotScanned,
-                                    text: "This iPod only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear."))
+                                    text: "This player only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear."))
         }
         if podBox, config.playLogMode == .off {
-            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this iPod, so plays cannot be imported."))
+            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported."))
         }
         if podBox {
-            let unnameable = ArtistOnDevice.all(in: catalog, volumeRoot: volumeRoot)
-                .map(\.name)
-                .filter { PodBoxArtName.fileStem(for: $0) == nil }
-                .sorted()
+            let names = ArtistOnDevice.all(in: catalog, volumeRoot: volumeRoot).map(\.name).sorted()
+            let unnameable = names.filter { PodBoxArtName.fileStem(for: $0) == nil }
             if !unnameable.isEmpty {
                 notes.append(PodBoxNote(kind: .unnameableArtists,
                                         text: "PodBox cannot match a picture to \(count(unnameable.count, "artist name", "artist names")).",
                                         items: unnameable))
+            }
+            let symbols = names.filter {
+                PodBoxArtName.fileStem(for: $0) != nil && PodBoxArtName.fileStem(for: $0, on: firmware.build) == nil
+            }
+            if !symbols.isEmpty {
+                let what = count(symbols.count, "artist name", "artist names")
+                notes.append(PodBoxNote(kind: .symbolNamesNeedUpdate,
+                                        text: "This PodBox cannot match a picture to \(what) written only in symbols. "
+                                            + "Update PodBox to a build from 24 Nov 2026 or later.",
+                                        items: symbols))
             }
         }
 
@@ -78,7 +86,7 @@ public enum PodBoxAdvisor {
                 notes.append(PodBoxNote(kind: .compilationWithoutAlbumArtist, text: text, items: compilations))
             }
             if isEmbeddedOnly(config.value("art cache album source")) {
-                notes.append(PodBoxNote(kind: .embeddedArtOnly, text: "This iPod is set to use embedded covers only.",
+                notes.append(PodBoxNote(kind: .embeddedArtOnly, text: "This player is set to use embedded covers only.",
                                         menuPath: "Settings ▸ Library ▸ Art Cache ▸ Album Art Source"))
             }
             if let layout = firmware.layout, layout > DeviceFirmware.knownLayout, let notice = firmware.layoutNotice {

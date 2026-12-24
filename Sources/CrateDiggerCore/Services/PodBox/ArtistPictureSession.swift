@@ -67,7 +67,8 @@ public enum ArtistPictureSession {
 
     // MARK: - Finding
 
-    /// Names worth looking up now: the player can key them, their profile
+    /// Names worth looking up now: a file can be named for them and they
+    /// have a letter or digit (a search for `@` finds other acts), their profile
     /// has no picture for the iPod and no reason to wait (the owner kept the
     /// artist off the iPod or chose the default, the lookup holds candidates
     /// for the owner to pick from, or nothing was found in the last 30
@@ -80,7 +81,8 @@ public enum ArtistPictureSession {
         guard inputs.tree.catalogMismatch.isEmpty else { return [] }
         let profiles = ArtistPictureProfiles(store: store)
         return inputs.artists.filter { artist in
-            guard PodBoxArtName.fileStem(for: artist.name) != nil else { return false }
+            guard PodBoxArtName.fileStem(for: artist.name) != nil, !PodBoxArtName.isOnlySymbols(artist.name)
+            else { return false }
             if let profile = profiles.profile(forName: artist.name) {
                 if profile.notOnIPod || profile.noPhoto || profile.defaultPickedByOwner { return false }
                 if let photo = ArtistPictureProfiles.iPodPhoto(of: profile), store.hasPhotoFile(hash: photo.hash) {

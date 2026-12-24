@@ -34,7 +34,7 @@ public struct ArtistPictureRow: Identifiable, Hashable, Sendable {
         case unnameable
     }
 
-    /// The folded key (`PodBoxArtName.folded`); the name itself when it folds to nothing.
+    /// The artist's profile key (`ArtistProfileKey.key(for:)`).
     public let id: String
     public let name: String, trackCount: Int
     public let state: State
@@ -75,27 +75,32 @@ public struct ArtistPictureRow: Identifiable, Hashable, Sendable {
     /// Most tracks first, then by name. `uncertain` holds the candidates a
     /// Find Missing run offered this session, by folded key, which win over
     /// the candidates held in the profile from an earlier one; `edits` are
-    /// the sheet's unapplied changes, which win over the profiles. Reads the
-    /// profile store and checks files: off the main actor.
-    public static func rows(artists: [ArtistOnDevice], tree: DeviceArtTree, profiles store: ArtistProfileStore,
+    /// the sheet's unapplied changes, which win over the profiles; `build` is
+    /// the player's, nil when it is not connected. Reads the profile store
+    /// and checks files: off the main actor.
+    public static func rows(artists: [ArtistOnDevice], tree: DeviceArtTree, build: RockboxBuildInfo? = nil,
+                            profiles store: ArtistProfileStore,
                             uncertain: [String: [ArtistPictureCandidate]],
                             edits: [String: ArtistPictureEdit] = [:], now: Date = Date()) -> [ArtistPictureRow] {
         let profiles = ArtistPictureProfiles(store: store)
         return artists
             .sorted { ($0.trackCount, $1.name) > ($1.trackCount, $0.name) }
-            .map { row(for: $0, tree: tree, profiles: profiles, store: store, uncertain: uncertain, edits: edits,
+            .map { row(for: $0, tree: tree, build: build, profiles: profiles, store: store, uncertain: uncertain, edits: edits,
                        now: now) }
     }
 
     /// The rows Find Missing looks up: every row to check, and every row
     /// without a picture except one with a fresh "not found" (the same
     /// 30-day rule `ArtistPictureSession.namesToFind` keeps), unless its id is
-    /// in `lookAgain`, the rows the owner asked to look again.
+    /// in `lookAgain`, the rows the owner asked to look again. Never a name
+    /// of nothing but symbols: a search for `@` finds other acts.
     public static func findTargets(_ rows: [ArtistPictureRow], lookAgain: Set<String> = []) -> [ArtistPictureRow] {
         rows.filter { row in
             switch row.state {
             case .check: return true
-            case .none: return row.notFoundAt == nil || lookAgain.contains(row.id)
+            case .none:
+                return !PodBoxArtName.isOnlySymbols(row.name)
+                    && (row.notFoundAt == nil || lookAgain.contains(row.id))
             case .onDevice, .ready, .rejected, .unnameable: return false
             }
         }
@@ -175,10 +180,10 @@ public struct ArtistPictureRow: Identifiable, Hashable, Sendable {
 
     // MARK: - Private
 
-    private static func row(for artist: ArtistOnDevice, tree: DeviceArtTree, profiles: ArtistPictureProfiles,
-                            store: ArtistProfileStore, uncertain: [String: [ArtistPictureCandidate]],
+    private static func row(for artist: ArtistOnDevice, tree: DeviceArtTree, build: RockboxBuildInfo?,
+                            profiles: ArtistPictureProfiles, store: ArtistProfileStore, uncertain: [String: [ArtistPictureCandidate]],
                             edits: [String: ArtistPictureEdit], now: Date) -> ArtistPictureRow {
-        let key = artist.foldedKey.isEmpty ? artist.name : artist.foldedKey
+        let key = artist.foldedKey
         func make(_ state: State, _ badge: String, path: String? = nil, candidates: [ArtistPictureCandidate] = [],
                   credit: ArtistPictureCredit? = nil, notFoundAt: Date? = nil, photoHash: String? = nil)
             -> ArtistPictureRow {
@@ -187,7 +192,7 @@ public struct ArtistPictureRow: Identifiable, Hashable, Sendable {
                              photoHash: photoHash)
         }
 
-        guard PodBoxArtName.fileStem(for: artist.name) != nil else { return make(.unnameable, "NONE") }
+        guard PodBoxArtName.fileStem(for: artist.name, on: build) != nil else { return make(.unnameable, "NONE") }
 
         // What the player shows now outranks anything waiting: nothing would replace it.
         switch PodBoxArtLookup.artistPicture(for: artist.name, albumFolders: artist.albumFolders, tree: tree) {

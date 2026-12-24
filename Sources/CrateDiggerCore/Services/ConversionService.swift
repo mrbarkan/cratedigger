@@ -792,6 +792,12 @@ public final class ConversionService {
             add("compilation", "1")
         }
 
+        // MP4's media kind (2 is audiobook) means nothing in another format;
+        // PodBox reads this name instead. The MP4 muxer ignores it.
+        if metadata.customTagPairs.contains(where: { $0.key == "media_type" && $0.value == "2" }) {
+            add("MEDIATYPE", "Audiobook")
+        }
+
         for pair in metadata.customTagPairs {
             let trimmedKey = pair.key.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedValue = pair.value.trimmingCharacters(in: .whitespacesAndNewlines)

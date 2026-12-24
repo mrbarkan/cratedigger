@@ -239,14 +239,18 @@ public extension DeviceSyncQueuePlanner {
     /// entries end up on one path.
     public static func retargeted(_ entries: [DeviceSyncQueueEntry],
                                   toExtension ext: String) -> [DeviceSyncQueueEntry] {
+        func wanted(_ entry: DeviceSyncQueueEntry) -> String {
+            OutputFormat.extensionKeepingBooks(ext, for: entry.track.track.fileURL)
+        }
         func keeps(_ entry: DeviceSyncQueueEntry) -> Bool {
             entry.isStaged
-                || (entry.destinationRelativePath as NSString).pathExtension.lowercased() == ext.lowercased()
+                || (entry.destinationRelativePath as NSString).pathExtension.lowercased() == wanted(entry).lowercased()
         }
         var taken = Set(entries.filter(keeps).map { $0.destinationRelativePath.lowercased() })
         return entries.map { entry in
             guard !keeps(entry) else { return entry }
             let stem = (entry.destinationRelativePath as NSString).deletingPathExtension
+            let ext = wanted(entry)
             var path = "\(stem).\(ext)"
             var number = 2
             while !taken.insert(path.lowercased()).inserted {

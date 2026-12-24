@@ -182,8 +182,16 @@ final class PodBoxArtLookupTests: XCTestCase {
                         audio: ["Music/Powerage"], library: ["Music"])
         XCTAssertEqual(lookup("AC/DC", ["Music/Powerage"], tree), .none)
         XCTAssertNil(lookup("AC/DC", ["Music/Powerage"], tree).foundPath)
-        XCTAssertEqual(lookup("!!!", ["Music/!!!"], self.tree(images: ["Music/!!!": ["cover.jpg"]])), .none,
+        XCTAssertEqual(lookup(" ", ["Music/ "], self.tree(images: ["Music/ ": ["cover.jpg"]])), .none,
                        "a name the player cannot key gets nothing")
+    }
+
+    func testSymbolNamesAreFound() {
+        XCTAssertEqual(lookup("!!!", ["Music/!!!/Myth Takes"], tree(images: ["Music/!!!": ["folder.jpg"]])),
+                       .found("Music/!!!/folder.jpg"))
+        XCTAssertEqual(lookup("¥$", ["Music/x"], tree(people: ["¥ $.jpg"])), .found("Artwork/People/¥ $.jpg"))
+        XCTAssertEqual(lookup("...", ["Music/x"], tree(people: ["....jpg"])), .none, "the player skips dot files")
+        XCTAssertEqual(lookup("!!!", ["Music/x"], tree(people: ["@.jpg"])), .none)
     }
 
     // MARK: Scan

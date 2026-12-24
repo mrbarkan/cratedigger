@@ -100,7 +100,7 @@ public enum ArtistPictureStoreError: LocalizedError, Equatable {
     /// The records file is present but would not decode. Reported instead of
     /// saving, so the owner's picks are not replaced by what is in memory.
     case unreadableStore(path: String)
-    /// A record whose name the player cannot key, or whose `foldedKey` is
+    /// A record whose name folds to nothing, or whose `foldedKey` is
     /// not its name's fold.
     case invalidRecord(name: String)
 
@@ -110,7 +110,7 @@ public enum ArtistPictureStoreError: LocalizedError, Equatable {
             return "The artist picture list at \(path) could not be read, so CrateDigger has not written over it. "
                 + "Move that file aside to start fresh, or restore it from a backup."
         case .invalidRecord(let name):
-            return "\"\(name)\" has no letters or digits the iPod can match a picture to."
+            return "\"\(name)\" has no letters or digits to keep a picture under."
         }
     }
 }
@@ -148,7 +148,7 @@ public final class ArtistPictureStore: @unchecked Sendable {
 
     /// The record for any spelling the player takes for the same person
     /// (`The Beatles` and `Beatles, The`; `Frank Herbert` and `Herbert, Frank`).
-    /// nil when there is none, or when the name has nothing the player keys.
+    /// nil when there is none, or when the name folds to nothing.
     public func record(forName name: String) -> ArtistPictureRecord? {
         lock.lock()
         defer { lock.unlock() }
@@ -259,8 +259,8 @@ public final class ArtistPictureStore: @unchecked Sendable {
             isUnreadable = true
             return
         }
-        // A hand-edited file may carry a wrong folded key, a name with
-        // nothing the player keys, or two records the player takes for one
+        // A hand-edited file may carry a wrong folded key, a name that
+        // folds to nothing, or two records the player takes for one
         // person. Each is put right here, and the next save writes it back.
         for var record in records {
             let folded = PodBoxArtName.folded(record.displayName)

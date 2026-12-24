@@ -113,6 +113,15 @@ covers, ignore markers and known artists (5). Their roles exist in
 - Built as: the DEBUG hooks are `CRATEDIGGER_PODBOX_DRYRUN` (with
   `CRATEDIGGER_PODBOX_MUSIC`), `CRATEDIGGER_ARTIST_PICTURES`,
   `CRATEDIGGER_DEVICE_SUMMARY` and `CRATEDIGGER_PODBOX_UI`.
+- Built as: the settings are layered as the player's `settings_load` does:
+  PodBox's compiled defaults, then `config.cfg`, then `fixed.cfg`.
+  `default-config.cfg` is read only while there is no `config.cfg`, and a
+  `config.cfg.new` is read in place of `config.cfg`, not ignored: it is the
+  save the player takes up at its next start. Lines split on the first ":",
+  with or without a space, and a name matches in any case.
+- Built as: a name of nothing but symbols (`!!!`) has a key and gets a
+  picture on PodBox builds from 24 Nov 2026; `fileStem(for:on:)` gives none
+  for an older build.
 
 
 2026-11-11. Status: draft for approval (see the Status section above for what is built). Written while the owner was away, so

@@ -104,8 +104,9 @@ public enum ArtistPictureMatcher {
 /// two acts of one name share a title more often than that suggests.
 ///
 /// Under a confirmed identity: a Commons pick only when it is that very
-/// MusicBrainz artist's (`sourceID`), any other only when its name folds
-/// equal to the confirmed artist's. Under any other identity (not looked
+/// MusicBrainz artist's (`sourceID`), any other only when the player keys
+/// its name as it keys the confirmed artist's (`PodBoxArtName.key`; two
+/// names of symbols both fold to nothing). Under any other identity (not looked
 /// up, uncertain, not found, "None of these"): only with at least
 /// `titlesWithoutIdentity` shared telling titles. Anything else is held as
 /// a candidate for the owner to pick. The owner's own library picture
@@ -118,7 +119,7 @@ public enum ArtistPhotoTrust {
                                         confirmedName: String?) -> Bool {
         if case .confirmed(let id, _) = identity {
             if source == .commons { return candidate.sourceID == id }
-            return PodBoxArtName.folded(candidate.name) == PodBoxArtName.folded(confirmedName ?? candidate.name)
+            return PodBoxArtName.key(candidate.name) == PodBoxArtName.key(confirmedName ?? candidate.name)
         }
         return (sharedTitles ?? 0) >= titlesWithoutIdentity
     }

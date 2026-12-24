@@ -7,7 +7,7 @@ import Foundation
 public struct ArtistOnDevice: Hashable, Sendable {
     /// The most common spelling (ties: the first in sort order).
     public let name: String
-    /// `PodBoxArtName.folded(name)`; empty for a name the player cannot key.
+    /// `ArtistProfileKey.key(for: name)`, the key of the artist's profile.
     public let foldedKey: String
     /// Device-relative folders holding the person's tracks, sorted.
     public let albumFolders: [String]
@@ -17,7 +17,7 @@ public struct ArtistOnDevice: Hashable, Sendable {
     public init(name: String, foldedKey: String? = nil, albumFolders: [String], albumTitles: [String] = [],
                 trackCount: Int) {
         self.name = name
-        self.foldedKey = foldedKey ?? PodBoxArtName.folded(name)
+        self.foldedKey = foldedKey ?? ArtistProfileKey.key(for: name)
         self.albumFolders = albumFolders
         self.albumTitles = albumTitles
         self.trackCount = trackCount
@@ -158,7 +158,7 @@ public enum ArtistPicturePlanner {
         /// Ready bytes by folded key.
         public init(_ prepared: [String: Data]) {
             func lookup(_ artist: ArtistOnDevice) -> Data? {
-                prepared[artist.foldedKey] ?? prepared[PodBoxArtName.folded(artist.name)]
+                prepared[artist.foldedKey] ?? prepared[ArtistProfileKey.key(for: artist.name)]
             }
             has = { lookup($0) != nil }
             bytes = lookup
@@ -167,16 +167,16 @@ public enum ArtistPicturePlanner {
 
     public static func plan(artists: [ArtistOnDevice], tree: DeviceArtTree,
                             prepared: [String: Data],
-                            destination: ArtistPictureDestination,
+                            destination: ArtistPictureDestination, build: RockboxBuildInfo? = nil,
                             ownedKeys: (String) -> DeviceFileRecord?,
                             sha256OnDevice: (String) -> String?) -> ArtistPicturePlan {
-        plan(artists: artists, tree: tree, pictures: Pictures(prepared), destination: destination,
+        plan(artists: artists, tree: tree, pictures: Pictures(prepared), destination: destination, build: build,
              ownedKeys: ownedKeys, sha256OnDevice: sha256OnDevice)
     }
 
     public static func plan(artists: [ArtistOnDevice], tree: DeviceArtTree,
                             pictures: Pictures,
-                            destination: ArtistPictureDestination,
+                            destination: ArtistPictureDestination, build: RockboxBuildInfo? = nil,
                             ownedKeys: (String) -> DeviceFileRecord?,
                             sha256OnDevice: (String) -> String?) -> ArtistPicturePlan {
         var builder = Builder()
@@ -207,16 +207,8 @@ public enum ArtistPicturePlanner {
             }
             for key in keys { firstByKey[key] = name }
 
-            guard let stem = PodBoxArtName.fileStem(for: name) else {
-                // A name with no letter or digit (`@`, `!!!`) keys 0, and the
-                // player's art cache never takes a person keyed 0: it skips
-                // such files in /Artwork/People, never notes such a person
-                // and never matches a folder by such a name (`art_cache.c`,
-                // `aa_track_note`, `aa_central_load`, `aa_keys_match`). No
-                // file of any name or place would show; say so plainly.
-                builder.hold(name, in: \.unnameable, keys.isEmpty
-                    ? "PodBox shows no picture for a name with no letters or digits"
-                    : "cannot be named on this player")
+            guard let stem = PodBoxArtName.fileStem(for: name, on: build) else {
+                builder.hold(name, in: \.unnameable, "cannot be named on this player")
                 continue
             }
             guard pictures.has(artist) else {
@@ -378,7 +370,7 @@ public enum ArtistPicturePlanner {
               tree.listedFolders?.contains(folder) ?? true,
               PodBoxArtName.matches(DeviceArtTree.lastComponent(folder), artist.name),
               !tree.foldersWithAudio.contains(folder),
-              tree.artistsByFolder[folder] == [PodBoxArtName.folded(artist.name)],
+              tree.artistsByFolder[folder] == [ArtistProfileKey.key(for: artist.name)],
               !(tree.folderImages[folder] ?? []).contains(where: { file in
                   let stem = (file as NSString).deletingPathExtension.lowercased()
                   return PodBoxArtLookup.folderImageStems.contains(stem)

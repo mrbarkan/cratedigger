@@ -51,6 +51,10 @@ final class DeviceFirmwareProbeTests: XCTestCase {
         XCTAssertEqual(release.version, "v4.0")
         XCTAssertNil(release.buildDate)
         XCTAssertEqual(release.modelName, "iPod (ipodnano2g)")
+        for (target, name) in [("ipod4g", "iPod 4G"), ("ipodcolor", "iPod photo"), ("ipodmini1g", "iPod mini"),
+                               ("erosqnative", "H2 / Eros Q / F20"), ("sansaclipplus", "sansaclipplus")] {
+            XCTAssertEqual(RockboxBuildInfo(target: target, version: nil).modelName, name)
+        }
 
         let unknown = DeviceFirmwareProbe.buildInfo(rockboxInfo: "Version: unknown\n")
         XCTAssertNil(unknown.buildDate)
@@ -70,12 +74,20 @@ final class DeviceFirmwareProbeTests: XCTestCase {
 
     // MARK: config
 
-    func testConfigLayering() {
-        let config = PodBoxConfig(defaultConfig: "database artist art: on\nplay log: off\n",
-                                  config: "database artist art: off\n")
+    /// The player reads default-config.cfg only while it has no config.cfg:
+    /// once there is one, a setting missing from it is at PodBox's own default.
+    func testConfigReplacesDefaultConfig() {
+        let shipped = "database artist art: on\nplay log: off\n"
+        let config = PodBoxConfig(defaultConfig: shipped, config: "statusbar: off\n")
         XCTAssertFalse(config.artistArt)
-        XCTAssertEqual(config.playLogMode, .off)
+        XCTAssertEqual(config.playLogMode, .on)
         XCTAssertEqual(config.value("database album art"), "on") // from the defaults table
+        XCTAssertFalse(PodBoxConfig(defaultConfig: shipped, config: "").artistArt, "an empty config.cfg is still one")
+
+        let firstBoot = PodBoxConfig(defaultConfig: shipped, config: nil)
+        XCTAssertTrue(firstBoot.artistArt)
+        XCTAssertEqual(firstBoot.playLogMode, .off)
+        XCTAssertFalse(PodBoxConfig(defaultConfig: nil, config: nil).artistArt)
 
         let duplicate = PodBoxConfig(defaultConfig: nil, config: "play log: off\nplay log: last.fm\n")
         XCTAssertEqual(duplicate.playLogMode, .lastFM)
@@ -91,6 +103,59 @@ final class DeviceFirmwareProbeTests: XCTestCase {
         XCTAssertFalse(config.featuredArtists)
         XCTAssertEqual(config.value("skip ipod games"), "on")
         XCTAssertEqual(config.value("playlist engine"), "off")
+    }
+
+    func testProbeReadsTheSettingsAsThePlayerDoes() throws {
+        func config(_ files: [String: String]) throws -> PodBoxConfig {
+            let iPod = try FakeIPod() // its default-config.cfg switches artist art on
+            try FileManager.default.removeItem(at: iPod.root.appendingPathComponent(".rockbox/config.cfg"))
+            for (name, text) in files { try iPod.addFile(".rockbox/\(name)", Data(text.utf8)) }
+            return try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root)).config
+        }
+        let on = "database artist art: on\n"
+        XCTAssertTrue(try config([:]).artistArt, "no config.cfg yet: default-config.cfg stands in")
+        XCTAssertFalse(try config(["config.cfg": "statusbar: off\n"]).artistArt)
+        XCTAssertTrue(try config(["config.cfg": on]).artistArt)
+        // A save waits in config.cfg.new until the next start, which takes it over config.cfg.
+        XCTAssertFalse(try config(["config.cfg": on, "config.cfg.new": "statusbar: off\n"]).artistArt)
+        // fixed.cfg has the last word over both.
+        XCTAssertTrue(try config(["config.cfg": "", "fixed.cfg": on]).artistArt)
+        XCTAssertFalse(try config(["fixed.cfg": "database artist art: off\n"]).artistArt)
+    }
+
+    /// A config.cfg that is there but cannot be read says nothing about the
+    /// settings, so no note may claim one is off.
+    func testUnreadableConfigGivesNoSettingsNote() throws {
+        let iPod = try FakeIPod()
+        let configFile = iPod.root.appendingPathComponent(".rockbox/config.cfg").path
+        func hasNote() throws -> Bool {
+            let firmware = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root))
+            return PodBoxAdvisor.deviceNotes(catalog: [], firmware: firmware, musicSubpath: "Music",
+                                             volumeRoot: iPod.root).contains { $0.kind == .artistArtOff }
+        }
+        try iPod.addFile(".rockbox/config.cfg", Data("statusbar: off\n".utf8))
+        XCTAssertTrue(try hasNote())
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: configFile)
+        XCTAssertFalse(try hasNote())
+    }
+
+    /// fixed.cfg is written by hand, so its lines are read as loosely, and
+    /// its unknown values ignored, as the player does.
+    func testHandWrittenSettingsAreReadAsThePlayerDoes() {
+        func artistArt(_ fixed: String, config: String = "on") -> Bool {
+            PodBoxConfig(defaultConfig: nil, config: "database artist art: \(config)\n", fixed: fixed).artistArt
+        }
+        for off in ["database artist art:off", "Database Artist Art: off", "database artist art:\toff",
+                    "\u{FEFF}database artist art: off\r\n", "database artist art: off\ndatabase artist art: no"] {
+            XCTAssertFalse(artistArt(off), off)
+        }
+        for ignored in ["database artist art: no", "database artist art: Off", "database artist art:",
+                        "database artist art : off", "#database artist art: off"] {
+            XCTAssertTrue(artistArt(ignored), ignored)
+            XCTAssertFalse(artistArt(ignored, config: "off"), ignored)
+        }
+        XCTAssertEqual(PodBoxConfig(defaultConfig: nil, config: "play log: last.fm\n", fixed: "play log: yes").playLogMode,
+                       .lastFM)
     }
 
     func testPlaylistDirectoryFromConfigIsValidated() {
@@ -135,8 +200,13 @@ final class DeviceFirmwareProbeTests: XCTestCase {
         XCTAssertEqual(DeviceFirmwareProbe.playerPathPrefix(fromPlayerLines: lines), "/<HDD0>")
     }
 
+    func testPrefixOfAMemoryCard() {
+        XCTAssertEqual(DeviceFirmwareProbe.playerPathPrefix(fromPlayerLines: ["/<microSD0>/Music/a.mp3"]), "/<microSD0>")
+    }
+
     func testNoPrefixWhenAbsent() {
         XCTAssertNil(DeviceFirmwareProbe.playerPathPrefix(fromPlayerLines: []))
+        XCTAssertNil(DeviceFirmwareProbe.playerPathPrefix(fromPlayerLines: ["/<microSD>/Music/a.mp3"]))
         XCTAssertNil(DeviceFirmwareProbe.playerPathPrefix(fromPlayerLines: [
             "/Music/a.mp3", "/<hdd0>/Music/a.mp3", "/<HDD>/Music/a.mp3", "/<0>/a.mp3", "# Started Ver. -261108",
         ]))
@@ -274,11 +344,11 @@ final class DeviceFirmwareProbeTests: XCTestCase {
         var text = "play log: off\n"
         let filler = String(repeating: "# filler line for a config that is far too large\n", count: 110_000)
         text += filler // about 5.5 MB
-        text += "database artist art: off\n"
+        text += "database artist art: on\n"
         try iPod.addFile(".rockbox/config.cfg", Data(text.utf8))
 
         let firmware = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root))
         XCTAssertEqual(firmware.config.playLogMode, .off)   // inside the first 64 KB
-        XCTAssertTrue(firmware.config.artistArt)            // past the cap: never read
+        XCTAssertFalse(firmware.config.artistArt)           // past the cap: never read
     }
 }

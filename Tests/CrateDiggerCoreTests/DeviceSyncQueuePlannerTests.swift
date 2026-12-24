@@ -402,8 +402,9 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
 
     // MARK: - Retargeting a queue at the current format
 
-    private func queueEntry(_ path: String, isStaged: Bool = false) -> DeviceSyncQueueEntry {
-        let track = LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: "/Library/x.flac"), title: "x"),
+    private func queueEntry(_ path: String, isStaged: Bool = false,
+                            source: String = "/Library/x.flac") -> DeviceSyncQueueEntry {
+        let track = LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: source), title: "x"),
                                 metadata: ConversionMetadata(title: "x"))
         return DeviceSyncQueueEntry(track: track, destinationRelativePath: path,
                                     isStaged: isStaged, sourceModifiedAt: .distantPast)
@@ -424,6 +425,12 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
             "Music/R.E.M/Murmur/03 Laughing.MP3",
         ])
         XCTAssertEqual(result.map(\.id), entries.map(\.id))
+    }
+
+    func testRetargetedKeepsAQueuedBookAnM4B() {
+        let entries = [queueEntry("Music/A/Book.m4b", source: "/Library/Book.m4b")]
+
+        XCTAssertEqual(DeviceSyncQueuePlanner.retargeted(entries, toExtension: "m4a"), entries)
     }
 
     func testRetargetedPathsStayUnique() {

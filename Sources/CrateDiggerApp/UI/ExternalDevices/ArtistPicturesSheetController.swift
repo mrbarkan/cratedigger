@@ -84,6 +84,7 @@ final class ArtistPicturesSheetModel: ObservableObject {
     private var artists: [ArtistOnDevice] = []
     private var tree = DeviceArtTree(peopleFiles: [], coverFiles: [], folderImages: [:], foldersWithAudio: [],
                                      artistsByFolder: [:])
+    private var build: RockboxBuildInfo?
     private var uncertain: [String: [ArtistPictureCandidate]] = [:]
     private var deviceRoot: URL?
     /// The DEBUG preview's own made-up profiles. A real sheet holds no
@@ -153,6 +154,7 @@ final class ArtistPicturesSheetModel: ObservableObject {
             deviceRoot = context.device?.volumeURL
             artists = context.artists
             tree = context.tree
+            build = context.build
             crateDiggerPictures = context.crateDiggerPictures
             await recompute()
             if artists.isEmpty {
@@ -168,9 +170,10 @@ final class ArtistPicturesSheetModel: ObservableObject {
             isLoading = false
             return
         }
-        let artists = artists, tree = tree, uncertain = uncertain, edits = edits
+        let artists = artists, tree = tree, build = build, uncertain = uncertain, edits = edits
         rows = await Task.detached(priority: .userInitiated) {
-            ArtistPictureRow.rows(artists: artists, tree: tree, profiles: store, uncertain: uncertain, edits: edits)
+            ArtistPictureRow.rows(artists: artists, tree: tree, build: build, profiles: store, uncertain: uncertain,
+                                  edits: edits)
         }.value
         isLoading = false
     }
@@ -350,7 +353,7 @@ final class ArtistPicturesSheetModel: ObservableObject {
     private func find(_ wantedRows: [ArtistPictureRow]) {
         guard let library else { return }
         let wanted = Set(wantedRows.map(\.id))
-        let targets = artists.filter { wanted.contains($0.foldedKey.isEmpty ? $0.name : $0.foldedKey) }
+        let targets = artists.filter { wanted.contains($0.foldedKey) }
         guard !targets.isEmpty else { return }
         isFinding = true
         progress = (0, targets.count)
@@ -367,7 +370,7 @@ final class ArtistPicturesSheetModel: ObservableObject {
             }
             var found = 0, toCheck = 0, none = 0, failed = 0
             for finding in findings {
-                let key = PodBoxArtName.folded(finding.name)
+                let key = ArtistProfileKey.key(for: finding.name)
                 switch finding.outcome {
                 case .found: found += 1
                 case .uncertain(let candidates):
@@ -451,6 +454,7 @@ final class ArtistPicturesSheetModel: ObservableObject {
     private func reloadFromDevice() async {
         if let library, let profileID, let context = await library.artistPicturesContext(profileID: profileID) {
             tree = context.tree
+            build = context.build
             artists = context.artists
             crateDiggerPictures = context.crateDiggerPictures
         }
@@ -845,6 +849,10 @@ private struct ArtistPictureCell: View {
             let credited = row.candidates.compactMap(\.credit).first
             return "Pick the right one." + (credited.map { " Commons: " + Self.creditLine($0) } ?? "")
         case .none:
+            if PodBoxArtName.isOnlySymbols(row.name) {
+                // A search for "@" finds other acts. Kept short: the cell shows three lines.
+                return "Find Missing skips names of only symbols. Use Choose File."
+            }
             return row.notFoundAt.map {
                 "Nothing found on \($0.formatted(date: .abbreviated, time: .omitted)). Find Missing skips it "
                     + "for 30 days; Look Again asks now."
@@ -854,11 +862,10 @@ private struct ArtistPictureCell: View {
                 ? "No photo, as you chose on the artist page."
                 : "Not sent to the iPod, as you chose. The artist page still shows the photo."
         case .unnameable:
-            // PodBox keys a name with no letter or digit 0 and never shows a
-            // picture for it (see `ArtistPicturePlanner`); the artist page can.
-            return PodBoxArtName.key(row.name) == 0 && PodBoxArtName.altKey(row.name) == 0
-                ? "PodBox shows no picture for a name with no letters or digits. The artist page in CrateDigger still can."
-                : "PodBox cannot match a picture to this name."
+            // A name of symbols that has a file name is held back only by the player's build.
+            return PodBoxArtName.isOnlySymbols(row.name) && PodBoxArtName.fileStem(for: row.name) != nil
+                ? "Update PodBox: builds before 24 Nov 2026 skip names of only symbols."
+                : "PodBox cannot show a picture for this name. The artist page still can."
         }
     }
 

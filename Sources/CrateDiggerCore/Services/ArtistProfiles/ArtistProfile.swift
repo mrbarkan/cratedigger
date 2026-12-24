@@ -374,10 +374,13 @@ extension KeyedDecodingContainer {
 /// each stays apart. Such a key can never meet a folded one: it folds to
 /// nothing, and a folded key folds to itself.
 ///
-/// The iPod side never uses this: the player keys those names 0, so
-/// `PodBoxArtName` stays the only authority for what a device file is named
-/// and whose picture it is. Lookups do not use it either (`isLookedUp`): a
-/// search for `@` finds other acts.
+/// This is a storage key: it must not change for a name that already has a
+/// profile. The iPod side finds profiles by it, and then the way the player
+/// matches (`ArtistPictureProfiles`), which takes `¥$` and `¥ $` for one
+/// name although each has its own key here. `PodBoxArtName` stays the only
+/// authority for what a device file is named and whose picture it is.
+/// Lookups do not use this key (`isLookedUp`): a search for `@` finds
+/// other acts.
 public enum ArtistProfileKey {
     /// Empty only for a name that is empty or all white space.
     public static func key(for name: String) -> String {

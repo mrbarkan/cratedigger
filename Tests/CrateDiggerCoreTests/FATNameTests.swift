@@ -19,6 +19,7 @@ final class FATNameTests: XCTestCase {
     func testLeadingDotRemoved() {
         XCTAssertEqual(FATName.component(".hidden", extension: "jpg"), "hidden.jpg")
         XCTAssertEqual(FATName.component("..also", extension: nil), "also")
+        XCTAssertEqual(FATName.component(".\u{301}a", extension: nil), "\u{301}a", "a dot under a combining mark")
     }
 
     func testReservedNames() {

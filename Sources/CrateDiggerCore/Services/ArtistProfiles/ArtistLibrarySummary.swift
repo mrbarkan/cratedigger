@@ -6,7 +6,7 @@ import Foundation
 /// An artist is the index's artist bucket, the album artist where there is
 /// one (else the artist), so a compilation counts under Various Artists and
 /// a featured guest is not an artist of their own. Keyed like profiles
-/// (`PodBoxArtName.folded`), so spellings that fold alike are one artist.
+/// (`ArtistProfileKey.key(for:)`), so spellings that fold alike are one artist.
 /// A version group counts every pressing's tracks and time, once each: this
 /// is what the library holds, not what the album lists.
 public struct ArtistLibrarySummary: Equatable, Sendable {
@@ -57,7 +57,7 @@ public struct ArtistLibrarySummary: Equatable, Sendable {
     /// Built once per index change for every artist; keyed like profiles.
     /// `listening` and `crates` (crate name to member paths) use the
     /// listening store's path key (`ListeningStore.key(for:)`). An artist
-    /// whose name folds to nothing is left out. One pass over the tracks:
+    /// whose name is blank is left out. One pass over the tracks:
     /// run it off the main actor.
     public static func all(index: LibraryIndex, listening: [String: ListeningStats],
                            crates: [String: Set<String>]) -> [String: ArtistLibrarySummary] {

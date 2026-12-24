@@ -123,7 +123,7 @@ final class ArtistPictureSessionTests: XCTestCase {
         let names = ArtistPictureSession.namesToFind(
             inputs(artists: [artist("Air"), artist("Low"), artist("Can"), artist("!!!")], tree: tree),
             profiles: store, now: now)
-        XCTAssertEqual(names.map(\.name), ["Can"], "the owner's People file, a named folder's image, an unnameable name")
+        XCTAssertEqual(names.map(\.name), ["Can"], "the owner's People file, a named folder's image, a symbol name")
         XCTAssertEqual(ArtistPictureSession.namesToFind(inputs(artists: [artist("Can")], tree: self.tree(mismatch: ["x"])),
                                                         profiles: store, now: now), [],
                        "a catalog that does not match the device is not looked up against")

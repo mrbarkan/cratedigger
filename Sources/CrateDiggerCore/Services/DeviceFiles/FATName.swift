@@ -86,7 +86,8 @@ public enum FATName {
     private static func tidied(_ stem: String) -> String {
         var result = stem
         while let last = result.last, last == "." || last == " " { result.removeLast() }
-        while result.first == "." { result.removeFirst() }
+        // By scalar: a dot with a combining mark on it is not the Character ".".
+        while result.unicodeScalars.first == "." { result.unicodeScalars.removeFirst() }
         return result
     }
 }

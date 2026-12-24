@@ -36,6 +36,12 @@ public enum OutputFormat: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// `ext`, except that an .m4b going into an MP4 file stays an .m4b: it is
+    /// the same container, and PodBox lists a book's chapters by that name.
+    public static func extensionKeepingBooks(_ ext: String, for source: URL) -> String {
+        ext.lowercased() == "m4a" && source.pathExtension.lowercased() == "m4b" ? "m4b" : ext
+    }
+
     public var isLossless: Bool {
         switch self {
         case .alac, .flac, .wav, .aiff:

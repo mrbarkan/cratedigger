@@ -45,9 +45,17 @@ public enum DeviceFirmwareProbe {
             .map(buildInfo(rockboxInfo:))
             .flatMap { $0.target == nil && $0.version == nil ? nil : $0 }
 
-        // `config.cfg.new` is the player's half-written replacement: ignored.
-        let config = PodBoxConfig(defaultConfig: text("default-config.cfg", cap: configCap),
-                                  config: text("config.cfg", cap: configCap))
+        // The player saves to `config.cfg.new` (written aside and renamed,
+        // so never half there) and puts it in config.cfg's place at its next
+        // start: when there is one, it holds the settings.
+        func exists(_ name: String) -> Bool {
+            fileManager.fileExists(atPath: rockbox.appendingPathComponent(name).path)
+        }
+        let configName = exists("config.cfg.new") ? "config.cfg.new" : "config.cfg"
+        let configText = text(configName, cap: configCap)
+        let config = PodBoxConfig(defaultConfig: text("default-config.cfg", cap: configCap), config: configText,
+                                  fixed: text("fixed.cfg", cap: configCap),
+                                  isUnreadable: configText == nil && exists(configName))
 
         var playerLines: [String] = []
         if let directory = config.playlistDirectory,
@@ -84,25 +92,27 @@ public enum DeviceFirmwareProbe {
 
     public static func buildInfo(rockboxInfo: String) -> RockboxBuildInfo {
         let values = configValues(rockboxInfo)
-        return RockboxBuildInfo(target: values["Target"].flatMap { $0.isEmpty ? nil : $0 },
-                                version: values["Version"].flatMap { $0.isEmpty ? nil : $0 })
+        return RockboxBuildInfo(target: values["target"].flatMap { $0.isEmpty ? nil : $0 },
+                                version: values["version"].flatMap { $0.isEmpty ? nil : $0 })
     }
 
-    /// Splits each line on its first ": ". Lines starting with "#", blank
-    /// lines and lines without the separator are skipped; CRLF is tolerated.
-    /// A key given twice keeps the last value.
-    public static func configValues(_ text: String) -> [String: String] {
-        var values: [String: String] = [:]
-        for line in lines(text) {
+    /// The lines of a settings file in order, read as the player reads them:
+    /// split on the first ":" with or without a space after it, the name in
+    /// any case (lowercased here), a BOM skipped. Lines starting with "#",
+    /// blank lines and lines without a ":" are skipped; CRLF is tolerated.
+    static func configLines(_ text: String) -> [(name: String, value: String)] {
+        let hasBOM = text.unicodeScalars.first == "\u{FEFF}"
+        return lines(hasBOM ? String(text.unicodeScalars.dropFirst()) : text).compactMap { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("#"),
-                  let separator = trimmed.range(of: ": ")
-            else { continue }
-            let key = trimmed[..<separator.lowerBound].trimmingCharacters(in: .whitespaces)
-            guard !key.isEmpty else { continue }
-            values[key] = trimmed[separator.upperBound...].trimmingCharacters(in: .whitespaces)
+            guard !trimmed.hasPrefix("#"), let colon = trimmed.firstIndex(of: ":") else { return nil }
+            return (trimmed[..<colon].lowercased(),
+                    trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: .whitespaces))
         }
-        return values
+    }
+
+    /// `configLines` by name. A name given twice keeps the last value.
+    public static func configValues(_ text: String) -> [String: String] {
+        Dictionary(configLines(text).map { ($0.name, $0.value) }) { _, last in last }
     }
 
     /// The first `/<NAME0>` volume prefix in the player's own lines: a
@@ -151,11 +161,12 @@ public enum DeviceFirmwareProbe {
 
     // MARK: - Helpers
 
-    /// "/<HDD0>" when `text` starts `/<` + uppercase letters + digits + `>/`.
+    /// "/<HDD0>" when `text` starts `/<` + the volume's name + digits + `>/`.
+    /// The name is all uppercase except `microSD`, the H2's memory card.
     private static func volumePrefix(_ text: Substring) -> String? {
         guard text.hasPrefix("/<") else { return nil }
         let body = text.dropFirst(2)
-        let letters = body.prefix(while: { $0.isASCII && $0.isUppercase })
+        let letters = body.hasPrefix("microSD") ? body.prefix(7) : body.prefix(while: { $0.isASCII && $0.isUppercase })
         let afterLetters = body.dropFirst(letters.count)
         let digits = afterLetters.prefix(while: { $0.isASCII && $0.isNumber })
         let tail = afterLetters.dropFirst(digits.count)
@@ -184,13 +195,18 @@ public enum DeviceFirmwareProbe {
             .map { folder.appendingPathComponent($0) }
     }
 
-    /// At most `cap` bytes of a regular file, opened for reading only.
+    /// At most `cap` bytes of a regular file, opened for reading only. nil
+    /// when it is missing, not a regular file or cannot be read.
     private static func readCapped(_ url: URL, cap: Int, fileManager: FileManager) -> Data? {
         guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let handle = try? FileHandle(forReadingFrom: url)
         else { return nil }
         defer { try? handle.close() }
-        return (try? handle.read(upToCount: cap)) ?? Data()
+        do {
+            return try handle.read(upToCount: cap) ?? Data() // nil at once is an empty file
+        } catch {
+            return nil
+        }
     }
 }

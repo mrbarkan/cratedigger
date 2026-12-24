@@ -66,7 +66,18 @@ final class ArtistPictureMatcherTests: XCTestCase {
     func testNameMatchUsesThePodBoxFold() {
         XCTAssertEqual(verdict(candidate("The Beatles", albums: ["Help!"]), "Beatles, The", ["Help"]), .confident)
         XCTAssertEqual(verdict(candidate("Herbert, Frank", albums: ["Dune"]), "Frank Herbert", ["Dune"]), .confident)
-        XCTAssertEqual(verdict(candidate("!!!", albums: ["Thr!!!er"]), "!!!", ["Thr!!!er"]), .noMatch,
+        XCTAssertEqual(verdict(candidate("!!!", albums: ["Thr!!!er"]), "!!!", ["Thr!!!er"]), .confident)
+        XCTAssertEqual(verdict(candidate("???", albums: ["Thr!!!er"]), "!!!", ["Thr!!!er"]), .noMatch)
+        XCTAssertEqual(verdict(candidate(" ", albums: ["Dune"]), " ", ["Dune"]), .noMatch,
                        "a name the player cannot key matches nothing")
+    }
+
+    func testPhotoTrustTellsSymbolNamesApart() {
+        let identity = ArtistProfile.Identity.confirmed(musicBrainzID: "x", wikidataID: nil)
+        for (name, trusted) in [("!!!", true), ("???", false)] {
+            XCTAssertEqual(ArtistPhotoTrust.mayBecomeDefault(candidate(name, albums: []), source: .deezer,
+                                                             sharedTitles: 1, identity: identity, confirmedName: "!!!"),
+                           trusted, name)
+        }
     }
 }

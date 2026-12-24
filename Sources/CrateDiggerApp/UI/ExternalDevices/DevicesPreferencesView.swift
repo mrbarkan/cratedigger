@@ -358,7 +358,7 @@ struct DevicesPreferencesView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let menuPath = note.menuPath {
-                        Text("On the iPod: \(menuPath)")
+                        Text("On the player: \(menuPath)")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }

@@ -858,10 +858,11 @@ final class ArtistProfileStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.profile(forName: "!!!")?.owner?.origin, "Sacramento")
         XCTAssertEqual(Set(reloaded.allProfiles().map(\.foldedKey)), ["@", "!!!"])
 
-        // The iPod side still has no name for either: the player keys them 0.
+        // The iPod side finds the same profiles, but nothing looks them up.
         let forIPod = ArtistPictureProfiles(store: reloaded)
-        XCTAssertNil(forIPod.profile(forName: "@"))
-        XCTAssertNil(PodBoxArtName.fileStem(for: "@"))
+        XCTAssertEqual(forIPod.profile(forName: "@")?.photos.map(\.hash), [photo.hash])
+        XCTAssertEqual(forIPod.profile(forName: "The !!!")?.owner?.origin, "Sacramento", "as the player matches")
+        XCTAssertNil(forIPod.profile(forName: "???"))
         XCTAssertFalse(ArtistLookupScheduler.isLookedUp("@"))
     }
 

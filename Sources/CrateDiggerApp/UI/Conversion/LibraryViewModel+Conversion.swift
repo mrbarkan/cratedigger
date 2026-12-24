@@ -1363,7 +1363,8 @@ extension LibraryViewModel {
         let selection = conversionSelection
         let templateConfig = selection.templateConfig
         let planner = OutputPathPlanner()
-        let ext = selection.outputFormat.fileExtension
+        let ext = OutputFormat.extensionKeepingBooks(selection.outputFormat.fileExtension,
+                                                     for: track.track.fileURL)
         let base = track.track.fileURL.deletingPathExtension().lastPathComponent
 
         switch selection.folderStructureMode {

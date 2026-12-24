@@ -1768,7 +1768,8 @@ private struct ConversionPane: View {
             var album = AttributedString("\(preview.track.artist)/\(preview.track.year.map(String.init) ?? "—") \(preview.track.album)/")
             album.foregroundColor = Color(hex: 0xFFD1BD)
             out.append(album)
-            let ext = model.conversionSelection.outputFormat.fileExtension
+            let ext = OutputFormat.extensionKeepingBooks(model.conversionSelection.outputFormat.fileExtension,
+                                                         for: preview.track.fileURL)
             let num = String(format: "%02d", preview.track.trackNumber ?? 1)
             var title = AttributedString("\(num) \(preview.track.title).\(ext)")
             title.foregroundColor = theme.orange

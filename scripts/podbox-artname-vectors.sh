@@ -4,35 +4,45 @@
 # Services/PodBox/PodBoxArtName.swift), produced by PodBox's own C.
 #
 # A dev tool: the build and the tests never run it. It fetches
-# apps-ipod/metadata/art_name.c at the pinned commit into a temp folder
-# outside the repo, compiles it with a small driver and a stub UTF-8 decoder
-# written here, runs it over the fixed corpus below and prints JSON
+# apps-ipod/metadata/art_name.c, and the apps-ipod/system/collate.c and .h it
+# needs, at the pinned commit into a temp folder outside the repo, compiles
+# them with a small driver and stubs written here (a UTF-8 decoder and the
+# headers), runs them over the fixed corpus below and prints JSON
 # [{"name":…,"key":…,"altKey":…}] on stdout. PodBox is GPL: its source is
 # only ever read from the temp folder, and only this output is committed, as
 # Tests/CrateDiggerCoreTests/Fixtures/podbox-artname-vectors.json.
 #
 #   scripts/podbox-artname-vectors.sh > Tests/CrateDiggerCoreTests/Fixtures/podbox-artname-vectors.json
 #
-# PODBOX_ART_NAME_C=/path/to/art_name.c uses a local copy (of the same
-# commit) instead of downloading. The download sends curl's default headers
-# and nothing else. The corpus holds made-up and well-known names only.
+# PODBOX_CHECKOUT=/path/to/podbox reads the pinned commit from a local git
+# clone instead of downloading; whatever the clone has checked out is not
+# used. The download sends curl's default headers and nothing else. The
+# corpus holds made-up and well-known names only.
 #
 # The stub decodes into a 32-bit ucschar_t. Every corpus name is in the
 # Basic Multilingual Plane, where a 16-bit firmware build decodes the same.
 
 set -euo pipefail
 
-COMMIT="f0850c4647e7c1cfde11ffc89ab40b55f8aa5635"
-URL="https://raw.githubusercontent.com/anthonyfletcher/podbox/${COMMIT}/apps-ipod/metadata/art_name.c"
+COMMIT="a03f3dd4c959e3542008d3052cbae794630c3f56"
+URL="https://raw.githubusercontent.com/anthonyfletcher/podbox/${COMMIT}"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/podbox-artname.XXXXXX")"
 trap 'rm -rf "${WORK}"' EXIT
 
-if [[ -n "${PODBOX_ART_NAME_C:-}" ]]; then
-  cp "${PODBOX_ART_NAME_C}" "${WORK}/art_name.c"
-else
-  curl --fail --silent --show-error --location --output "${WORK}/art_name.c" "${URL}"
-fi
+# fetch <path in PodBox> <path in the temp folder>
+fetch() {
+  if [[ -n "${PODBOX_CHECKOUT:-}" ]]; then
+    git -C "${PODBOX_CHECKOUT}" show "${COMMIT}:$1" > "${WORK}/$2"
+  else
+    curl --fail --silent --show-error --location --output "${WORK}/$2" "${URL}/$1"
+  fi
+}
+
+mkdir "${WORK}/system"
+fetch apps-ipod/metadata/art_name.c art_name.c
+fetch apps-ipod/system/collate.c system/collate.c
+fetch apps-ipod/system/collate.h system/collate.h
 
 cat > "${WORK}/art_name.h" <<'EOF'
 #ifndef _ART_NAME_H_
@@ -55,6 +65,11 @@ cat > "${WORK}/rbunicode.h" <<'EOF'
 typedef unsigned int ucschar_t;
 const unsigned char *utf8decode(const unsigned char *utf8, ucschar_t *ucs);
 #endif
+EOF
+
+# collate.c wants only strcasecmp() from it.
+cat > "${WORK}/string-extra.h" <<'EOF'
+#include <strings.h>
 EOF
 
 cat > "${WORK}/stub_unicode.c" <<'EOF'
@@ -104,7 +119,7 @@ int main(void)
 EOF
 
 cc -std=c99 -O1 -w -I "${WORK}" -o "${WORK}/vectors" \
-  "${WORK}/art_name.c" "${WORK}/stub_unicode.c" "${WORK}/driver.c"
+  "${WORK}/art_name.c" "${WORK}/system/collate.c" "${WORK}/stub_unicode.c" "${WORK}/driver.c"
 
 python3 -I - "${WORK}/vectors" <<'EOF'
 import json
@@ -131,6 +146,12 @@ corpus = [
     "M83", "50 Cent", "+44", "Sunn O)))",
     "Café Tacvba", "Café Tacvba",
     "Ελληνικά", "עברית", "한국어", "ﾊﾝｶｸ",
+]
+
+# Names of nothing but symbols: hashed as written, less spaces and case.
+corpus += [
+    "¥$", "¥ $", "The !!!", "!!!, The", "¥$, the", "the ¥$", "！！！", "♥", "+/-", "+--", "( )", "()",
+    "@", "@, @", "†‡†", "×÷", "¥\u00a0$", "¥\u3000$", "♥\ufe0f", "\u0301", "! ! !",
 ]
 
 # Dropped ranges, one each, between two kept letters.

@@ -127,16 +127,38 @@ final class ArtistPicturePlannerTests: XCTestCase {
     }
 
     /// Review Focus 1.
-    func testZeroKeyNameIsUnnameable() throws {
-        try album("!!!", folder: "Myth Takes", artistFolder: "Chk Chk Chk")
+    func testUnwritableNameIsUnnameable() throws {
+        try album("???", folder: "Myth Takes", artistFolder: "Chk Chk Chk")
         try album("Hot \u{1F3B8} Band", folder: "Riffs", artistFolder: "Hot Band")
         let found = artists()
-        XCTAssertEqual(Set(found.map(\.name)), ["!!!", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(Set(found.map(\.name)), ["???", "Hot \u{1F3B8} Band"])
         let plan = plan([:], artists: found) // unnameable is reported before "no picture yet"
         XCTAssertEqual(plan.operations.count, 0)
-        XCTAssertEqual(Set(plan.unnameable), ["!!!", "Hot \u{1F3B8} Band"])
-        XCTAssertEqual(plan.reasons["!!!"], "PodBox shows no picture for a name with no letters or digits")
+        XCTAssertEqual(Set(plan.unnameable), ["???", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(plan.reasons["???"], "cannot be named on this player")
         XCTAssertEqual(plan.reasons["Hot \u{1F3B8} Band"], "cannot be named on this player")
+    }
+
+    func testSymbolNamesAreWrittenApart() throws {
+        try album("!!!", folder: "Myth Takes", artistFolder: "Chk Chk Chk")
+        try album("@", folder: "At", artistFolder: "At")
+        XCTAssertEqual(paths(plan(["!!!": picture, "@": picture])), ["Artwork/People/!!!.jpg", "Artwork/People/@.jpg"])
+        XCTAssertEqual(paths(plan(["!!!": picture])), ["Artwork/People/!!!.jpg"], "one's picture is never the other's")
+    }
+
+    func testSymbolNameIsNotWrittenForAnOlderBuild() throws {
+        try album("!!!", folder: "Myth Takes", artistFolder: "Chk Chk Chk")
+        let old = ArtistPicturePlanner.plan(artists: artists(), tree: tree(), prepared: ["!!!": picture],
+                                            destination: .artworkFolder,
+                                            build: RockboxBuildInfo(target: "ipodvideo", version: "-261108"),
+                                            ownedKeys: { _ in nil }, sha256OnDevice: sha)
+        XCTAssertEqual(paths(old), [])
+        XCTAssertEqual(old.unnameable, ["!!!"])
+    }
+
+    func testSymbolNameInItsOwnFolder() throws {
+        try album("!!!", folder: "Myth Takes", artistFolder: "!!!")
+        XCTAssertEqual(paths(plan(["!!!": picture], destination: .artistFolders)), ["Music/!!!/folder.jpg"])
     }
 
     func testVariousArtistsNeverPlanned() throws {

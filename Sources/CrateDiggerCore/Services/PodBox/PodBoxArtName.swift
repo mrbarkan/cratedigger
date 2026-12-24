@@ -1,8 +1,8 @@
 import Foundation
 
 /// How PodBox keys a person's name when it looks for an artist picture,
-/// ported from the description of the player's `art_name.c` in the PodBox
-/// brief (Appendix A), and checked against vectors produced by that C
+/// ported from the behaviour of the player's `art_name.c`, and checked
+/// against vectors produced by that C
 /// (`scripts/podbox-artname-vectors.sh`). A picture CrateDigger writes is
 /// found by the player only when its file or folder name has the same key
 /// as the tag, so this must match the player exactly. It is not
@@ -15,7 +15,10 @@ import Foundation
 /// punctuation and variation selectors are dropped; fullwidth ASCII folds to
 /// ASCII; every other script is kept exactly, never lowercased. A leading
 /// `The ` and a trailing `, the` are ignored, and a name with one comma also
-/// matches reversed. The kept code points are FNV-1a hashed.
+/// matches reversed. A name that keeps nothing that way (`!!!`, `¥$`) is
+/// taken as written instead, less its spaces and Latin case; a PodBox built
+/// before 24 Nov 2026 has no picture for those. The kept code points are
+/// FNV-1a hashed.
 public enum PodBoxArtName {
     static let seed: UInt32 = 0x811C_9DC5 ^ 0x5A5A_5A5A
     static let prime: UInt32 = 16_777_619
@@ -41,15 +44,17 @@ public enum PodBoxArtName {
     // MARK: - Public
 
     /// The person's key, as the player computes it for a tag, a file stem
-    /// or a folder name. 0 when nothing in the name counts.
+    /// or a folder name. 0 only for a blank name.
     public static func key(_ name: String) -> UInt32 {
         var hasher = Hasher()
         foldKey(name, into: &hasher)
+        if !hasher.kept { foldKey(name, into: &hasher, by: addSymbol) }
         return hasher.finish()
     }
 
     /// The key of the name read with the part after its one comma first
-    /// ("Herbert, Frank" as "Frank Herbert"). 0 unless there is exactly one comma.
+    /// ("Herbert, Frank" as "Frank Herbert"). 0 unless there is exactly one
+    /// comma and a letter or digit: symbols alone are never read reversed.
     public static func altKey(_ name: String) -> UInt32 {
         var hasher = Hasher()
         guard foldAltKey(name, into: &hasher) else { return 0 }
@@ -64,8 +69,11 @@ public enum PodBoxArtName {
         return left.contains { right.contains($0) }
     }
 
-    /// The code points `key` hashes, as text: `The Beatles` gives `beatles`.
-    /// Stable under itself, and its key is the name's key.
+    /// The letters and digits `key` hashes, as text: `The Beatles` gives
+    /// `beatles`. Stable under itself, and its key is the name's key. Empty
+    /// for a name of nothing but symbols, although `key` has one for it:
+    /// profiles are stored by this text (`ArtistProfileKey`), and it says
+    /// which names are worth a search, so it must not change for them.
     public static func folded(_ name: String) -> String {
         var hasher = Hasher(collectsScalars: true)
         foldKey(name, into: &hasher)
@@ -76,15 +84,25 @@ public enum PodBoxArtName {
         return String(result)
     }
 
+    /// Whether the name is keyed as written because it has no letter or
+    /// digit (`@`, `!!!`). False for a blank name, which has no key at all.
+    public static func isOnlySymbols(_ name: String) -> Bool {
+        folded(name).isEmpty && key(name) != 0
+    }
+
     /// A file stem for `Artwork/People/<stem>.jpg` that the player keys
     /// exactly as it keys `name`: the name's FAT-safe form (`AC/DC` gives
     /// `AC-DC`) when that keeps the key and the whole path fits the player's
-    /// 252 bytes, else the folded name on the same terms. nil when the key is
+    /// 252 bytes, else the folded name on the same terms. A name of nothing
+    /// but symbols has only the first form, so one FAT would change (`?`,
+    /// `+/-`, `...`) has none. nil when the key is
     /// 0, when the name holds a code point above U+FFFF (a firmware built
     /// without 32-bit Unicode decodes those differently, and this port cannot
-    /// tell which build the iPod runs), or when neither form fits (the caller
-    /// reports the artist as unnameable).
-    public static func fileStem(for name: String) -> String? {
+    /// tell which build the iPod runs), when `build` is too old to key a name
+    /// of symbols (nil: not known, taken as new enough), or when neither form
+    /// fits (the caller reports the artist as unnameable).
+    public static func fileStem(for name: String, on build: RockboxBuildInfo? = nil) -> String? {
+        if build?.keysSymbolNames == false, isOnlySymbols(name) { return nil }
         let target = key(name)
         guard target != 0, !name.unicodeScalars.contains(where: { $0.value > 0xFFFF }) else { return nil }
         for candidate in [name, folded(name)] {
@@ -128,11 +146,13 @@ public enum PodBoxArtName {
     private static let jpgSuffix = ".jpg"
     private static let peopleFolder = "Artwork/People"
 
-    private static func foldKey(_ name: String, into hasher: inout Hasher) {
+    private typealias AddScalar = (UInt32, inout Hasher) -> Void
+
+    private static func foldKey(_ name: String, into hasher: inout Hasher, by add: AddScalar = addChar) {
         let bytes = Array(name.utf8)
         var end = bytes.count
         if end > 5, hasASCIIPrefix(bytes[(end - 5)...], commaTheBytes) { end -= 5 }
-        addPart(bytes[..<end], first: true, into: &hasher)
+        addPart(bytes[..<end], first: true, into: &hasher, by: add)
     }
 
     /// false when the name does not have exactly one comma.
@@ -149,14 +169,22 @@ public enum PodBoxArtName {
 
     /// The `the ` test is on bytes, before decoding, and needs more than
     /// four bytes, so a lone `The ` is hashed as it is. The C stops at a NUL.
-    private static func addPart(_ part: ArraySlice<UInt8>, first: Bool, into hasher: inout Hasher) {
+    private static func addPart(_ part: ArraySlice<UInt8>, first: Bool, into hasher: inout Hasher,
+                                by add: AddScalar = addChar) {
         var start = part.startIndex
         if first, part.count > 4, hasASCIIPrefix(part, theBytes) { start += 4 }
         var body = part[start...]
         if let nul = body.firstIndex(of: 0) { body = body[..<nul] }
         for scalar in String(decoding: body, as: UTF8.self).unicodeScalars {
-            addChar(scalar.value, into: &hasher)
+            add(scalar.value, &hasher)
         }
+    }
+
+    /// The rule for a name of nothing but symbols: everything counts but spaces.
+    private static func addSymbol(_ raw: UInt32, into hasher: inout Hasher) {
+        let c = (0xFF01...0xFF5E).contains(raw) ? raw - 0xFEE0 : raw // fullwidth ASCII
+        if c <= 0x20 || c == 0xA0 || c == 0x3000 { return }
+        hasher.add((0x41...0x5A).contains(c) ? c + 0x20 : c)
     }
 
     private static func addChar(_ raw: UInt32, into hasher: inout Hasher) {

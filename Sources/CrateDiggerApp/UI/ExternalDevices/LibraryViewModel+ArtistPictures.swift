@@ -118,6 +118,7 @@ extension LibraryViewModel {
         let journal = await Self.sharedJournal(for: profile.id)
         let policy = ArtistPictureSession.picturePolicy(from: devicePolicy(for: profile, firmware: firmware(for: device)))
         let destination = profile.podBoxPreferences.artistPictures
+        let build = firmware(for: device)?.build
         let planned = inputs
         // After any find above has landed, so its pictures are in the plan.
         let store = await currentArtistProfileStore()
@@ -125,7 +126,7 @@ extension LibraryViewModel {
             ArtistPicturePlanner.plan(
                 artists: planned.artists, tree: planned.tree,
                 pictures: ArtistPictureSession.pictures(profiles: store, cache: ArtistPicturePreparedCache()),
-                destination: destination,
+                destination: destination, build: build,
                 ownedKeys: { journal.ownedRecord(forKey: $0, volumeUUID: uuid) },
                 sha256OnDevice: ArtistPictureSession.deviceHash(volumeRoot: volume))
         }.value
@@ -183,6 +184,8 @@ extension LibraryViewModel {
         let device: MountedDevice?
         let artists: [ArtistOnDevice]
         let tree: DeviceArtTree
+        /// The player's build, when the device is mounted.
+        let build: RockboxBuildInfo?
         /// Row id -> device path, for the DEVICE rows whose picture the
         /// journal proves CrateDigger wrote for that person, unchanged since:
         /// the only ones the sheet offers to remove.
@@ -209,6 +212,7 @@ extension LibraryViewModel {
         let music = musicSubpath(for: profile)
         let volume = device?.volumeURL
         let uuid = device?.volumeUUID
+        let build = device.flatMap { firmware(for: $0)?.build }
         let journal = await Self.sharedJournal(for: profileID)
         return await Task.detached(priority: .userInitiated) { () -> ArtistPicturesContext in
             // Offline, the catalog's own root is unknown; its tracks name the
@@ -229,10 +233,10 @@ extension LibraryViewModel {
                                                        ownedKeys: { journal.ownedRecord(forKey: $0, volumeUUID: uuid) },
                                                        sha256OnDevice: sha) != nil
                     else { continue }
-                    ours[artist.foldedKey.isEmpty ? artist.name : artist.foldedKey] = path
+                    ours[artist.foldedKey] = path
                 }
             }
-            return ArtistPicturesContext(profile: profile, device: device, artists: artists, tree: tree,
+            return ArtistPicturesContext(profile: profile, device: device, artists: artists, tree: tree, build: build,
                                          crateDiggerPictures: ours)
         }.value
     }

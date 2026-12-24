@@ -58,7 +58,7 @@ public final class LibraryScanService {
     /// The audio types a scan will pick up — shared so drop targets can
     /// classify a dragged payload the same way the scanner will.
     public static let defaultSupportedExtensions: Set<String> =
-        ["mp3", "aac", "m4a", "flac", "wav", "aiff", "ogg", "opus", "caf", "dsf", "dff"]
+        ["mp3", "aac", "m4a", "m4b", "flac", "wav", "aiff", "ogg", "opus", "caf", "dsf", "dff"]
 
     /// Every extension that means music, whether or not a scan picks it up: a
     /// file with one of these is never a disposable or "supporting" file.

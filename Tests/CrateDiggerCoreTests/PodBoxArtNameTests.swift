@@ -88,13 +88,50 @@ final class PodBoxArtNameTests: XCTestCase {
 
     /// Review Focus 1: a name with nothing the player keeps has key 0.
     func testZeroKeyNames() {
-        XCTAssertEqual(PodBoxArtName.key("!!!"), 0)
-        XCTAssertEqual(PodBoxArtName.key(""), 0)
-        XCTAssertEqual(PodBoxArtName.key("  ...  "), 0)
+        for blank in ["", "   ", "\u{A0}\u{3000} "] {
+            XCTAssertEqual(PodBoxArtName.key(blank), 0)
+            XCTAssertNil(PodBoxArtName.fileStem(for: blank))
+            XCTAssertFalse(PodBoxArtName.matches(blank, blank), "two unkeyable names never match")
+        }
         XCTAssertNotEqual(PodBoxArtName.key("&&&"), 0)
         XCTAssertEqual(PodBoxArtName.folded("&&&"), "andandand")
-        XCTAssertNil(PodBoxArtName.fileStem(for: "!!!"))
-        XCTAssertFalse(PodBoxArtName.matches("!!!", "???"), "two unkeyable names never match")
+    }
+
+    /// A name of nothing but symbols is keyed as written, less its spaces,
+    /// but still folds to nothing: profiles are stored by the fold.
+    func testSymbolNamesAreKeyedAsWritten() {
+        for name in ["!!!", "! ! !", "The !!!", "！！！"] {
+            XCTAssertEqual(PodBoxArtName.key(name), PodBoxArtName.key("!!!"), name)
+            XCTAssertNotEqual(PodBoxArtName.key(name), 0, name)
+            XCTAssertEqual(PodBoxArtName.folded(name), "", name)
+        }
+        XCTAssertTrue(PodBoxArtName.matches("¥$", "¥ $, the"))
+        XCTAssertFalse(PodBoxArtName.matches("!!!", "???"))
+        XCTAssertFalse(PodBoxArtName.matches("@", "!!!"))
+        XCTAssertEqual(PodBoxArtName.altKey("@, @"), 0, "the reversed reading has no such rule")
+        // One letter or digit is enough for the ordinary rule.
+        XCTAssertEqual(PodBoxArtName.key("!!!a"), PodBoxArtName.key("a"))
+    }
+
+    /// A symbol name has one spelling, so it gets a file only when FAT can hold it.
+    func testFileStemOfSymbolNames() {
+        for name in ["!!!", "¥$", "¥ $", "The !!!", "♥", "@", "( )", "†‡†", "！！！"] {
+            XCTAssertEqual(PodBoxArtName.fileStem(for: name), name)
+        }
+        // FAT would change these, and with them the key. "..." would also be
+        // a dot file, which the player skips in /Artwork/People.
+        for name in ["?", "***", "...", ". . .", ".!.", "+/-", "<>", ":)", "\"\"", "!!!...", ".\u{FE0E}", ".\u{301}!"] {
+            XCTAssertNil(PodBoxArtName.fileStem(for: name), name)
+        }
+    }
+
+    func testSymbolNamesHaveNoStemOnAnOlderBuild() {
+        func stem(_ name: String, _ version: String?) -> String? {
+            PodBoxArtName.fileStem(for: name, on: RockboxBuildInfo(target: "ipodvideo", version: version))
+        }
+        XCTAssertNil(stem("!!!", "-261123"))
+        XCTAssertEqual(stem("Air", "-261123"), "Air")
+        for version in ["-261124", "v4.0", nil] { XCTAssertEqual(stem("!!!", version), "!!!") }
     }
 
     func testFinishMapsZeroHashToOne() {
@@ -114,7 +151,7 @@ final class PodBoxArtNameTests: XCTestCase {
         for name in Self.corpus {
             let once = PodBoxArtName.folded(name)
             XCTAssertEqual(PodBoxArtName.folded(once), once, name)
-            XCTAssertEqual(PodBoxArtName.key(once), PodBoxArtName.key(name), name)
+            if !once.isEmpty { XCTAssertEqual(PodBoxArtName.key(once), PodBoxArtName.key(name), name) }
         }
     }
 

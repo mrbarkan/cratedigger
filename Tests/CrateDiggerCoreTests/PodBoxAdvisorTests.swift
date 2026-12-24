@@ -6,10 +6,11 @@ import XCTest
 final class PodBoxAdvisorTests: XCTestCase {
     private let root = URL(fileURLWithPath: "/FakePodForNotes", isDirectory: true) // never read: the advisor does no IO
 
+    /// Artist art is on unless `config` says otherwise; PodBox's own default is off.
     private func firmware(_ config: String = "", flavour: RockboxFlavour = .podBox, layout: Int? = 5,
-                          macFiles: Int = 0, prefix: String? = "/<HDD0>") -> DeviceFirmware {
-        DeviceFirmware(flavour: flavour, layout: layout, build: nil,
-                       config: PodBoxConfig(defaultConfig: nil, config: config),
+                          macFiles: Int = 0, prefix: String? = "/<HDD0>", version: String? = nil) -> DeviceFirmware {
+        DeviceFirmware(flavour: flavour, layout: layout, build: RockboxBuildInfo(target: "ipodvideo", version: version),
+                       config: PodBoxConfig(defaultConfig: nil, config: "database artist art: on\n" + config),
                        playerPathPrefix: prefix, unreadableAppleDoubleCount: macFiles)
     }
 
@@ -45,15 +46,15 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testArtistArtOff() throws {
         let found = try XCTUnwrap(note(.artistArtOff, in: notes(firmware("database artist art: off\n"))))
-        XCTAssertEqual(found.text, "Artist pictures are switched off on this iPod.")
-        XCTAssertEqual(found.menuPath, "Settings ▸ Library ▸ Art Cache")
+        XCTAssertEqual(found.text, "Artist pictures are switched off on this player.")
+        XCTAssertEqual(found.menuPath, "Settings ▸ Appearance ▸ Interface Elements ▸ Art Rows ▸ Artist Art Rows")
         XCTAssertNil(note(.artistArtOff, in: notes(firmware("database artist art: on\n"))))
     }
 
     func testMusicOutsideScanPaths() throws {
         let found = try XCTUnwrap(note(.musicNotScanned,
                                        in: notes(firmware("database scan paths: /Podcasts:/Mus\n"))))
-        XCTAssertEqual(found.text, "This iPod only scans /Podcasts, /Mus. Music in /Music will not appear.")
+        XCTAssertEqual(found.text, "This player only scans /Podcasts, /Mus. Music in /Music will not appear.")
     }
 
     func testScanRootCoversEverything() {
@@ -65,17 +66,34 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testPlayLogOff() throws {
         let found = try XCTUnwrap(note(.playLogOff, in: notes(firmware("play log: off\n"))))
-        XCTAssertEqual(found.text, "The play log is off on this iPod, so plays cannot be imported.")
+        XCTAssertEqual(found.text, "The play log is off on this player, so plays cannot be imported.")
         XCTAssertNil(note(.playLogOff, in: notes(firmware("play log: last.fm\n"))))
     }
 
     func testUnnameableArtistsListed() throws {
-        let catalog = [track("Music/Chk/Myth Takes/01.mp3", artist: "!!!"),
+        let catalog = [track("Music/Que/Myth Takes/01.mp3", artist: "???"),
                        track("Music/Hot Band/Riffs/01.mp3", artist: "Hot \u{1F3B8} Band"),
+                       track("Music/Chk/Myth Takes/01.mp3", artist: "!!!"),
                        track("Music/Air/Moon Safari/01.mp3", artist: "Air")]
         let found = try XCTUnwrap(note(.unnameableArtists, in: notes(firmware(), catalog: catalog)))
         XCTAssertEqual(found.text, "PodBox cannot match a picture to 2 artist names.")
-        XCTAssertEqual(Set(found.items), ["!!!", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(Set(found.items), ["???", "Hot \u{1F3B8} Band"])
+    }
+
+    /// PodBox keys a name of symbols since 24 Nov 2026.
+    func testSymbolNamesNeedAnUpdateOnAnOlderBuild() throws {
+        let catalog = [track("Music/Chk/Myth Takes/01.mp3", artist: "!!!"),
+                       track("Music/Que/Myth Takes/01.mp3", artist: "???")]
+        let old = notes(firmware(version: "-261123"), catalog: catalog)
+        let found = try XCTUnwrap(note(.symbolNamesNeedUpdate, in: old))
+        XCTAssertEqual(found.text, "This PodBox cannot match a picture to 1 artist name written only in symbols. "
+            + "Update PodBox to a build from 24 Nov 2026 or later.")
+        XCTAssertEqual(found.items, ["!!!"])
+        XCTAssertEqual(note(.unnameableArtists, in: old)?.items, ["???"], "no build can match this one")
+        for version in ["-261124", "abc1234-270101", "v4.0", nil] {
+            XCTAssertNil(note(.symbolNamesNeedUpdate, in: notes(firmware(version: version), catalog: catalog)),
+                         version ?? "no version")
+        }
     }
 
     func testLongPathListed() throws {
@@ -106,7 +124,7 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testEmbeddedOnly() throws {
         let found = try XCTUnwrap(note(.embeddedArtOnly, in: notes(firmware("art cache album source: embedded\n"))))
-        XCTAssertEqual(found.text, "This iPod is set to use embedded covers only.")
+        XCTAssertEqual(found.text, "This player is set to use embedded covers only.")
         XCTAssertEqual(found.menuPath, "Settings ▸ Library ▸ Art Cache ▸ Album Art Source")
         for mixed in ["files", "files then embedded", "embedded then files", "Image Files, Then Embedded"] {
             XCTAssertNil(note(.embeddedArtOnly, in: notes(firmware("art cache album source: \(mixed)\n"))), mixed)
@@ -115,17 +133,17 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testNewerLayout() throws {
         let found = try XCTUnwrap(note(.newerLayout, in: notes(firmware(layout: 6))))
-        XCTAssertEqual(found.text, "This iPod runs a newer PodBox library layout (6) than CrateDigger knows (5)")
+        XCTAssertEqual(found.text, "This player runs a newer PodBox library layout (6) than CrateDigger knows (5)")
         XCTAssertNil(note(.newerLayout, in: notes(firmware(layout: 5))))
     }
 
     func testNotBooted() throws {
         let found = try XCTUnwrap(note(.notBooted, in: notes(firmware(layout: nil))))
-        XCTAssertEqual(found.text, "Start the iPod once so PodBox can finish setting up")
+        XCTAssertEqual(found.text, "Start the player once so PodBox can finish setting up")
     }
 
     func testOrderFollowsTheKinds() {
-        let catalog = [track("Music/Chk/Myth Takes/01.mp3", artist: "!!!")]
+        let catalog = [track("Music/Que/Myth Takes/01.mp3", artist: "???")]
         let all = notes(firmware("play log: off\ndatabase artist art: off\ndatabase scan paths: /Podcasts\nart cache album source: embedded\n",
                                  layout: 7, macFiles: 2), catalog: catalog)
         XCTAssertEqual(all.map(\.kind), [.macFiles, .artistArtOff, .musicNotScanned, .playLogOff, .unnameableArtists,
@@ -145,10 +163,11 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testNoEmDashInAnyText() {
         let catalog = [track("Music/Chk/Myth Takes/01.mp3", artist: "!!!"),
+                       track("Music/Que/Myth Takes/01.mp3", artist: "???"),
                        track("Music/" + String(repeating: "a", count: 260) + ".mp3", artist: "Air"),
                        track("Music/Comp/X/01.mp3", artist: "Beck"), track("Music/Comp/X/02.mp3", artist: "Air")]
         var all = notes(firmware("play log: off\ndatabase artist art: off\ndatabase scan paths: /Podcasts\nart cache album source: embedded\n",
-                                 layout: 7, macFiles: 2), catalog: catalog)
+                                 layout: 7, macFiles: 2, version: "-261108"), catalog: catalog)
         all += notes(firmware(layout: nil))
         XCTAssertEqual(Set(all.map(\.kind)).count, PodBoxNote.Kind.allCases.count, "every kind was made")
         for note in all {

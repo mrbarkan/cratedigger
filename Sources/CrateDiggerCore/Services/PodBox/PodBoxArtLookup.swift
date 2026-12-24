@@ -10,7 +10,7 @@ public struct DeviceArtTree: Sendable {
     public let coverFiles: [String]                   // every name in /Artwork/Covers
     public let folderImages: [String: [String]]       // device-relative folder -> image file names in it
     public let foldersWithAudio: Set<String>          // folders that directly hold audio
-    public let artistsByFolder: [String: Set<String>] // folder -> folded keys of the artists whose albums lie under it
+    public let artistsByFolder: [String: Set<String>] // folder -> profile keys of the artists whose albums lie under it
     /// Folders the player treats as library folders: they hold folders named
     /// for two or more people (as `Music/` does). Its last-resort step skips them.
     public let libraryFolders: Set<String>
@@ -203,11 +203,11 @@ public struct DeviceArtTree: Sendable {
                 }
             }
 
-            let folded = PodBoxArtName.folded(person)
-            guard !folded.isEmpty, isWithin(trackFolder, music) else { continue }
+            let personKey = ArtistProfileKey.key(for: person)
+            guard !personKey.isEmpty, isWithin(trackFolder, music) else { continue }
             var folder = trackFolder
             while true {
-                artistsByFolder[folder, default: []].insert(folded)
+                artistsByFolder[folder, default: []].insert(personKey)
                 guard folder != music, let up = parent(of: folder), isWithin(up, music) else { break }
                 folder = up
             }

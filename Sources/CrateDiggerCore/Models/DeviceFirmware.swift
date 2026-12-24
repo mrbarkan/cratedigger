@@ -13,7 +13,7 @@ public enum RockboxFlavour: String, Codable, Sendable {
 
 /// What `rockbox-info.txt` says about the build.
 public struct RockboxBuildInfo: Equatable, Codable, Sendable {
-    /// "ipodvideo", "ipod6g".
+    /// The build's model name: "ipodvideo", "ipod6g", "erosqnative".
     public let target: String?
     /// Raw, e.g. "-261108" (empty hash, built 2026-11-08) or "abc1234-250101".
     public let version: String?
@@ -36,8 +36,22 @@ public struct RockboxBuildInfo: Equatable, Codable, Sendable {
         case nil: return "iPod"
         case "ipodvideo": return "iPod Video"
         case "ipod6g": return "iPod Classic"
-        case let other?: return "iPod (\(other))"
+        case "ipod4g": return "iPod 4G"
+        case "ipodcolor": return "iPod photo"
+        case "ipodmini1g": return "iPod mini"
+        // One build for the HiFi Walker H2, AIGO Eros Q and Surfans F20.
+        case "erosqnative": return "H2 / Eros Q / F20"
+        case let other? where other.hasPrefix("ipod"): return "iPod (\(other))"
+        case let other?: return other
         }
+    }
+
+    /// Whether a PodBox of this build gives a name of nothing but symbols
+    /// (`!!!`) a key, as it does since its commit 20671e2f of 24 Nov 2026.
+    /// An unknown date counts as newer.
+    public var keysSymbolNames: Bool {
+        guard let year = buildDate?.year, let month = buildDate?.month, let day = buildDate?.day else { return true }
+        return (year, month, day) >= (2026, 11, 24)
     }
 
     /// `<git hash>-<YYMMDD>` per Rockbox's `tools/version.sh`.
@@ -61,32 +75,50 @@ public enum PlayLogMode: String, Sendable {
     case lastFM = "last.fm"
 }
 
-/// The player's settings, layered: PodBox's built-in defaults (only those
-/// CrateDigger reads), then `default-config.cfg`, then `config.cfg`. The
-/// player writes only non-default settings to `config.cfg`, which is why the
-/// defaults table is needed at all.
+/// The player's settings, layered as its `settings_load` does: PodBox's
+/// built-in defaults (only those CrateDigger reads), then `config.cfg`, then
+/// `fixed.cfg`. `default-config.cfg` stands in for a `config.cfg` that does
+/// not exist yet and is never read beside one: the player writes only
+/// non-default settings to `config.cfg`, so a setting missing from it is at
+/// its built-in default, whatever `default-config.cfg` says.
 public struct PodBoxConfig: Equatable, Sendable {
-    /// From `apps-ipod/settings/settings_list.c` (brief, Appendix F).
+    /// From `apps-ipod/settings/settings_list.c`.
     public static let defaults: [String: String] = [
         "play log": "on",
         "playlist catalog directory": "/Playlists",
         "database scan paths": "/",
         "year from folder": "off",
         "skip ipod games": "on",
-        "database artist art": "on",
+        "database artist art": "off",
         "database album art": "on",
         "featured artists": "off",
         "playlist engine": "off",
     ]
 
     private let values: [String: String]
+    /// `config.cfg` is there but could not be read: what the owner set is
+    /// unknown, and the values here are mostly PodBox's defaults. Say
+    /// nothing about how the player is set.
+    public let isUnreadable: Bool
 
-    public init(defaultConfig: String?, config: String?) {
+    /// nil for a file that does not exist; `isUnreadable` for a `config.cfg`
+    /// that does and could not be read.
+    public init(defaultConfig: String?, config: String?, fixed: String? = nil, isUnreadable: Bool = false) {
+        self.isUnreadable = isUnreadable
         var merged = Self.defaults
-        for text in [defaultConfig, config].compactMap({ $0 }) {
-            merged.merge(DeviceFirmwareProbe.configValues(text)) { _, new in new }
+        for text in [isUnreadable ? nil : config ?? defaultConfig, fixed].compactMap({ $0 }) {
+            for (name, value) in DeviceFirmwareProbe.configLines(text) where Self.accepts(value, for: name) {
+                merged[name] = value
+            }
         }
         values = merged
+    }
+
+    /// The player leaves an on/off setting as it was when a line gives it
+    /// anything but its own words, in lower case.
+    private static func accepts(_ value: String, for name: String) -> Bool {
+        guard let standard = defaults[name], ["on", "off"].contains(standard) else { return true }
+        return ["on", "off"].contains(value) || (name == "play log" && value == PlayLogMode.lastFM.rawValue)
     }
 
     public func value(_ key: String) -> String? { values[key] }
@@ -174,9 +206,9 @@ public struct DeviceFirmware: Equatable, Sendable {
     /// Why some features are held back, or nil when nothing is.
     public var layoutNotice: String? {
         guard flavour == .podBox else { return nil }
-        guard let layout else { return "Start the iPod once so PodBox can finish setting up" }
+        guard let layout else { return "Start the player once so PodBox can finish setting up" }
         if layout > Self.knownLayout {
-            return "This iPod runs a newer PodBox library layout (\(layout)) than CrateDigger knows (\(Self.knownLayout))"
+            return "This player runs a newer PodBox library layout (\(layout)) than CrateDigger knows (\(Self.knownLayout))"
         }
         return nil
     }

@@ -298,7 +298,9 @@ public struct OutputPathPlanner {
         // than the (shared) source-side filename.
         let rawBaseName = baseNameOverride ?? track.fileURL.deletingPathExtension().lastPathComponent
         let baseName = PathComponentSanitizer.sanitize(rawBaseName, fallback: "Track")
-        let outputExtension = normalizedFileExtension(destinationFileExtension) ?? preset.outputExtension
+        let outputExtension = OutputFormat.extensionKeepingBooks(
+            normalizedFileExtension(destinationFileExtension) ?? preset.outputExtension,
+            for: track.fileURL)
         let destinationURL = uniqueDestinationURL(
             in: outputDirectory,
             baseName: baseName,
