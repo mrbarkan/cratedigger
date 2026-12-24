@@ -337,6 +337,7 @@ extension LibraryViewModel {
                 // Nothing to write is a finished sync: its answers stand.
                 rememberDeviceAnswers(answers, of: review, profileID: profileID)
                 dropSettledEntries(settled, profileID: profileID)
+                let plays = await bringPlaysBackOnSync(device: device, profile: profile, catalog: catalog)
                 let closing = await finishSessionWithNothingSent(device: device, profile: profile)
                 appAlert = .info(
                     title: "Nothing to sync",
@@ -344,7 +345,7 @@ extension LibraryViewModel {
                         "\(profile.name) needs nothing from the queue: "
                             + DeviceTransferSummary.statusLine(for: plan, outcome: .init())
                             + ". Those tracks have left the queue.",
-                        closing: closing)
+                        closing: [plays].compactMap { $0 } + closing)
                 )
                 return
             }
@@ -408,6 +409,10 @@ extension LibraryViewModel {
                 completed: 0, total: total, failed: 0, isRunning: true
             )
             let busyJob = beginBusyJob(.transfer, on: .devices)
+
+            // Before anything is written: a play is matched by what the
+            // device holds now, and a Replace may take the played file away.
+            let plays = await bringPlaysBackOnSync(device: device, profile: profile, catalog: catalog)
 
             // What gets converted needs its artwork bytes back first: the
             // queue stores art by hash.
@@ -517,7 +522,7 @@ extension LibraryViewModel {
                     details: outcome.lines.joined(separator: "\n"),
                     tone: tone,
                     showsDetailsButton: !outcome.lines.isEmpty
-                ), nextSteps: nextSteps, device: device),
+                ), nextSteps: [plays].compactMap { $0 } + nextSteps, device: device),
                 presentingFrom: host
             )
         }

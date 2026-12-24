@@ -16,20 +16,20 @@ extension LibraryViewModel {
 
     /// One truth for "a device is being written": a send or convert run
     /// (through its catalog patch and session finish, artist pictures
-    /// included), SYNC, Clean Up Mac Files, FIX ART, and artist pictures
-    /// written or removed on their own. Every device writer checks it before
-    /// it starts, and both Eject paths do. A new device writer (playlists)
-    /// sets its own flag and joins it here.
+    /// and playlists included), SYNC, Clean Up Mac Files, FIX ART, and
+    /// artist pictures or playlists written or removed on their own; also a
+    /// play log or playlist being read, so nothing ejects it half way. Every
+    /// device writer checks it before it starts, and both Eject paths do.
     var isDeviceBusy: Bool {
         isConversionRunning || deviceSyncProgress?.isRunning == true || isCleaningDeviceFiles || isFixingDeviceArt
-            || isWritingArtistPictures
+            || isWritingDeviceExtras || isReadingDevice
     }
 
     /// The alert a refused start shows.
     @MainActor
     func showDeviceBusyAlert(_ action: String) {
         appAlert = .info(title: "A device is busy",
-                         message: "\(action) once the current transfer, sync, cleanup or FIX ART has finished.")
+                         message: "\(action) once the job running on the device has finished.")
     }
 
     // MARK: - Firmware
@@ -44,7 +44,7 @@ extension LibraryViewModel {
         let mountedIDs = Set(devices.map(\.id))
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
         if kept.count != deviceFirmware.count { deviceFirmware = kept }
-        guard !devices.isEmpty else { return }
+        guard !devices.isEmpty else { return refreshDevicePlays() }
         let probed = devices.filter { device in
             DeviceSessionGate.allows(.probe, trigger: .mount,
                                      matchedByUUID: deviceProfile(for: device).map { isMatchedByUUID(device, $0) } ?? false)
@@ -69,6 +69,7 @@ extension LibraryViewModel {
             }
             if next != deviceFirmware { deviceFirmware = next }
             refreshArtCacheReminders(stamps: found.stamps)
+            refreshDevicePlays()
             let notes = deviceNotes.filter { stillMounted.contains($0.key) }
             if notes.count != deviceNotes.count { deviceNotes = notes }
             for device in probed where stillMounted.contains(device.id) { refreshDeviceNotes(for: device) }
@@ -183,9 +184,10 @@ extension LibraryViewModel {
     /// On FAT and exFAT, removes the proven macOS `._` twins in the folders
     /// the session wrote or deleted in (through the executor: re-proven at
     /// the moment of deletion, a copy kept on the Mac), then writes artist
-    /// pictures where the owner allows them, and returns the lines the
-    /// summary ends with: what was cleaned, the pictures, and what to do next
-    /// on the device. It never fails the transfer; a problem is one line.
+    /// pictures and the kept playlists where the owner allows them, and
+    /// returns the lines the summary ends with: what was cleaned, the
+    /// pictures, the playlists, and what to do next on the device. It never
+    /// fails the transfer; a problem is one line.
     @MainActor
     func finishDeviceSession(device: MountedDevice, profile: ExternalDeviceProfile,
                              written: [URL], deleted: [URL], changes: DeviceWriteChanges) async -> [String] {
@@ -227,23 +229,31 @@ extension LibraryViewModel {
             // Switched on but held back: say why. Off says nothing.
             lines.append(reason)
         }
+        // The kept playlists, last: by now everything they name is there.
+        if await hasPlaylistWork(device: device, profile: profile) {
+            let playlists = await writeKeptPlaylists(device: device, profile: profile, pressed: false)
+            if playlists.changed { changes.insert(.playlists) }
+            lines += playlists.lines
+        }
         lines += PodBoxNextSteps.after(changes, firmware: firmware)
         noteArtCacheStep(profileID: profile.id, device: device, firmware: firmware, changes: changes)
         refreshDeviceNotes(for: device)
+        refreshDevicePlays()
         return lines
     }
 
     /// A send, convert or SYNC that found nothing to write is still a session
-    /// the owner started: the artist pictures it would have ended with go
-    /// now. Before this, re-sending albums already on the iPod stopped at
-    /// "Nothing to transfer" and an iPod with pictures switched on never got
-    /// one. Joins `isDeviceBusy` like any picture write, and says nothing
-    /// (no lines) when pictures are off or another device job is running.
+    /// the owner started: the artist pictures and playlists it would have
+    /// ended with go now. Before this, re-sending albums already on the iPod
+    /// stopped at "Nothing to transfer" and an iPod with pictures switched on
+    /// never got one. Joins `isDeviceBusy` like any such write, and says
+    /// nothing (no lines) when both are off or another device job is running.
     @MainActor
     func finishSessionWithNothingSent(device: MountedDevice, profile: ExternalDeviceProfile) async -> [String] {
-        guard profile.podBoxPreferences.artistPictures != .off, !isDeviceBusy else { return [] }
-        isWritingArtistPictures = true
-        defer { isWritingArtistPictures = false }
+        let hasPlaylists = await hasPlaylistWork(device: device, profile: profile)
+        guard profile.podBoxPreferences.artistPictures != .off || hasPlaylists, !isDeviceBusy else { return [] }
+        isWritingDeviceExtras = true
+        defer { isWritingDeviceExtras = false }
         return await finishDeviceSession(device: device, profile: profile, written: [], deleted: [], changes: [])
     }
 

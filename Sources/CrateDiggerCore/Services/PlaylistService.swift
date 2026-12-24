@@ -169,6 +169,21 @@ public final class PlaylistService {
 }
 
 public extension Playlist {
+    /// `name` made usable as a playlist's, with " 2", " 3"… after it when
+    /// `existing` has it: an import never replaces a playlist.
+    static func newName(_ name: String, existing: [String]) -> String {
+        var base = name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasPrefix(".") { base.removeFirst() }
+        if base.isEmpty { base = "Playlist" }
+        var number = 1
+        while true {
+            let candidate = number == 1 ? base : "\(base) \(number)"
+            if case .ok(let free) = CrateNameValidator.validate(candidate, existing: existing) { return free }
+            number += 1
+        }
+    }
+
     /// `existing` with every new local file in `adding` appended, in the order
     /// given. Entries already in the playlist, repeats within `adding`, and
     /// non-file URLs (a remote stream has no path an M3U can hold) are skipped,

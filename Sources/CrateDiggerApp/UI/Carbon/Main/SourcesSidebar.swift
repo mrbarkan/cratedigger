@@ -232,6 +232,13 @@ struct SourcesSidebar: View {
                                        let profile = model.deviceProfile(for: device) {
                                         Button("Artist Pictures…") { model.showArtistPictures(profileID: profile.id) }
                                     }
+                                    if model.capabilities(for: device).contains(.playbackLogImport),
+                                       let profile = model.deviceProfile(for: device) {
+                                        Button("Import Plays…") { model.importDevicePlays(profileID: profile.id) }
+                                            .disabled(model.isDeviceBusy)
+                                        Button("Undo Last Import…") { model.undoLastPlayImport(profileID: profile.id) }
+                                            .disabled(model.devicePlays[profile.id]?.lastImport == nil)
+                                    }
                                     Divider()
                                     Button("Eject") { model.ejectDevice(device) }
                                         .disabled(model.isDeviceBusy)

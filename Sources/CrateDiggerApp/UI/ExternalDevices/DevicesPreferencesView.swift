@@ -27,6 +27,8 @@ struct DevicesPreferencesView: View {
     @State private var hasPeopleArtwork: Bool?
     /// What the readiness check says about the mounted device.
     @State private var notes: [PodBoxNote] = []
+    /// The plays waiting on the device, and the last import from it.
+    @State private var plays = DevicePlaysState()
     @State private var removePicturesConfirmationShown = false
     /// A layout chosen for a profile whose device already has albums,
     /// waiting for the owner to confirm.
@@ -46,6 +48,9 @@ struct DevicesPreferencesView: View {
         .onAppear(perform: reload)
         .onReceive(NotificationCenter.default.publisher(for: LibraryViewModel.deviceFirmwareChangedNotification)) { _ in
             refreshMountedState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PreferencesStore.deviceProfilesDidChange)) { _ in
+            followSavedPodBoxPreferences()
         }
         .alert("Remove device profile?", isPresented: $deleteConfirmationShown) {
             Button("Remove", role: .destructive) { deleteSelectedProfile() }
@@ -240,6 +245,11 @@ struct DevicesPreferencesView: View {
 
                 if draft.kind == .rockboxIPod, hasPeopleArtwork != false {
                     onTheIPodSection
+                    if let context = sectionContext {
+                        DevicePlaysSection(context: context, preferences: podBoxPreferences)
+                        DevicePlaylistsSection(context: context, preferences: podBoxPreferences)
+                            .id(context.profileID)
+                    }
                 }
 
             }
@@ -446,6 +456,31 @@ struct DevicesPreferencesView: View {
             : "Check one picture first: until this is on, transfers write no pictures and Apply in Artist Pictures writes just one. When that picture shows for its artist on the iPod (Settings ▸ Library ▸ Maintenance ▸ Update Art Cache), turn this on."
     }
 
+    /// What the plays and playlists sections work on.
+    private var sectionContext: DeviceSectionContext? {
+        guard let model, let selectedID else { return nil }
+        let saved = profiles.first { $0.id == selectedID }?.podBoxPreferences
+        return DeviceSectionContext(model: model, profileID: selectedID, mountedDevice: mountedDevice,
+                                    plays: plays, hasUnsavedChanges: podBoxPreferences.wrappedValue != saved)
+    }
+
+    /// The draft's PodBox preferences, created with their defaults on first change.
+    private var podBoxPreferences: Binding<PodBoxPreferences> {
+        Binding(get: { draft.podBox ?? PodBoxPreferences() }, set: { draft.podBox = $0 })
+    }
+
+    /// The app changed a saved profile while this pane shows it (a kept list
+    /// was renamed, an undone import turned a switch off): the draft takes
+    /// that change, so Save does not undo it, and keeps the owner's own.
+    private func followSavedPodBoxPreferences() {
+        let saved = PreferencesStore.shared.savedExternalDeviceProfiles
+        if let id = selectedID, let now = saved.first(where: { $0.id == id })?.podBoxPreferences,
+           let opened = profiles.first(where: { $0.id == id })?.podBoxPreferences, now != opened {
+            draft.podBox = (draft.podBox ?? PodBoxPreferences()).following(now, opened: opened)
+        }
+        profiles = saved
+    }
+
     /// One PodBox preference on the draft, created with its defaults on first change.
     private func podBoxBinding<Value>(_ keyPath: WritableKeyPath<PodBoxPreferences, Value>) -> Binding<Value> {
         Binding(
@@ -616,6 +651,7 @@ struct DevicesPreferencesView: View {
             canCleanUpMacFiles = false
             hasPeopleArtwork = nil
             notes = []
+            plays = DevicePlaysState()
             return
         }
         draft = EditableExternalDeviceProfile(profile: profile)
@@ -625,6 +661,7 @@ struct DevicesPreferencesView: View {
 
     /// The selected profile's mounted device, as the app sees it now.
     private func refreshMountedState() {
+        plays = selectedID.flatMap { model?.devicePlays[$0] } ?? DevicePlaysState()
         guard let model, let selectedID, let device = model.mountedDevice(forProfileID: selectedID) else {
             firmware = nil
             mountedDevice = nil

@@ -30,8 +30,8 @@ public struct DevicePlayResolver: Sendable {
     private var deviceSongs: [String: (song: Song, slot: DeviceTrackSlot)] = [:]
     private var librarySongs: [Song: [LoadedTrack]] = [:]
 
-    /// - `library`: every track in it (the view model's `index`, never what a
-    ///   search has narrowed it to).
+    /// - `library`: every track in it, as All Records lists them. Never the
+    ///   index on screen, which is one source's, and may be the device's own.
     /// - `pathPrefix`: the volume prefix the player writes (`DeviceFirmware.playerPathPrefix`).
     /// - `hints`: `DeviceWriteJournal.libraryPathHints(volumeUUID:)`.
     public init(catalog: [LoadedTrack], library: [LoadedTrack], mountRoot: URL, pathPrefix: String?,

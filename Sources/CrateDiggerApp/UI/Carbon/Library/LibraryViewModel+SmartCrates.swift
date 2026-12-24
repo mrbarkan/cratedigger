@@ -62,7 +62,7 @@ final class SmartCratesModel: ObservableObject {
     // MARK: Evaluation state
 
     /// The tracks the rules are asked of: what All Records shows.
-    fileprivate var library: [LoadedTrack] = []
+    fileprivate(set) var library: [LoadedTrack] = []
     /// What `library` was built from, so "did it change" is a comparison of
     /// four integers and not of every track.
     private var librarySignature: LibrarySignature?
@@ -292,6 +292,7 @@ extension LibraryViewModel {
         if playingSource == old { playingSource = new }
         if sourceBeforeSearch == old { sourceBeforeSearch = new }
         if currentSource == old { currentSource = new }
+        keptPlaylistRenamed(.smartCrate, from: oldName, to: newName)
     }
 
     /// Delete from the sidebar: the rule file goes to the Trash, as a crate's

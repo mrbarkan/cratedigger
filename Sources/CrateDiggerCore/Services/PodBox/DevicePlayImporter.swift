@@ -63,6 +63,41 @@ public enum DevicePlayImportError: LocalizedError {
 /// listening history, so the caller first passes
 /// `guard !refuseWhileLibraryDisconnected()`.
 public enum DevicePlayImporter {
+    public static let notAtMount = "Plays are not imported when a device is plugged in."
+    public static let noLog = "Plays come back from a PodBox iPod with library layout \(DeviceFirmware.knownLayout). "
+        + "This device is not one, or PodBox has not started on it yet."
+    public static let needsVolumeID = "Importing plays needs a device matched by its volume ID. "
+        + "Set the device up again in Preferences ▸ Devices."
+    public static let waitsForFirstImport = "Plays were not brought back: import them once by hand first, "
+        + "with Import Plays…, so you have seen what is counted."
+
+    /// Why plays may not be imported from this device now, or nil when they may.
+    public static func refusal(capabilities: DeviceCapabilities, trigger: DeviceSessionTrigger,
+                               matchedByUUID: Bool) -> String? {
+        if trigger == .mount { return notAtMount }
+        guard capabilities.contains(.playbackLogImport) else { return noLog }
+        return DeviceSessionGate.allows(.importPlays, trigger: trigger, matchedByUUID: matchedByUUID)
+            ? nil : needsVolumeID
+    }
+
+    /// How many plays the log holds that were not imported yet, for the
+    /// notice on DEVICES. `resolver` is only made when there are any; with
+    /// none (the device was never scanned) they are counted unmatched.
+    public static func newPlayCount(log: PlaybackLog, ledger: DevicePlayLedger,
+                                    resolver: () -> DevicePlayResolver?) -> Int {
+        var seen: Set<String> = []
+        let plays = log.entries.filter {
+            PlayThreshold.isPlayed(elapsed: Double($0.elapsedMS) / 1000, duration: Double($0.lengthMS) / 1000)
+                && seen.insert(DevicePlayLedger.key(for: $0)).inserted
+                && !ledger.contains(DevicePlayLedger.key(for: $0))
+        }
+        guard !plays.isEmpty, let resolver = resolver() else { return plays.count }
+        return plays.filter {
+            if case .matched = resolver.match(devicePath: $0.path, lengthMS: $0.lengthMS) { return true }
+            return false
+        }.count
+    }
+
     /// `calendar` carries the Mac's time zone, which the player's clock is
     /// read in, and names the months the way in-app plays do.
     public static func plan(log: PlaybackLog, resolver: DevicePlayResolver, ledger: DevicePlayLedger,

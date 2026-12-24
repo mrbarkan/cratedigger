@@ -34,14 +34,50 @@ public enum DevicePlaylistPlanner {
     public static let waitsForM7 = "Playlists wait for the M7 check on this iPod. "
         + "Run it, then mark it passed in Preferences ▸ Devices."
 
+    public static let oneFirstFooter = "Writing one playlist first. Play it on the iPod, "
+        + "then mark check M7 as passed in Preferences ▸ Devices to write the rest."
+    public static let checkItFooter = "Play it on the iPod, then mark check M7 as passed in Preferences ▸ Devices, "
+        + "so transfers keep your playlists up to date too."
+
     /// Why this session may not write playlists, or nil when it may.
+    /// `pressed`: the owner pressed Write Playlists Now, which is how M7 is
+    /// run, so it does not wait for M7 (`operations(of:passedM7:)` holds it
+    /// to one playlist). The end of a transfer does.
     public static func refusal(capabilities: DeviceCapabilities, trigger: DeviceSessionTrigger,
-                               matchedByUUID: Bool, passedM7: Bool) -> String? {
+                               matchedByUUID: Bool, passedM7: Bool, pressed: Bool = false) -> String? {
         if trigger == .mount { return notAtMount }
         guard capabilities.contains(.playlistCatalog) else { return noCatalog }
         guard DeviceSessionGate.allows(.writeExtras, trigger: trigger, matchedByUUID: matchedByUUID)
         else { return needsVolumeID }
-        return passedM7 ? nil : waitsForM7
+        return passedM7 || pressed ? nil : waitsForM7
+    }
+
+    /// What to carry out of `plan` now. Until M7 has passed that is the
+    /// removals (only ever of our own files) and the first playlist.
+    public static func operations(of plan: DevicePlaylistPlan,
+                                  passedM7: Bool) -> (operations: [DeviceFileOperation], heldBack: Int) {
+        guard !passedM7 else { return (plan.operations, 0) }
+        var writes = 0
+        let now = plan.operations.filter { operation in
+            guard case .write = operation else { return true }
+            writes += 1
+            return writes == 1
+        }
+        return (now, plan.operations.count - now.count)
+    }
+
+    /// The playlists on the device that are not CrateDigger's: made on the
+    /// player, put there by hand, or ours and changed since.
+    public static func playersOwn(volumeRoot: URL, firmware: DeviceFirmware, journal: DeviceWriteJournal,
+                                  volumeUUID: String?) -> [DevicePlaylistFile] {
+        guard let directory = firmware.config.playlistDirectory else { return [] }
+        let ours = Dictionary(journal.ownedRecords(role: .playlist, volumeUUID: volumeUUID)
+            .map { ($0.relativeKey, $0.sha256) }, uniquingKeysWith: { _, last in last })
+        return PodBoxPlaylistReader.files(volumeRoot: volumeRoot, playlistDirectory: directory).filter { file in
+            guard let written = ours[DeviceWritePolicy.key(forRelativePath: file.relativePath)] else { return true }
+            let data = PodBoxPlaylistReader.contents(of: volumeRoot.appendingPathComponent(file.relativePath))
+            return data.map { SHA256.hash(data: $0).hexString } != written
+        }
     }
 
     /// `base` with the playlist role on, in the folder this player uses.

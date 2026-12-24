@@ -260,6 +260,81 @@ The DEVICES reminder "NEXT ON IPOD · UPDATE ART CACHE" now clears as soon as
 art (it notes the date then), so an iPod whose clock was never set clears it
 too.
 
+### M6. The first look at your plays
+
+**Gates:** nothing in the app holds you back; stop at the preview if it is
+wrong. **Changes the iPod:** nothing, the play log is only read.
+
+1. Quit CrateDigger. To keep your real play counts out of it, copy your
+   crates folder somewhere else and start a renamed debug app on the copy, in
+   Terminal, from the repo folder:
+   `cp .build/debug/CrateDiggerApp .build/debug/PlaysCheck`, then
+   `CRATEDIGGER_CRATES_DIR=<the copy> .build/debug/PlaysCheck`.
+2. Connect the iPod. This copy has settings of its own, so add the iPod in
+   Preferences > Devices first (the + button lists it under Detected). If CrateDigger has scanned it before, the DEVICES screen
+   says how many new plays are waiting ("NEW PLAYS · IMPORT"); skips alone
+   show nothing there.
+3. Choose **Import Plays…**: right-click the iPod in Sources, or press the
+   button in Preferences > Devices, under **Plays from the iPod**. The first
+   time, CrateDigger scans the iPod before it shows anything.
+4. Read the preview: MATCHED is what Import would count, NOT MATCHED and MORE
+   THAN ONE MATCH are left out, and the lines under the list say what else was
+   in the log.
+
+**Go:** the two "Zebra" lines from 2026-11-11 are under MATCHED, for your
+library's Zebra, dated 22:25 and 22:37, "0:28 of 4:51" and "0:33 of 4:51", and
+both say SKIP. Plays you have made since are listed with the right track, day
+and time. Press **Import** on the copy and look at one track's play count and
+at STATS. Then choose **Import Plays…** again: nothing is new. Then **Undo
+Last Import…** (the same menu, and the same place in Preferences): the counts
+go back.
+
+**Stop:** any other track, time or count for a line you recognise. Press
+**Cancel**, and tell whoever is building this what the line said.
+
+**Undo:** **Undo Last Import…** takes the last import back, connected or not.
+It also turns **Bring plays back when I sync** off, or the next SYNC would
+import the same plays again.
+
+**Then, if you want it:** do the import once on your real library, and turn on
+**Bring plays back when I sync** in Preferences > Devices, and Save. It cannot
+be turned on before that. From then on each SYNC counts the new plays first,
+without the preview, and its summary says how many.
+
+### M7. The first playlist
+
+**Gates:** playlists after a transfer or SYNC, and writing more than one at a
+time. **Changes the iPod:** adds one playlist file to `/Playlists`.
+
+1. In CrateDigger, make a playlist of about three tracks that are already on
+   the iPod. Give it a name no playlist on the iPod has, such as `CD Test A`.
+2. In Preferences > Devices, select the iPod. Under **Playlists on the iPod**,
+   tick only that playlist. Leave **Verified on this iPod (M7)** off, and
+   press **Save**.
+3. Press **Write Playlists Now**. Until this check is marked passed it writes
+   **one** playlist per press, and transfers write none. The summary says
+   what was written and what was left out, and has an **Eject** key.
+4. In Terminal, run `ls -la /Volumes/IPOD/Playlists`: one new file,
+   `CD Test A.m3u8`, no `._` file beside it, and your own playlists with the
+   dates they had.
+5. Eject. On the iPod, open Playlists and play it.
+
+**Go:** it is listed and the right tracks play in the right order. Then, and
+only then, turn on **Verified on this iPod (M7)** and press Save. From then on
+the ticked playlists, crates and smart crates are brought up to date at the
+end of each transfer and SYNC, and Write Playlists Now writes them all.
+
+**Stop:** it is not listed, does not open, or plays something else. Leave the
+switch off and undo.
+
+**Undo:** untick the playlist, press Save, then **Write Playlists Now**: it
+removes the file CrateDigger wrote, if nobody has changed it since, and keeps
+a copy on the Mac (**Show Copies in Finder**). Or delete that one file by hand.
+
+**Also there:** playlists made on the iPod are listed under **Made on the
+iPod**, each with **Import to Library**. That only reads the iPod and makes a
+new playlist on the Mac.
+
 ---
 
 ## Part 2: the checks for things not built yet
@@ -269,8 +344,6 @@ so there is nothing to run now. They are here so the list is complete.
 
 | # | Opens | Changes the iPod | What to do | Go | Stop and undo |
 |---|---|---|---|---|---|
-| M6 | Play import | Nothing (use a scratch copy of the crates folder, `CRATEDIGGER_CRATES_DIR`) | Run Import Plays and stop at the preview | The two "Zebra" entries map to the library's Zebra, dated 2026-11-11 22:25 local, 29 s and 33 s of 292 s, neither counted as a play | Any other track, time or count: import stays off |
-| M7 | Playlists | Two named files | Write `CD Test A.m3u8` (with the `/<HDD0>` prefix) and `CD Test B.m3u8` (paths starting `/Music`), eject, open both on the iPod | A plays (B playing only widens later support) | A does not play: delete both files; playlists stay off |
 | M8 | Lyrics | One named file | Send one track with a synced lyric, play it, open the lyrics screen | Lines show in time, accents correct | Delete `<stem>.lrc8`; lyrics stay off |
 | M9 | Ratings | The player writes one file | Rate three tracks on the iPod, run Settings > Library > Maintenance > Export Modifications, copy `/.rockbox/database_changelog.txt` to the Mac | First line is `## Changelog version 1`; it becomes a test fixture | A different format: ratings wait for a parser written from the real file |
 | M10 | Recommending Re-embed on PodBox | One named folder | Convert one album with art Re-embedded into `Music/_CrateDigger Test/`, eject, rescan | The album is in the library with a colour cover, and an `.m4b` keeps its chapters | Tracks missing or grey art: delete the folder; the note says "set the iPod to Image Files" instead |
@@ -294,7 +367,7 @@ These came out of the build and review, and some need a decision from you.
   Replace and covers there fail with a message, and nothing is written. Your
   call: rename the folder on the iPod by hand, or accept it.
 - **Not everything goes through the new route yet.** Transfers, SYNC, covers,
-  the cleanup and artist pictures do. These do **not**, and still write the
+  the cleanup, artist pictures and playlists do. These do **not**, and still write the
   way they did before: an ordinary conversion or CD rip whose output folder
   is the iPod, a Record Divider export to it, and, on an iPod you are
   browsing in the library, Edit Tags, embedding or stripping art, Move to

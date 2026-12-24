@@ -80,6 +80,33 @@ final class PodBoxPreferencesTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(old), as: UTF8.self).contains("lastSeenFirmware"))
     }
 
+    func testBringingPlaysBackOnSyncIsOffAndSaved() throws {
+        XCTAssertFalse(try JSONDecoder().decode(PodBoxPreferences.self, from: Data("{}".utf8)).importsPlaysOnSync)
+        var preferences = PodBoxPreferences()
+        preferences.importsPlaysOnSync = true
+        XCTAssertEqual(try JSONDecoder().decode(PodBoxPreferences.self, from: JSONEncoder().encode(preferences)), preferences)
+    }
+
+    /// Preferences is open while a crate is renamed and an import undone.
+    func testAnOpenEditFollowsWhatTheAppSaved() {
+        func list(_ name: String) -> KeptPlaylist { KeptPlaylist(kind: .crate, name: name) }
+        var opened = PodBoxPreferences()
+        opened.keptPlaylists = [list("A"), list("B")]
+        opened.importsPlaysOnSync = true
+        var saved = opened
+        saved.keptPlaylists = [list("A2"), list("B")]
+        saved.importsPlaysOnSync = false
+        var edit = opened
+        edit.keptPlaylists = [list("A"), list("C")]
+        edit.passedChecks = ["M7"]
+
+        let followed = edit.following(saved, opened: opened)
+        XCTAssertEqual(followed.keptPlaylists, [list("C"), list("A2")])
+        XCTAssertFalse(followed.importsPlaysOnSync)
+        XCTAssertEqual(followed.passedChecks, ["M7"], "what the owner changed stays")
+        XCTAssertEqual(edit.following(opened, opened: opened), edit)
+    }
+
     func testRoundTrip() throws {
         var preferences = PodBoxPreferences()
         preferences.artistPictures = .artistFolders

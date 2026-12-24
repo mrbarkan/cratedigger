@@ -78,6 +78,19 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 ArtistPicturesSheetController.present(profileID: profileID, library: model, from: host)
             }
+            // The Import Plays preview (a device's context menu, the DEVICES
+            // screen, Preferences ▸ Devices). One-shot. Reading a device can
+            // take a while, so the app may have no key window by then.
+            .onChange(of: model.devicePlayImportRequest) { request in
+                guard let request else { return }
+                model.devicePlayImportRequest = nil
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("Import Plays has no window to present from")
+                    return
+                }
+                DevicePlayImportSheetController.present(request, model: model, from: host)
+            }
             // Edit Artist (the artist page's EDIT…, Choose Default…): an
             // AppKit sheet on the key window, from here so it opens in the
             // compact player too. One-shot.

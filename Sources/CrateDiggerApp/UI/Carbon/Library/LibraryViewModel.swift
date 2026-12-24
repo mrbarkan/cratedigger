@@ -1256,9 +1256,12 @@ final class LibraryViewModel: ObservableObject {
     @Published var isRepairingMetadata = false
     /// FIX ART sweep over a mounted device (see `fixDeviceAlbumArt`).
     @Published var isFixingDeviceArt = false
-    /// Artist pictures are being written to or removed from a device
-    /// outside a transfer (`LibraryViewModel+ArtistPictures`).
-    @Published var isWritingArtistPictures = false
+    /// Artist pictures or playlists are being written to or removed from a
+    /// device outside a transfer (`+ArtistPictures`, `+DevicePlaylists`).
+    @Published var isWritingDeviceExtras = false
+    /// A device's play log or one of its playlists is being read for the
+    /// owner (`+DevicePlays`, `+DevicePlaylists`).
+    @Published var isReadingDevice = false
     /// Background cover embeds still rewriting files
     /// (`embedCoverIntoTracksInBackground`). Quit waits for them: one cut off
     /// mid-file leaves that track without its art.
@@ -1369,6 +1372,20 @@ final class LibraryViewModel: ObservableObject {
     /// ticker shows it ("NEXT ON IPOD · UPDATE ART CACHE") until the player
     /// has done it.
     @Published var pendingIPodStep: [UUID: String] = [:]
+    /// Plays waiting on each saved device, and the last import from it, by
+    /// profile (`LibraryViewModel+DevicePlays`).
+    @Published var devicePlays: [UUID: DevicePlaysState] = [:] {
+        didSet {
+            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
+        }
+    }
+    /// The newest `refreshDevicePlays`; an older one's answer is dropped.
+    var devicePlaysGeneration = 0
+    /// An import left the counts and the list of imported plays disagreeing:
+    /// neither importing nor undoing is safe until the app restarts.
+    var devicePlayImportsBlocked = false
+    /// The Import Plays preview to present. One-shot, like the Artist Pictures sheet.
+    @Published var devicePlayImportRequest: DevicePlayImportRequest?
     /// The Artist Pictures sheet to present, for this profile. One-shot:
     /// `LibraryPresentations` presents it and clears it.
     @Published var artistPicturesRequest: UUID?
@@ -1849,6 +1866,8 @@ final class LibraryViewModel: ObservableObject {
         refreshLibraryIndexCopyInBackground()
         streams = streamStore.all()
         selectSource(.localAll)
+        // Undo Last Import needs no device, so it is looked up without one.
+        refreshDevicePlays()
         restorePlaybackSnapshot()
         // After selectSource: the widget's idle covers come from All Records.
         startWidgetFeed()
@@ -1958,6 +1977,7 @@ final class LibraryViewModel: ObservableObject {
         observe("CrateDiggerCratesFolderChanged") { [weak self] _ in
             Task { @MainActor in
                 self?.refreshAvailableCrates()
+                self?.refreshDevicePlays()
                 self?.selectSource(self?.currentSource ?? .localAll)
             }
         }
@@ -3397,13 +3417,19 @@ final class LibraryViewModel: ObservableObject {
 
     private func selectPlaylist(name: String) {
         guard let pl = playlists.first(where: { $0.name == name }) else { return }
-        
-        // Match M3U URLs to the library's tracks, then the Prep Crate's,
-        // falling back to temporary audio tracks.
+        let tracks = resolvedTracks(of: pl)
+        playlistTracks = tracks
+        playlistIndex = buildIndex(tracks)
+        index = playlistIndex
+    }
+
+    /// A playlist's entries as the library's tracks, else the Prep Crate's,
+    /// else a bare track named after its file.
+    func resolvedTracks(of playlist: Playlist) -> [LoadedTrack] {
         let store = currentTrackStore()
         let staged = Dictionary(prepCrateTracks.map { (TrackStore.key(for: $0.track.fileURL), $0) },
                                 uniquingKeysWith: { first, _ in first })
-        let tracks = pl.trackURLs.map { url -> LoadedTrack in
+        return playlist.trackURLs.map { url -> LoadedTrack in
             let key = TrackStore.key(for: url)
             if let matched = store.track(path: key) ?? staged[key] {
                 return matched
@@ -3411,10 +3437,6 @@ final class LibraryViewModel: ObservableObject {
             let audioTrack = AudioTrack(fileURL: url, title: url.deletingPathExtension().lastPathComponent)
             return LoadedTrack(track: audioTrack, metadata: ConversionMetadata(title: audioTrack.title))
         }
-
-        playlistTracks = tracks
-        playlistIndex = buildIndex(tracks)
-        index = playlistIndex
     }
 
     // MARK: - Metadata Editor Actions
@@ -5009,10 +5031,14 @@ final class LibraryViewModel: ObservableObject {
 
     /// A crate is a membership list of standardized file paths into the store.
     private func crateMembership(name: String) -> [String] {
+        readableCrateMembership(name: name) ?? []
+    }
+
+    /// nil when the crate's file is gone or does not read, which is not the
+    /// same as a crate with nothing in it.
+    func readableCrateMembership(name: String) -> [String]? {
         let url = cratesDirectoryURL.appendingPathComponent("\(name).cdcrate")
-        guard let data = try? Data(contentsOf: url),
-              let paths = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return paths
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
     }
 
     func loadCrateTracks(name: String) -> [LoadedTrack] {

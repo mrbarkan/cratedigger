@@ -242,6 +242,66 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         XCTAssertNotNil(refusal(trigger: .mount))
         XCTAssertNotNil(refusal(uuid: false))
         XCTAssertEqual(refusal(m7: false), DevicePlaylistPlanner.waitsForM7)
+        XCTAssertNil(DevicePlaylistPlanner.refusal(capabilities: .playlistCatalog, trigger: .userAction,
+                                                   matchedByUUID: true, passedM7: false, pressed: true),
+                     "Write Playlists Now is how M7 is run")
+        XCTAssertNotNil(DevicePlaylistPlanner.refusal(capabilities: .playlistCatalog, trigger: .mount,
+                                                      matchedByUUID: true, passedM7: false, pressed: true))
+    }
+
+    func testBeforeM7OnlyOnePlaylistIsWritten() {
+        let crate = KeptPlaylist(kind: .crate, name: "Crate")
+        let both = plan([road, crate], [road: [zebra], crate: [norway]])
+        XCTAssertEqual(DevicePlaylistPlanner.operations(of: both, passedM7: true).operations.count, 2)
+
+        let first = DevicePlaylistPlanner.operations(of: both, passedM7: false)
+        XCTAssertEqual(first.heldBack, 1)
+        var one = both
+        one.operations = first.operations
+        apply(one)
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road.m3u8"])
+
+        // It did not play: untick it and press again.
+        let undo = DevicePlaylistPlanner.operations(of: plan([], [:]), passedM7: false)
+        XCTAssertEqual(undo.heldBack, 0)
+        one.operations = undo.operations
+        apply(one)
+        XCTAssertEqual(playlists, ["Pl.m3u8"])
+    }
+
+    func testThePlayersOwnAreTheOnesWeDidNotWrite() throws {
+        func own() -> [String] {
+            DevicePlaylistPlanner.playersOwn(volumeRoot: iPod.root, firmware: firmware(), journal: journal,
+                                             volumeUUID: volume).map(\.name)
+        }
+        apply(plan([road], [road: [zebra]]))
+        XCTAssertEqual(own(), ["Pl"])
+        try iPod.addFile("Playlists/Road.m3u8", Data("edited\n".utf8))
+        XCTAssertEqual(own(), ["Pl", "Road"], "edited on the player, so worth importing")
+    }
+
+    // MARK: Words
+
+    func testTheSummarySaysOnlyWhatHappened() {
+        var plan = DevicePlaylistPlan()
+        XCTAssertNil(DevicePlaylistText.summary(plan: plan, written: 0, removed: 0, failed: 0))
+        plan.missing = [road: 3]
+        XCTAssertNil(DevicePlaylistText.summary(plan: plan, written: 0, removed: 0, failed: 0))
+        XCTAssertEqual(DevicePlaylistText.summary(plan: plan, written: 2, removed: 1, failed: 0),
+                       "2 playlists written, 1 playlist removed. 3 tracks left out, not on the device.")
+        XCTAssertEqual(DevicePlaylistText.notes(plan), [])
+        plan.notFound = [road]
+        XCTAssertEqual(DevicePlaylistText.notes(plan).count, 1)
+    }
+
+    func testImportedPlaylistsNeverTakeAnExistingName() {
+        XCTAssertEqual(Playlist.newName("Mine", existing: []), "Mine")
+        XCTAssertEqual(Playlist.newName("mine", existing: ["Mine", "Mine 2"]), "mine 3")
+        XCTAssertEqual(Playlist.newName("AC/DC", existing: []), "AC-DC")
+        XCTAssertEqual(Playlist.newName("..", existing: []), "Playlist")
+        XCTAssertEqual(DevicePlaylistText.imported(name: "Mine", found: 0, unmatched: ["a"]).title, "Nothing imported")
+        XCTAssertTrue(DevicePlaylistText.imported(name: "Mine", found: 2, unmatched: ["/<HDD0>/Music/a.mp3"])
+            .message.contains("2 of its 3 tracks"))
     }
 
     func testThePlayersPlaylistsAreListedAndRead() throws {

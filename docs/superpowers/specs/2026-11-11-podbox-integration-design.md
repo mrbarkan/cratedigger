@@ -21,7 +21,10 @@ decided differently, the line below says so, and the code and `CLAUDE.md`
 - The owner's checks (`docs/PODBOX_CHECKS.md`) have **not** been run.
   Every switch that waits on one is off.
 
-**Not built: Phases 3 to 5.** Play import and scrobbling (3), playlists,
+- Phases 3 and 4 in part: play import (3a) and playlists out and in, with
+  their screens. See `2026-12-24-podbox-sync-and-video-design.md`.
+
+**Not built: the rest of Phases 3 to 5.** Scrobbling and ratings (3),
 lyrics, names and layout beyond the preset (4), and conventions, central
 covers, ignore markers and known artists (5). Their roles exist in
 `DeviceFileRole` and the policy's tables but no writer enables them.

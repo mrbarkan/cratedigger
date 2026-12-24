@@ -2556,10 +2556,21 @@ private struct DevicesPane: View {
             capacityReadout(for: device).fixedSize()
         } ticker: {
             // What is left to do on the iPod outranks the music folder
-            // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE").
-            if let step = model.pendingIPodStep[profile.id] {
-                let parts = step.components(separatedBy: " · ")
-                DSPTicker(prefix: parts[0], path: AttributedString(parts.dropFirst().joined(separator: " · ")),
+            // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE"), and so
+            // do the plays waiting on it, which a click imports.
+            let step = model.pendingIPodStep[profile.id]?.components(separatedBy: " · ") ?? []
+            if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
+                Button(action: { model.importDevicePlays(profileID: profile.id) }) {
+                    DSPTicker(prefix: step.first ?? "ON IPOD",
+                              path: newPlaysPath(plays, after: step.dropFirst().joined(separator: " · ")),
+                              leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip("Bring the plays on \(device.name) into your library. You see them first.")
+            } else if let prefix = step.first {
+                DSPTicker(prefix: prefix, path: AttributedString(step.dropFirst().joined(separator: " · ")),
                           leadingInset: 62)
             } else {
                 DSPTicker(prefix: "MUSIC DIR", path: musicDirPath(profile, device), leadingInset: 62)
@@ -2567,6 +2578,16 @@ private struct DevicesPane: View {
         } cells: {
             OLEDCells(cells(for: profile, device: device))
         }
+    }
+
+    /// "38 NEW PLAYS · IMPORT", after the step left on the iPod when there is one.
+    private func newPlaysPath(_ plays: String, after step: String) -> AttributedString {
+        var out = AttributedString(step.isEmpty ? "" : step + " · ")
+        out.append(AttributedString(plays + " · "))
+        var key = AttributedString("IMPORT")
+        key.foregroundColor = theme.orange
+        out.append(key)
+        return out
     }
 
     // MARK: Empty state (nothing connected / configured)

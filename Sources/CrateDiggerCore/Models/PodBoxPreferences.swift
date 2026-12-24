@@ -33,6 +33,9 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     /// The playlists and crates the owner wants on this iPod. Written only
     /// once check M7 is in `passedChecks`.
     public var keptPlaylists: [KeptPlaylist]
+    /// Import plays as part of every SYNC, without the preview. Off, and
+    /// offered only once the owner has seen one import by hand.
+    public var importsPlaysOnSync: Bool
 
     public init() {
         appleDoubleCleanup = false
@@ -40,10 +43,12 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         findsArtistPicturesAutomatically = false
         passedChecks = []
         keptPlaylists = []
+        importsPlaysOnSync = false
     }
 
     enum CodingKeys: String, CodingKey {
-        case appleDoubleCleanup, artistPictures, findsArtistPicturesAutomatically, passedChecks, keptPlaylists
+        case appleDoubleCleanup, artistPictures, findsArtistPicturesAutomatically, passedChecks, keptPlaylists,
+             importsPlaysOnSync
     }
 
     public init(from decoder: Decoder) throws {
@@ -59,6 +64,24 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         // One by one: a kind a newer build added must not lose the others.
         keptPlaylists = try container.decodeIfPresent([Lossy<KeptPlaylist>].self, forKey: .keptPlaylists)?
             .compactMap(\.value) ?? defaults.keptPlaylists
+        importsPlaysOnSync = try container.decodeIfPresent(Bool.self, forKey: .importsPlaysOnSync)
+            ?? defaults.importsPlaysOnSync
+    }
+
+    /// An edit still open in Preferences, after the app itself changed what
+    /// is saved (a kept list was renamed, an undone import turned
+    /// `importsPlaysOnSync` off): `self` is the edit, `opened` what it
+    /// started from. Saving the edit then does not undo the app's change.
+    public func following(_ saved: PodBoxPreferences, opened: PodBoxPreferences) -> PodBoxPreferences {
+        var edit = self
+        if saved.importsPlaysOnSync != opened.importsPlaysOnSync { edit.importsPlaysOnSync = saved.importsPlaysOnSync }
+        if saved.keptPlaylists != opened.keptPlaylists {
+            edit.keptPlaylists.removeAll { opened.keptPlaylists.contains($0) && !saved.keptPlaylists.contains($0) }
+            edit.keptPlaylists += saved.keptPlaylists.filter {
+                !opened.keptPlaylists.contains($0) && !edit.keptPlaylists.contains($0)
+            }
+        }
+        return edit
     }
 }
 

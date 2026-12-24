@@ -180,6 +180,59 @@ final class DevicePlayImportTests: XCTestCase {
         XCTAssertEqual([plan.notCounted, plan.malformed, plan.alreadyImported], [2, 1, 0])
     }
 
+    // MARK: The gate, the notice and the preview
+
+    func testTheGate() {
+        func refusal(_ capabilities: DeviceCapabilities = .playbackLogImport, trigger: DeviceSessionTrigger = .userAction,
+                     uuid: Bool = true) -> String? {
+            DevicePlayImporter.refusal(capabilities: capabilities, trigger: trigger, matchedByUUID: uuid)
+        }
+        XCTAssertNil(refusal())
+        XCTAssertEqual(refusal([]), DevicePlayImporter.noLog)
+        XCTAssertEqual(refusal(trigger: .mount), DevicePlayImporter.notAtMount)
+        XCTAssertEqual(refusal(uuid: false), DevicePlayImporter.needsVolumeID)
+    }
+
+    func testNewPlaysAreCountedUntilTheyAreImported() throws {
+        try write(["\(dec1):291757:291757:\(zebraPath)", "\(dec1):291757:291757:\(zebraPath)",
+                   "\(dec2):9000:291757:\(zebraPath)", "\(dec2):200000:200000:/<HDD0>/Music/gone.mp3"])
+        let log = try XCTUnwrap(PlaybackLogReader.read(volumeRoot: iPod.root))
+        let device = song(iPod.root.appendingPathComponent(String(zebraPath.dropFirst("/<HDD0>/".count))).path, title: "Zebra")
+        let resolver = DevicePlayResolver(catalog: [device], library: [zebra], mountRoot: iPod.root, pathPrefix: "/<HDD0>")
+        XCTAssertEqual(DevicePlayImporter.newPlayCount(log: log, ledger: ledger(), resolver: { resolver }), 1,
+                       "a skip, a repeated line and a track that is gone are not new plays")
+        XCTAssertEqual(DevicePlayImporter.newPlayCount(log: log, ledger: ledger(), resolver: { nil }), 2,
+                       "never scanned: nothing can be matched yet")
+        try importAll()
+        XCTAssertEqual(DevicePlayImporter.newPlayCount(log: log, ledger: ledger(), resolver: { resolver }), 0)
+        XCTAssertNil(DevicePlayText.notice(newPlays: 0))
+        XCTAssertEqual(DevicePlayText.notice(newPlays: 1), "1 NEW PLAY")
+    }
+
+    /// What the owner reads in check M6.
+    func testThePreviewOfTheTwoRealEntries() throws {
+        let plan = try plan()
+        XCTAssertEqual(DevicePlayText.summary(plan), "2 skips for 1 track.")
+        let rows = DevicePlayRow.counted(in: plan)
+        XCTAssertEqual(rows.map(\.heard), ["0:33 of 4:51", "0:28 of 4:51"])
+        XCTAssertEqual(rows.map(\.isPlay), [false, false])
+        XCTAssertEqual(rows[1].detail, "Beach House · Teen Dream")
+        XCTAssertEqual(DevicePlayText.notes(plan), [])
+    }
+
+    func testThePreviewListsWhatIsLeftOut() throws {
+        try write(["\(dec1):291757:291757:\(zebraPath)", "\(dec1):3700000:3700000:/<HDD0>/Music/gone.mp3", "nonsense"])
+        let plan = try plan()
+        XCTAssertEqual(DevicePlayText.summary(plan), "1 play for 1 track; 1 could not be matched.")
+        let row = try XCTUnwrap(DevicePlayRow.leftOut(plan.unmatched, timeZone: .gmt, now: now).first)
+        XCTAssertEqual([row.title, row.detail, row.heard], ["gone.mp3", "/<HDD0>/Music", "1:01:40 of 1:01:40"])
+        XCTAssertTrue(row.isPlay)
+        XCTAssertEqual(DevicePlayText.notes(plan), ["1 line of the play log could not be read."])
+        XCTAssertNil(DevicePlayText.synced(nil, plan: plan))
+        XCTAssertEqual(DevicePlayText.synced(try importAll(), plan: plan),
+                       "Brought back 1 play. 1 could not be matched; Import Plays… lists them.")
+    }
+
     func testPlanningWritesNothing() throws {
         _ = try plan()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: index.path), [])

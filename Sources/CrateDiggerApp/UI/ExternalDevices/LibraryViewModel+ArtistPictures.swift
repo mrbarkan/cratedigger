@@ -337,10 +337,10 @@ extension LibraryViewModel {
             }
             // M5 passed: count what would be written, then ask. Held busy
             // while the device is read.
-            isWritingArtistPictures = true
+            isWritingDeviceExtras = true
             let planning = await planArtistPictures(device: device, profile: profile, findMissing: false,
                                                     automatic: false)
-            isWritingArtistPictures = false
+            isWritingDeviceExtras = false
             guard let planned = planning.planned else { return .finished(saved(planning.reason)) }
             guard planned.plan.refusal == nil, !planned.plan.operations.isEmpty else {
                 return .finished(ArtistPictureSession.summaryLine(written: 0, plan: planned.plan)
@@ -389,19 +389,19 @@ extension LibraryViewModel {
         case .success(let target): (profile, device) = target
         }
         let passedM5 = profile.podBoxPreferences.passedChecks.contains(ArtistPictureSession.m5Check)
-        isWritingArtistPictures = true
+        isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let planning = await planArtistPictures(device: device, profile: profile, findMissing: false, automatic: false)
         guard let planned = planning.planned else {
             endBusyJob(job, .completed)
-            isWritingArtistPictures = false
+            isWritingDeviceExtras = false
             return saved(planning.reason)
         }
         let selection = ArtistPictureSession.applySelection(planned.plan, artists: planned.artists,
                                                             changedNames: changedNames, passedM5: passedM5)
         let result = await writePlannedPictures(planned, operations: selection.operations)
         endBusyJob(job, result.written == 0 && result.failed > 0 ? .failed : .completed)
-        isWritingArtistPictures = false
+        isWritingDeviceExtras = false
         AppLog.conversion.notice("Artist pictures from the sheet for \(profile.name, privacy: .private): wrote \(result.written) of \(selection.operations.count), \(result.failed) failed, \(selection.heldBack) held until M5")
 
         let firmware = firmware(for: device)
@@ -434,7 +434,7 @@ extension LibraryViewModel {
             showDeviceBusyAlert("Remove an artist picture")
             return "\(device.name) is busy, so nothing was removed."
         }
-        isWritingArtistPictures = true
+        isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
         let policy = ArtistPictureSession.picturePolicy(from: devicePolicy(for: profile, firmware: firmware))
@@ -450,7 +450,7 @@ extension LibraryViewModel {
                 .apply([operation], sessionID: session).first
         }.value
         endBusyJob(job, outcome == .deleted || outcome == .alreadyGone ? .completed : .failed)
-        isWritingArtistPictures = false
+        isWritingDeviceExtras = false
         logSessionBackups(journal: journal, sessionID: session, what: "Remove from iPod")
 
         switch outcome {
@@ -491,7 +491,7 @@ extension LibraryViewModel {
             return
         }
         guard !isDeviceBusy else { return showDeviceBusyAlert("Remove artist pictures") }
-        isWritingArtistPictures = true
+        isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
         let policy = ArtistPictureSession.picturePolicy(from: devicePolicy(for: profile, firmware: firmware))
@@ -510,7 +510,7 @@ extension LibraryViewModel {
             let removed = outcomes.filter { $0 == .deleted }.count
             let refused = outcomes.count - removed - outcomes.filter { $0 == .alreadyGone }.count
             endBusyJob(job, removed == 0 && refused > 0 ? .failed : .completed)
-            isWritingArtistPictures = false
+            isWritingDeviceExtras = false
             AppLog.conversion.notice("Removed \(removed) artist picture(s) from \(device.name, privacy: .private), refused \(refused)")
             logSessionBackups(journal: journal, sessionID: session, what: "Remove artist pictures")
 
