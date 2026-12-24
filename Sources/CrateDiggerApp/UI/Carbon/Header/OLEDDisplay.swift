@@ -1576,23 +1576,43 @@ private struct ConversionPane: View {
                 path: AttributedString(model.conversionProgress.currentFilename ?? "—")
             )
         } cells: {
-            OLEDCells(cells)
+            OLEDCells(runningVideos.map(videoCells) ?? cells)
         }
     }
 
+    private func videoCells(_ videos: VideosSheetModel) -> [OLEDCellData] {
+        [
+            OLEDCellData(key: "Scope", value: "\(total)", sub: total == 1 ? "Video" : "Videos"),
+            OLEDCellData(key: "Format", value: "M4V", sub: "H.264"),
+            OLEDCellData(key: "Size", value: videos.size.title.uppercased(), sub: videos.size.pixels),
+            OLEDCellData(key: "Sound", value: "AAC", sub: "Stereo"),
+            OLEDCellData(key: "Output", value: videos.deviceName?.uppercased() ?? "FOLDER", sub: "Movies & TV")
+        ]
+    }
+
+    /// Videos run on the same channel, and none of the audio settings
+    /// below are theirs.
+    private var runningVideos: VideosSheetModel? {
+        model.videosSheet.flatMap { $0.isRunning ? $0 : nil }
+    }
+
     private var runningTitle: String {
-        model.pendingDeviceConversion?.deviceName.uppercased() ?? "CONVERT"
+        if runningVideos != nil { return "VIDEO" }
+        return model.pendingDeviceConversion?.deviceName.uppercased() ?? "CONVERT"
     }
 
     /// No count here — the readout and the ticker already carry it.
     private var runningSub: String {
+        if let videos = runningVideos {
+            return videos.deviceName.map { "For \($0)" } ?? "To a folder"
+        }
         let kind = model.isLosslessSelectedFormat ? "Lossless" : "Lossy"
         let verb = model.pendingDeviceConversion == nil ? "Converting" : "Sending"
         return "\(verb) · \(targetFormatPrimary) · \(kind)"
     }
 
     private var runningProgress: Double {
-        total > 0 ? Double(done) / Double(total) : 0
+        total > 0 ? (Double(done) + model.conversionProgress.partOfCurrent) / Double(total) : 0
     }
 
     private var previewBody: some View {

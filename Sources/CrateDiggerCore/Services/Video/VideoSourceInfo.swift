@@ -70,6 +70,18 @@ public struct VideoAudioTrack: Equatable, Sendable, Identifiable {
     public var title: String?
     public var isDefault = false
 
+    public init(index: Int, codec: String, profile: String? = nil, channels: Int, sampleRate: Int? = nil,
+                language: String? = nil, title: String? = nil, isDefault: Bool = false) {
+        self.index = index
+        self.codec = codec
+        self.profile = profile
+        self.channels = channels
+        self.sampleRate = sampleRate
+        self.language = language
+        self.title = title
+        self.isDefault = isDefault
+    }
+
     public var id: Int { index }
 
     /// "English · 5.1 · AC3", for a picker.
@@ -97,6 +109,17 @@ public struct VideoSubtitleTrack: Equatable, Sendable, Identifiable {
     public var title: String?
     public var isDefault = false
     public var isForced = false
+
+    public init(index: Int, position: Int, codec: String, language: String? = nil, title: String? = nil,
+                isDefault: Bool = false, isForced: Bool = false) {
+        self.index = index
+        self.position = position
+        self.codec = codec
+        self.language = language
+        self.title = title
+        self.isDefault = isDefault
+        self.isForced = isForced
+    }
 
     public var id: Int { index }
 
@@ -163,6 +186,35 @@ public struct VideoSourceInfo: Equatable, Sendable {
         let matching = wanted == nil ? [] : audio.filter { VideoLanguage.code($0.language) == wanted }
         let candidates = matching.isEmpty ? audio : matching
         return candidates.first { $0.isDefault } ?? candidates.first
+    }
+
+    /// The subtitles in `language`; ones for a few foreign lines only
+    /// ("forced") when there are no others. nil when it has none.
+    public func subtitleTrack(in language: String) -> VideoSubtitleTrack? {
+        let matching = subtitles.filter { VideoLanguage.code($0.language) == VideoLanguage.code(language) }
+        return matching.first { !$0.isForced } ?? matching.first
+    }
+}
+
+/// A language some video of a list has, for setting all of them at once.
+public struct VideoLanguageChoice: Equatable, Sendable, Identifiable {
+    /// What `audioTrack(preferring:)` and `subtitleTrack(in:)` take.
+    public let code: String
+    public let name: String
+    public var id: String { code }
+
+    public static func audio(in videos: [VideoSourceInfo]) -> [VideoLanguageChoice] {
+        choices(videos.flatMap { $0.audio.map(\.language) })
+    }
+
+    public static func subtitles(in videos: [VideoSourceInfo]) -> [VideoLanguageChoice] {
+        choices(videos.flatMap { $0.subtitles.map(\.language) })
+    }
+
+    private static func choices(_ tags: [String?]) -> [VideoLanguageChoice] {
+        Set(tags.compactMap { VideoLanguage.code($0) })
+            .map { VideoLanguageChoice(code: $0, name: VideoLanguage.name($0) ?? $0) }
+            .sorted { $0.name < $1.name }
     }
 }
 

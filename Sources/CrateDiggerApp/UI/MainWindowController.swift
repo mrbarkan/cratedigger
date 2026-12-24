@@ -331,6 +331,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         hostingController.model.beginSACDImport()
     }
 
+    func convertVideos() {
+        hostingController.model.convertVideos()
+    }
+
     func newSmartCrate() {
         hostingController.model.newSmartCrate()
     }

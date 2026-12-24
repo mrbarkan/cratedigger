@@ -112,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Bit depths found and not yet written. Stops the backfill; quit
         // never waits on a probe.
         mainWindowController?.model.finishBitDepthBackfillNow()
+        // ffmpeg would go on without the app, for an hour with a long film.
+        mainWindowController?.model.stopVideosNow()
         // A library kept on an external drive leaves a fresh copy of its index
         // on this Mac, so it can still be browsed next launch without the drive.
         mainWindowController?.model.refreshLibraryIndexCopyNow()
@@ -377,6 +379,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.importSACDISO()
     }
 
+    @objc private func convertVideos(_ sender: Any?) {
+        mainWindowController?.convertVideos()
+    }
+
     @objc private func newSmartCrate(_ sender: Any?) {
         mainWindowController?.newSmartCrate()
     }
@@ -563,6 +569,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// CRATEDIGGER_ARTIST_PICTURES=1 presents the Artist Pictures sheet at
     /// +4 s with twelve made-up artists, one or more in every state
     /// (`ArtistPicturesSheetModel.debugSample`): no device, no network.
+    /// CRATEDIGGER_VIDEOS=choosing (or `running`, `finished`) presents the
+    /// Convert Videos sheet at +4 s with made-up videos in every state
+    /// (`VideosSheetModel.debugSample`).
     private func installSnapshotHookIfRequested() {
         let env = ProcessInfo.processInfo.environment
         if env["CRATEDIGGER_MINI"] != nil {
@@ -623,6 +632,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 host.presentAsSheet(ArtistPicturesSheetController(
                     sheet: sheet, maxGridHeight: DeviceReviewSheetController.maxListHeight(for: host.view.window)))
                 sheet.load()
+            }
+        }
+        // The Convert Videos sheet with made-up videos: no device, no ffmpeg,
+        // nothing written.
+        if let raw = env["CRATEDIGGER_VIDEOS"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                guard let host = self?.mainWindowController?.window?.contentViewController else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                host.presentAsSheet(VideosSheetController(
+                    sheet: .debugSample(raw), maxListHeight: DeviceReviewSheetController.maxListHeight(for: host.view.window)))
             }
         }
         if let raw = env["CRATEDIGGER_DEVICE_REVIEW"] {
@@ -1818,6 +1837,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
              #selector(transferToDevice(_:)):
             return (mainWindowController?.currentSelectionURL() != nil)
                 && !(mainWindowController?.isConversionRunning ?? false)
+        case #selector(convertVideos(_:)):
+            // The sheet can be hidden while it works; this brings it back.
+            menuItem.title = mainWindowController?.model.hasVideosUnderWay == true ? "Show Videos…" : "Convert Videos…"
+            return true
         case #selector(cancelConversion(_:)):
             // Not during a SYNC: it has no cancel.
             return mainWindowController?.canCancelConversion ?? false
@@ -1947,6 +1970,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let transferItem = makeItem(title: "Transfer to Device…", action: #selector(transferToDevice(_:)), key: "t")
         transferItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(transferItem)
+        fileMenu.addItem(makeItem(title: "Convert Videos…", action: #selector(convertVideos(_:))))
         fileMenu.addItem(makeItem(title: "Cancel Conversion", action: #selector(cancelConversion(_:)), key: "."))
         fileMenuItem.submenu = fileMenu
 

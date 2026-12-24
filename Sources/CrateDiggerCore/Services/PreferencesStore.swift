@@ -27,6 +27,7 @@ public final class PreferencesStore {
         static let playerLayout = "cratedigger.ui.playerLayout"
         static let libraryFolderBookmarks = "cratedigger.library.folderBookmarks"
         static let outputDestinationBookmark = "cratedigger.conversion.outputBookmark"
+        static let videoFolderBookmark = "cratedigger.video.folderBookmark"
         static let externalDeviceProfiles = "cratedigger.externalDevices.profiles"
         static let lastConversionSelection = "cratedigger.conversion.lastSelection"
         static let customFFmpegPath = "cratedigger.tools.ffmpegPath"
@@ -219,6 +220,12 @@ public final class PreferencesStore {
                 defaults.removeObject(forKey: Key.cratesIndexFolderBookmark)
             }
         }
+    }
+
+    /// The Mac folder videos were last converted into.
+    public var savedVideoFolderBookmark: Data? {
+        get { defaults.data(forKey: Key.videoFolderBookmark) }
+        set { defaults.set(newValue, forKey: Key.videoFolderBookmark) }
     }
 
     // MARK: - Output destination bookmark

@@ -15,6 +15,7 @@ struct SourcesSidebar: View {
     @State private var newCrateName = ""
     @State private var targetedCrate: String? = nil
     @State private var targetedPlaylist: String? = nil
+    @State private var targetedDevice: MountedDevice.ID? = nil
     @State private var editTarget: SidebarEditTarget? = nil
     @State private var editText: String = ""
     @FocusState private var editFieldFocused: Bool
@@ -225,6 +226,10 @@ struct SourcesSidebar: View {
                                     action: { model.selectSource(.device(volumePath: device.volumeURL.path)) }
                                 )
                                 .lazyContextMenu {
+                                    if model.firmware(for: device) != nil {
+                                        Button("Send Videos…") { model.sendVideos(to: device) }
+                                        Divider()
+                                    }
                                     Button("Clean Up Mac Files…") { model.cleanUpMacFiles(device: device, scope: nil) }
                                         .disabled(!model.capabilities(for: device).contains(.appleDoubleSweep)
                                                   || model.isDeviceBusy)
@@ -251,6 +256,23 @@ struct SourcesSidebar: View {
                                     .padding(.leading, 36)
                                     .padding(.bottom, 6)
                                     .carbonTip("Copy \(queued) queued track\(queued == 1 ? "" : "s") onto \(device.name)")
+                                }
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(targetedDevice == device.id ? theme.cyan : Color.clear, lineWidth: 1.5)
+                            )
+                            .animation(CarbonMotion.hover, value: targetedDevice == device.id)
+                            // Videos open the videos sheet; anything else goes
+                            // to the Prep Crate, as a drop on the window does.
+                            .dropDestination(for: URL.self) { urls, _ in
+                                model.dropFiles(urls, on: device)
+                                return true
+                            } isTargeted: { targeted in
+                                if targeted {
+                                    targetedDevice = device.id
+                                } else if targetedDevice == device.id {
+                                    targetedDevice = nil
                                 }
                             }
                         }

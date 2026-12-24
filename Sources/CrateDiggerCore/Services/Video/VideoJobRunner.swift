@@ -19,6 +19,15 @@ public enum VideoTarget: Sendable {
         return try VideoDestination(for: details, playerPathPrefix: prefix)
     }
 
+    /// Why converted videos can't go into `folder`; nil when they can.
+    public static func folderProblem(_ folder: URL) -> String? {
+        if VideoJobRunner.isOnPlayer(folder) { return VideoError.folderIsOnIPod.errorDescription }
+        guard FileManager.default.isWritableFile(atPath: folder.path) else {
+            return "CrateDigger can't write to \(folder.lastPathComponent). Choose another folder."
+        }
+        return nil
+    }
+
     /// What is at a video's place now, for the sheet: ours may be replaced
     /// when the owner ticks it, anything else on a player stays. In a Mac
     /// folder no journal says who made a file, so whatever is there is the
@@ -172,7 +181,7 @@ public struct VideoJobRunner: Sendable {
 
     /// Whether `folder` is on an iPod or another Rockbox player: those are
     /// written through the door alone. Looks, and writes nothing.
-    private static func isOnPlayer(_ folder: URL) -> Bool {
+    static func isOnPlayer(_ folder: URL) -> Bool {
         let volume = try? folder.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeURLKey]).volume
         return volume.map(isPlayer) ?? false
     }

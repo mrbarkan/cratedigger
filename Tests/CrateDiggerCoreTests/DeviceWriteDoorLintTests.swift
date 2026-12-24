@@ -107,6 +107,8 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "a video the owner ticked to replace, in the Mac folder they chose, goes to the Trash"),
         ("Video/VideoJobRunner.swift", "try files.moveItem(at: file, to: destination)",
          "moves the finished video from staging into the Mac folder the owner chose"),
+        ("ExternalDevices/VideosSheetController.swift", "try? FileManager.default.removeItem(at: stagingRoot)",
+         "removes a video run's staging folder, always made in the Mac's temporary folder"),
         // Covers: a device run passes DeviceTransferDoor.writeCover; only an
         // ordinary conversion's cover takes this default.
         ("Services/FolderCoverArtWriter.swift", "try data.write(to: destination, options: .atomic)",

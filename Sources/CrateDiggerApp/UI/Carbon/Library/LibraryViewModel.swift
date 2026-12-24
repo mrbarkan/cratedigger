@@ -67,6 +67,9 @@ struct ConversionProgressSnapshot: Equatable, Sendable {
     var jobsTotal: Int
     var currentFilename: String?
     var isRunning: Bool
+    /// How far the current file is, 0 to 1, where that is known (videos,
+    /// which can take an hour each).
+    var partOfCurrent: Double = 0
     /// When the run began, so elapsed time and speed can be *measured* rather
     /// than displayed as a made-up constant. Nil for progress that never started.
     var startedAt: Date?
@@ -1372,6 +1375,11 @@ final class LibraryViewModel: ObservableObject {
     /// The Artist Pictures sheet to present, for this profile. One-shot:
     /// `LibraryPresentations` presents it and clears it.
     @Published var artistPicturesRequest: UUID?
+    /// The videos being chosen, converted or reported on (`+Videos`). It
+    /// outlives its sheet, which can be hidden while a conversion runs.
+    var videosSheet: VideosSheetModel?
+    /// Present `videosSheet`. One-shot.
+    @Published var videosSheetRequested = false
     /// The in-flight FIX TAGS run, so it can be cancelled — a whole-library
     /// selection is thousands of ffprobe reads and there was no way out.
     var metadataRepairTask: Task<Void, Never>?

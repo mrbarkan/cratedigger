@@ -78,6 +78,20 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 ArtistPicturesSheetController.present(profileID: profileID, library: model, from: host)
             }
+            // Convert Videos (File menu, a device's Send Videos…, videos
+            // dropped on a device), and again by itself with the report when
+            // the sheet was hidden during the run. One-shot.
+            .onChange(of: model.videosSheetRequested) { requested in
+                guard requested else { return }
+                model.videosSheetRequested = false
+                // An hour later the app may have no key window.
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("Convert Videos has no window to present from")
+                    return
+                }
+                VideosSheetController.present(model: model, from: host)
+            }
             // Edit Artist (the artist page's EDIT…, Choose Default…): an
             // AppKit sheet on the key window, from here so it opens in the
             // compact player too. One-shot.

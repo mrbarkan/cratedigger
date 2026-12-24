@@ -49,6 +49,13 @@ public struct VideoConversionPlan: Equatable, Sendable {
     /// The filters an ffmpeg may lack that this plan could use.
     static let toneFilters: Set<String> = ["zscale", "tonemap"]
 
+    /// The size to expect before any tool has looked at the source, for a list
+    /// the owner is still changing. Throws what no conversion could mend.
+    public static func estimatedBytes(for source: VideoSourceInfo, choices: VideoChoices) throws -> Int64 {
+        try VideoConversionPlan(source: source, choices: choices, pictureIsProven: false,
+                                filters: toneFilters.union(["overlay", "subtitles"])).estimatedBytes
+    }
+
     /// `pictureIsProven`: every header check passed, so the picture may be
     /// copied. `filters`: what this ffmpeg can do. Throws when no conversion
     /// could give a file the player takes.

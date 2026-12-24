@@ -260,6 +260,43 @@ The DEVICES reminder "NEXT ON IPOD · UPDATE ART CACHE" now clears as soon as
 art (it notes the date then), so an iPod whose clock was never set clears it
 too.
 
+### M14. One episode and one music video
+
+**Gates:** sending more videos than these. There is no switch for it: Send
+Videos... is there for any iPod whose PodBox plays video, so keep to these two
+until this check says go. **Changes the iPod:** adds up to two videos and
+their posters, in `/TV Shows` and `/Music Videos`.
+
+1. Pick one TV episode and one music video from your Mac, a few minutes long
+   if you can, with sound you would notice being late (someone talking, a
+   drummer).
+2. In the sidebar, right-click the iPod and choose **Send Videos...** (or drop
+   the two files on the iPod's name). Check the kind, the show, season and
+   episode, and the artist. Leave **Size** on **Small** and press **Send to**
+   your iPod.
+3. When the report shows, press **Eject**, restart the iPod and give it a
+   minute to go through its files.
+4. On the iPod, find the episode under TV Shows and the music video under
+   Music Videos. Look at the poster. Play each from the start, jump to near
+   the end, and watch the sound against the picture in both places.
+5. Leave the episode in the middle, play a song, then open the episode again.
+6. Do steps 2 to 5 once more with **Size** on **Large**, ticking **Replace
+   it** on both.
+7. In Terminal, `ls -laR "/Volumes/IPOD/TV Shows" "/Volumes/IPOD/Music Videos"`.
+
+**Go:** both sizes are on the right shelf with the right names; the poster
+shows (an episode has one only if a picture came with it on the Mac: PodBox
+uses one poster per show); the sound is in step at the start and near the end;
+the episode carries on where you left it; there is no `._` file in either
+folder.
+
+**Stop:** a video is missing, will not open, stutters, runs out of step, or
+restarts the iPod. Note which size and which file, and send no more videos.
+
+**Undo:** delete the two videos and their `.jpg` files from those two folders,
+then eject. CrateDigger keeps no copy of a video it wrote to the iPod: your
+original on the Mac was never touched.
+
 ---
 
 ## Part 2: the checks for things not built yet

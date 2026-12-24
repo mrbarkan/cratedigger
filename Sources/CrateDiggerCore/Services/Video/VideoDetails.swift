@@ -43,6 +43,20 @@ public struct VideoDetails: Equatable, Codable, Sendable {
         self.artist = artist
     }
 
+    /// These details as another kind: guessed again for it, with whatever the
+    /// owner had typed kept.
+    public func changed(to kind: VideoKind, for info: VideoSourceInfo) -> VideoDetails {
+        let before = VideoGuess.details(for: info, as: self.kind)
+        var changed = VideoGuess.details(for: info, as: kind)
+        if title != before.title { changed.title = title }
+        if year != before.year { changed.year = year }
+        if show != before.show { changed.show = show }
+        if season != before.season { changed.season = season }
+        if episode != before.episode { changed.episode = episode }
+        if artist != before.artist { changed.artist = artist }
+        return changed
+    }
+
     /// ffmpeg's names for the MP4 tags.
     var metadata: [(name: String, value: String)] {
         var tags: [(String, String?)] = [("media_type", "\(kind.mediaType)"), ("title", title),
@@ -68,7 +82,8 @@ public enum VideoGuess {
     /// Longer than nearly every music video, shorter than an episode.
     static let longestMusicVideo: Double = 12 * 60
 
-    public static func details(for info: VideoSourceInfo) -> VideoDetails {
+    /// `wanted`: the kind the owner chose, which then needs no guess.
+    public static func details(for info: VideoSourceInfo, as wanted: VideoKind? = nil) -> VideoDetails {
         let stem = info.url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
         let folders = Array(info.url.deletingLastPathComponent().pathComponents.dropFirst().reversed())
         let name = cleanedName(stem)
@@ -78,7 +93,9 @@ public enum VideoGuess {
         let season = folders.prefix(2).lazy.compactMap(seasonFolder).first
 
         let kind: VideoKind
-        if let tagged = VideoKind(mediaType: info.tags["media_type"]) {
+        if let wanted {
+            kind = wanted
+        } else if let tagged = VideoKind(mediaType: info.tags["media_type"]) {
             kind = tagged
         } else if !tag("show").isEmpty || episode != nil {
             kind = .tvShow

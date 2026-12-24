@@ -249,6 +249,14 @@ public struct DeviceFirmware: Equatable, Sendable {
         return nil
     }
 
+    /// `videoNotice` for a device whose probe may have found no Rockbox at all.
+    public static func videoNotice(for firmware: DeviceFirmware?) -> String? {
+        guard let firmware else {
+            return "Videos need an iPod that runs PodBox, which this device does not. You can still convert them to a folder on this Mac"
+        }
+        return firmware.videoNotice
+    }
+
     private static func formatBuildDate(_ components: DateComponents) -> String? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
