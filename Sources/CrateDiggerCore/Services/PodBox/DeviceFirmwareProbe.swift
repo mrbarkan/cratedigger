@@ -18,9 +18,14 @@ public enum DeviceFirmwareProbe {
     static let playlistControlCap = 4 * 1024
     static let playerNameCap = 4 * 1024
 
-    /// Opens nothing for writing and holds no handle past its return. nil = no `.rockbox` folder.
-    public static func probe(volumeRoot: URL, fileManager: FileManager = .default) -> DeviceFirmware? {
-        let rockbox = volumeRoot.appendingPathComponent(".rockbox", isDirectory: true)
+    /// Opens nothing for writing and holds no handle past its return. nil = no
+    /// such folder. `folderName` is a firmware folder in the volume root: for
+    /// any but the live `.rockbox`, what lies outside the folder (the player's
+    /// playlists, `.scrobbler.log`) says nothing about it and is not read.
+    public static func probe(volumeRoot: URL, folderName: String = ".rockbox",
+                             fileManager: FileManager = .default) -> DeviceFirmware? {
+        let rockbox = volumeRoot.appendingPathComponent(folderName, isDirectory: true)
+        let isLive = DeviceWritePolicy.key(forRelativePath: folderName) == ".rockbox"
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: rockbox.path, isDirectory: &isDirectory),
               isDirectory.boolValue
@@ -58,7 +63,7 @@ public enum DeviceFirmwareProbe {
                                   isUnreadable: configText == nil && exists(configName))
 
         var playerLines: [String] = []
-        if let directory = config.playlistDirectory,
+        if isLive, let directory = config.playlistDirectory,
            let playlist = firstPlayerPlaylist(in: volumeRoot, relativeFolder: directory, fileManager: fileManager),
            let body = readCapped(playlist, cap: playerFileCap, fileManager: fileManager) {
             playerLines += lines(String(decoding: body, as: UTF8.self))
@@ -73,7 +78,8 @@ public enum DeviceFirmwareProbe {
         let unreadable = text("library/cache/unreadable.txt", cap: unreadableCap)
             .map(appleDoubleCount(unreadableText:)) ?? 0
 
-        let scrobblerLog = fileManager.fileExists(atPath: volumeRoot.appendingPathComponent(".scrobbler.log").path)
+        let scrobblerLog = isLive
+            && fileManager.fileExists(atPath: volumeRoot.appendingPathComponent(".scrobbler.log").path)
 
         return DeviceFirmware(flavour: flavour, layout: layout, build: build, config: config,
                               playerPathPrefix: playerPathPrefix(fromPlayerLines: playerLines),

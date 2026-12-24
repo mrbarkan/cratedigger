@@ -69,7 +69,6 @@ public struct AppleDoubleSweeper {
     /// File systems that keep attributes in `._` files (`statfs` type names).
     public static let sweptFileSystems: Set<String> = ["msdos", "exfat"]
 
-    private static let deniedKeys = Set(DeviceWritePolicy.deniedTrees.map { DeviceWritePolicy.key(forRelativePath: $0) })
     private static let twinPrefix = "._"
     /// The AppleDouble delete rule does not depend on the music folder.
     private static let policy = DeviceWritePolicy(musicSubpath: "")
@@ -138,7 +137,7 @@ public struct AppleDoubleSweeper {
     public static func folders(under folder: URL) -> [URL] {
         var result: [URL] = [folder]
         guard let names = entryNames(inFolder: folder.path) else { return result }
-        for name in names.sorted() where !deniedKeys.contains(DeviceWritePolicy.key(forRelativePath: name)) {
+        for name in names.sorted() where !DeviceWritePolicy.isDenied(component: name) {
             let child = folder.appendingPathComponent(name, isDirectory: true)
             var info = stat()
             guard lstat(child.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { continue }
@@ -189,9 +188,7 @@ public struct AppleDoubleSweeper {
     }
 
     private static func isDenied(_ relativePath: String) -> Bool {
-        relativePath.split(separator: "/").contains {
-            deniedKeys.contains(DeviceWritePolicy.key(forRelativePath: String($0)))
-        }
+        relativePath.split(separator: "/").contains { DeviceWritePolicy.isDenied(component: String($0)) }
     }
 
     /// Every name in a folder, `._` files included. Foundation's
@@ -249,7 +246,7 @@ public struct AppleDoubleSweeper {
                     consider(name: name, relative: relative, path: path, info: info)
                 }
                 // Never into the player's trees, at any depth (as the policy), and never through a symlink.
-                if recursive, isFolder, !AppleDoubleSweeper.deniedKeys.contains(DeviceWritePolicy.key(forRelativePath: name)) {
+                if recursive, isFolder, !DeviceWritePolicy.isDenied(component: name) {
                     visit(relative, recursive: true)
                 }
             }

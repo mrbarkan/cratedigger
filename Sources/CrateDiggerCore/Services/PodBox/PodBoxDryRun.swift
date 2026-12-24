@@ -121,8 +121,6 @@ public enum PodBoxDryRun {
         -> (nonASCII: [(String, String)], odd: [String]) {
         var nonASCII: [(String, String)] = []
         var odd: [String] = []
-        let deniedKeys = Set(DeviceWritePolicy.deniedTrees.map { DeviceWritePolicy.key(forRelativePath: $0) })
-
         func visit(_ relative: String) {
             let path = relative.isEmpty ? volumeRoot.path : volumeRoot.path + "/" + relative
             guard let entries = AppleDoubleSweeper.entryNames(inFolder: path) else { return }
@@ -137,7 +135,7 @@ public enum PodBoxDryRun {
                 if name.hasSuffix(".") || name.contains(where: { oddCharacters.contains($0) }) {
                     odd.append(child)
                 }
-                if isFolder, !deniedKeys.contains(DeviceWritePolicy.key(forRelativePath: name)) {
+                if isFolder, !DeviceWritePolicy.isDenied(component: name) {
                     visit(child)
                 }
             }

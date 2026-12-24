@@ -69,6 +69,30 @@ final class DeviceWritePolicyTests: XCTestCase {
         }
     }
 
+    /// A firmware folder CrateDigger parks or builds, and one the owner set
+    /// aside, is as protected as the live one.
+    func testDeniesEveryNameBeginningWithDotRockbox() {
+        for folder in [".rockbox-cd-new", ".rockbox-cd-podbox-261113", ".ROCKBOX-old-2026", ".rockbox_backup2"] {
+            for tree in [folder, "Music/\(folder)"] {
+                for music in ["Music", ""] {
+                    let policy = DeviceWritePolicy(musicSubpath: music, enabledRoles: allRoles)
+                    for role in allRoles {
+                        assertDenied("\(tree)/x.mp3", role, policy: policy)
+                    }
+                    for reason in allReasons {
+                        XCTAssertFalse(deleteAllowed("\(tree)/x.mp3", reason, policy: policy), "\(tree) \(reason)")
+                        XCTAssertFalse(deleteAllowed("\(tree)/._x.mp3", reason, policy: policy), "\(tree) \(reason)")
+                    }
+                }
+            }
+            XCTAssertTrue(DeviceWritePolicy.isDenied(component: folder), folder)
+        }
+        for folder in [".rock", "Rockbox"] {
+            XCTAssertFalse(DeviceWritePolicy.isDenied(component: folder), folder)
+            assertAllowed("Music/\(folder)/x.mp3", .audio)
+        }
+    }
+
     func testAllowsNamesAboveTheBMP() {
         assertAllowed("Music/\u{20000}/Prince \u{1F49C}/01 \u{1F3B8}.mp3", .audio)
     }

@@ -34,6 +34,15 @@ final class AppleDoubleSweeperTests: XCTestCase {
                        "never into the player's trees")
     }
 
+    func testNeverEntersAParkedFirmwareFolder() throws {
+        try addTwin(".rockbox-cd-x/._01.m4a")
+        try addTwin("Music/.rockbox-cd-x/._01.m4a")
+        XCTAssertEqual(plan().candidates, [])
+        XCTAssertEqual(plan(scope: [".rockbox-cd-x", "Music/.rockbox-cd-x"]).candidates, [])
+        XCTAssertEqual(AppleDoubleSweeper.folders(under: iPod.root)
+            .filter { $0.lastPathComponent == ".rockbox-cd-x" }, [])
+    }
+
     func testCleanupFoldersAreTheTracksOwnNeverAWiderAncestor() {
         func u(_ p: String) -> URL { URL(fileURLWithPath: p, isDirectory: true) }
         func paths(_ folders: [URL]) -> [String] { AppleDoubleSweeper.cleanupFolders(forTrackFolders: folders).map(\.path) }

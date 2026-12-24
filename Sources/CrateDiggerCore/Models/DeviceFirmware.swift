@@ -320,6 +320,6 @@ public struct DeviceCapabilities: OptionSet, Sendable {
     private static func isInDeniedTree(_ relativePath: String) -> Bool {
         guard let first = DeviceWritePolicy.key(forRelativePath: relativePath).split(separator: "/").first
         else { return false }
-        return DeviceWritePolicy.deniedTrees.contains { DeviceWritePolicy.key(forRelativePath: $0) == first }
+        return DeviceWritePolicy.isDenied(component: String(first))
     }
 }

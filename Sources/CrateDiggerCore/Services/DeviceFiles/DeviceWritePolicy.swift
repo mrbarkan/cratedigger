@@ -53,6 +53,7 @@ public enum DeviceWritePolicyError: Error, Equatable, LocalizedError {
 /// different file on the device than it does here (`.rockbox.`, `ROCKBO~1`).
 public struct DeviceWritePolicy: Sendable {
     /// Folders that are never written or deleted in, whatever the profile says.
+    /// Ask `isDenied(component:)`, which also covers every `.rockbox…` name.
     public static let deniedTrees = [
         ".rockbox", ".rockbox_backup", ".backup", "iPod_Control", ".Trashes", ".Spotlight-V100", ".fseventsd",
     ]
@@ -70,6 +71,9 @@ public struct DeviceWritePolicy: Sendable {
     ])
 
     private static let deniedKeys = Set(deniedTrees.map(componentKey))
+    /// Any name beginning with this is a firmware folder: the live one, a
+    /// parked one, one being built, or a copy the owner set aside.
+    private static let firmwarePrefix = ".rockbox"
     private static let tempSuffix = ".cdtmp"
 
     public let musicSubpath: String
@@ -92,6 +96,12 @@ public struct DeviceWritePolicy: Sendable {
     }
 
     // MARK: - Checks
+
+    /// Whether a folder or file of this name belongs to the player.
+    public static func isDenied(component: String) -> Bool {
+        let key = componentKey(component)
+        return deniedKeys.contains(key) || key.hasPrefix(firmwarePrefix)
+    }
 
     public func checkWrite(_ relativePath: String, role: DeviceFileRole) throws {
         let keys = try Self.validatedKeys(relativePath)
@@ -215,7 +225,7 @@ public struct DeviceWritePolicy: Sendable {
     /// refused too: odd, and not worth being wrong about), and the root
     /// `.scrobbler.log`.
     private static func refuseProtected(_ keys: [String]) throws {
-        if let denied = keys.first(where: { deniedKeys.contains($0) }) {
+        if let denied = keys.first(where: { isDenied(component: $0) }) {
             throw DeviceWritePolicyError.forbidden("\(denied) belongs to the player")
         }
         if keys == [scrobblerLogKey] {

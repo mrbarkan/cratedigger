@@ -81,6 +81,14 @@ final class PodBoxDryRunTests: XCTestCase {
         XCTAssertFalse(text.contains("Music/Odd/Fine.m4a"), text)
     }
 
+    func testDryRunDoesNotEnterAParkedFirmwareFolder() throws {
+        try iPod.addFile("Music/.rockbox-cd-x/What?.m4a", Data("x".utf8))
+        try iPod.addFile("Music/.rockbox-cd-x/._What?.m4a", FakeIPod.appleDoubleBytes())
+        let text = report()
+        XCTAssertTrue(text.contains("3 Mac metadata files would be removed"), text)
+        XCTAssertFalse(text.contains("What?"), text)
+    }
+
     func testNoRockboxSaysSo() throws {
         let plain = try FakeIPod(flavour: .noRockbox)
         let text = PodBoxDryRun.report(volumeRoot: plain.root, musicSubpath: "Music", fileSystemType: { _ in "msdos" })
