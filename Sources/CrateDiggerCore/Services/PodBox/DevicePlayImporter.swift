@@ -38,6 +38,19 @@ public struct DevicePlayImportPlan: Sendable, Equatable {
     public var playCount: Int { items.filter(\.isPlay).count }
     public var skipCount: Int { items.count - playCount }
     public var trackCount: Int { Set(items.map(\.libraryPath)).count }
+
+    /// The plan without the plays whose library file has moved or left since
+    /// it was made: those join `unmatched`, so they are offered again. Ask
+    /// right before `apply`, which would count them for a path nothing has.
+    /// `isInLibrary` gets a `ListeningStore.key(for:)`.
+    public func leavingOutMovedTracks(isInLibrary: (String) -> Bool) -> DevicePlayImportPlan {
+        let gone = items.filter { !isInLibrary($0.libraryPath) }
+        guard !gone.isEmpty else { return self }
+        return DevicePlayImportPlan(volumeUUID: volumeUUID, items: items.filter { isInLibrary($0.libraryPath) },
+                                    unmatched: unmatched + gone.map(\.entry), ambiguous: ambiguous,
+                                    alreadyImported: alreadyImported, notCounted: notCounted,
+                                    malformed: malformed, unreadFiles: unreadFiles)
+    }
 }
 
 public enum DevicePlayImportError: LocalizedError {
@@ -59,7 +72,7 @@ public enum DevicePlayImportError: LocalizedError {
 
 /// Brings plays and skips back from a player's log into `ListeningStore`.
 ///
-/// Plan, show it, then `apply`. Both `apply` and `undoLastImport` write
+/// Plan, show it, then `apply` what `leavingOutMovedTracks` leaves of it. Both `apply` and `undoLastImport` write
 /// listening history, so the caller first passes
 /// `guard !refuseWhileLibraryDisconnected()`.
 public enum DevicePlayImporter {

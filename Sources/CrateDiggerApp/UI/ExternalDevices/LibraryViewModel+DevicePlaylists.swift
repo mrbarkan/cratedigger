@@ -60,9 +60,10 @@ extension LibraryViewModel {
                                                   volumeRoot: volume, firmware: firmware, journal: journal,
                                                   volumeUUID: uuid)
             let now = DevicePlaylistPlanner.operations(of: plan, passedM7: passedM7)
-            let outcomes = now.operations.isEmpty ? [] : DeviceFileExecutor(
-                volumeRoot: volume, expectedVolumeUUID: uuid, policy: policy, journal: journal
-            ).apply(now.operations, sessionID: session)
+            let outcomes = now.operations.isEmpty ? [] : DevicePlaylistPlanner.apply(
+                now.operations, of: plan,
+                through: DeviceFileExecutor(volumeRoot: volume, expectedVolumeUUID: uuid, policy: policy, journal: journal),
+                sessionID: session)
             return (plan, now.operations, now.heldBack, outcomes)
         }.value
         if let refusal = plan.refusal {

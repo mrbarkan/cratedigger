@@ -148,11 +148,20 @@ public final class DeviceWriteJournal: @unchecked Sendable {
         ownedRecords(role: .audio, volumeUUID: volumeUUID)
     }
 
-    /// Which library track each of those was a copy of: device key to library path.
+    /// Which library track the last audio file written at each path was a copy
+    /// of: device key to library path. A path whose file has been deleted
+    /// since is in it too, since a play of that file may still wait in the
+    /// player's log. No proof that anything is on the device, or ours.
     public func libraryPathHints(volumeUUID: String?) -> [String: String] {
-        Dictionary(ownedAudioRecords(volumeUUID: volumeUUID).compactMap { record in
-            record.libraryPath.map { (record.relativeKey, $0) }
-        }, uniquingKeysWith: { first, _ in first })
+        lock.lock()
+        defer { lock.unlock() }
+        return historyByKey.compactMapValues { history in
+            history.last {
+                let record = allRecords[$0]
+                return record.role == DeviceFileRole.audio.rawValue && record.kind != .deleted
+                    && Self.sameVolume(record.volumeUUID, volumeUUID)
+            }.flatMap { allRecords[$0].libraryPath }
+        }
     }
 
     /// Every record, in the order written (temp intents included).

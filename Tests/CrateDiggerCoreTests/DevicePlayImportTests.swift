@@ -90,6 +90,48 @@ final class DevicePlayResolverTests: XCTestCase {
         XCTAssertEqual(resolver(catalog: [device], library: [zebra, other])
             .match(devicePath: "/<HDD0>/Music/Zebra.mp3", lengthMS: 0), .matched(zebra))
     }
+
+    func testALooseSingleOfAnotherLengthIsAnotherRecording() {
+        let lecture = song("/Volumes/IPOD/Music/Lecture/Track 01.mp3", title: "Track 01", album: "", seconds: 3600)
+        let other = song("/Lib/Other CD/Track 01.mp3", title: "Track 01", album: "", seconds: 180)
+        let resolver = resolver(catalog: [lecture], library: [other])
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/Lecture/Track 01.mp3", lengthMS: 3_600_000), .unmatched)
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/Lecture/Track 01.mp3", lengthMS: 0), .unmatched,
+                       "a playlist entry has no length, but the file does")
+    }
+
+    func testAFileReplacedInAnotherFormatIsStillFound() {
+        let device = song("/Volumes/IPOD/Music/X/Al/1.flac", title: "Zebra")
+        let zebra = song("/Lib/x.flac", title: "Zebra")
+        let resolver = resolver(catalog: [device], library: [zebra])
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/X/Al/1.mp3", lengthMS: 291_000), .matched(zebra))
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/X/Al/1.mp3", lengthMS: 200_000), .unmatched)
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/X/Al/2.mp3", lengthMS: 291_000), .unmatched)
+    }
+
+    func testAFileGoneFromTheDeviceIsTheOneTheJournalSent() {
+        let zebra = song("/Lib/x.flac", title: "Zebra")
+        let key = DeviceWritePolicy.key(forRelativePath: "Music/Old Folder/1.mp3")
+        let resolver = resolver(catalog: [zebraOnDevice], library: [zebra], hints: [key: "/Lib/x.flac"])
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/Old Folder/1.mp3", lengthMS: 291_757), .matched(zebra))
+        XCTAssertEqual(resolver.match(devicePath: "/<HDD0>/Music/Old Folder/1.mp3", lengthMS: 200_000), .unmatched)
+    }
+
+    /// Alone on the device it is X's album; in the library it is Various Artists'.
+    func testATrackOfACompilationSentAloneIsFoundByTheJournal() {
+        let device = song("/Volumes/IPOD/Music/X/Comp/1.m4a", title: "One", artist: "X", album: "Comp")
+        let one = song("/Lib/Comp/1.flac", title: "One", artist: "X", album: "Comp")
+        let two = song("/Lib/Comp/2.flac", title: "Two", artist: "Y", album: "Comp", number: 2)
+        let key = DeviceWritePolicy.key(forRelativePath: "Music/X/Comp/1.m4a")
+        func match(_ hints: [String: String], lengthMS: Int = 291_757) -> DevicePlayMatch {
+            resolver(catalog: [device], library: [one, two], hints: hints)
+                .match(devicePath: "/<HDD0>/Music/X/Comp/1.m4a", lengthMS: lengthMS)
+        }
+        XCTAssertEqual(match([:]), .unmatched)
+        XCTAssertEqual(match([key: "/Lib/Comp/1.flac"]), .matched(one))
+        XCTAssertEqual(match([key: "/Lib/Comp/1.flac"], lengthMS: 100_000), .unmatched)
+        XCTAssertEqual(match([key: "/Lib/Comp/2.flac"]), .unmatched, "another title")
+    }
 }
 
 final class DevicePlayImportTests: XCTestCase {
@@ -274,6 +316,27 @@ final class DevicePlayImportTests: XCTestCase {
         XCTAssertNotNil(try DevicePlayImporter.apply(plan, to: store, ledger: &ledger, now: now))
         XCTAssertNil(try DevicePlayImporter.apply(plan, to: store, ledger: &ledger, now: now))
         XCTAssertEqual(store.stats(path: "/Lib/zebra.flac")?.playCount, 1)
+    }
+
+    func testAPlayWhoseFileMovedSinceThePreviewIsLeftForNextTime() throws {
+        try write(["\(dec1):291757:291757:\(zebraPath)", "\(dec2):200000:200000:\(norwayPath)"])
+        let made = try plan()
+        let moved = song("/New/zebra.flac", title: "Zebra")
+        let now = made.leavingOutMovedTracks { ["/New/zebra.flac", "/Lib/norway.flac"].contains($0) }
+        XCTAssertEqual(now.items.map(\.libraryPath), ["/Lib/norway.flac"])
+        XCTAssertEqual(now.unmatched.map(\.path), [zebraPath])
+
+        var ledger = ledger()
+        let batch = try DevicePlayImporter.apply(now, to: store(), ledger: &ledger, now: self.now)
+        XCTAssertNil(store().stats(path: "/Lib/zebra.flac"))
+        XCTAssertEqual(try plan(library: [moved, norway]).items.map(\.libraryPath), ["/New/zebra.flac"])
+
+        XCTAssertEqual(DevicePlayText.imported(batch, from: "IPOD", moved: 0).message,
+                       "Your listening history now has 1 play from IPOD. Undo Last Import… in the device's menu takes them back.")
+        XCTAssertTrue(DevicePlayText.imported(batch, from: "IPOD", moved: 1).message.hasSuffix(
+            " 1 line of the play log was left out, because its file moved or left your library while the preview was open. "
+                + "Choose Import Plays… again to count it."))
+        XCTAssertEqual(DevicePlayText.imported(nil, from: "IPOD", moved: 2).title, "No plays were imported")
     }
 
     func testARotatedCopyAndTheLiveLogCountOnce() throws {

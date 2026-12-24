@@ -67,7 +67,9 @@ extension LibraryViewModel {
                     let count = DevicePlayImporter.newPlayCount(log: log, ledger: ledger) {
                         known[entry.device.id].map {
                             DevicePlayResolver(catalog: $0, library: library, mountRoot: entry.device.volumeURL,
-                                               pathPrefix: entry.prefix)
+                                               pathPrefix: entry.prefix,
+                                               hints: DeviceWriteJournal.shared(profileID: entry.profile)
+                                                   .libraryPathHints(volumeUUID: entry.device.volumeUUID))
                         }
                     }
                     if count > 0 { states[entry.profile, default: .init()].newPlays = count }
@@ -130,14 +132,12 @@ extension LibraryViewModel {
                               message: "The crates folder changed while the preview was open. Choose Import Plays… again.")
             return
         }
+        let plan = withoutMovedTracks(request.plan)
         do {
-            let batch = try countDevicePlays(request.plan)
-            appAlert = .info(
-                title: "Plays imported",
-                message: batch.map {
-                    "\(DevicePlayText.counts(plays: $0.playCount, skips: $0.skipCount)) from \(request.deviceName) "
-                        + "are in your listening history. Undo Last Import… in the device's menu takes them back."
-                } ?? "These plays were already in your listening history, so nothing changed.")
+            let batch = try countDevicePlays(plan)
+            let text = DevicePlayText.imported(batch, from: request.deviceName,
+                                               moved: request.plan.items.count - plan.items.count)
+            appAlert = .info(title: text.title, message: text.message)
         } catch {
             reportPlayImportFailure(error, title: "The plays were not imported")
         }
@@ -161,7 +161,9 @@ extension LibraryViewModel {
         defer { isReadingDevice = false }
         let folder = cratesDirectoryURL
         let read = await readDevicePlays(device: device, profileID: profile.id, catalog: catalog)
-        guard let plan = read.plan else { return "Plays were not brought back. \(read.problem ?? "")" }
+        guard let plan = read.plan.map(withoutMovedTracks) else {
+            return "Plays were not brought back. \(read.problem ?? "")"
+        }
         guard folder.path == cratesDirectoryURL.path, !isLibraryDisconnected else {
             return "Plays were not brought back: the crates folder changed during the sync."
         }
@@ -206,6 +208,13 @@ extension LibraryViewModel {
                                               hints: journal.libraryPathHints(volumeUUID: uuid))
             return (DevicePlayImporter.plan(log: log, resolver: resolver, ledger: ledger, volumeUUID: uuid), nil)
         }.value
+    }
+
+    /// Files may have moved since the plan was made (Move Music Files, tags
+    /// saved with auto-organise on), and the history moved with them.
+    private func withoutMovedTracks(_ plan: DevicePlayImportPlan) -> DevicePlayImportPlan {
+        let store = currentTrackStore()
+        return plan.leavingOutMovedTracks { store.track(path: $0) != nil }
     }
 
     /// Writes the listening history. The caller has checked that the library

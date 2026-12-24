@@ -108,14 +108,18 @@ final class DevicePlaylistPlannerTests: XCTestCase {
     }
 
     @discardableResult
-    private func apply(_ plan: DevicePlaylistPlan, file: StaticString = #filePath, line: UInt = #line) -> [DeviceFileOutcome] {
+    private func apply(_ plan: DevicePlaylistPlan, passedM7: Bool = true, freeSpace: Int64 = 1 << 40,
+                       expecting: Set<String> = ["written", "deleted"],
+                       file: StaticString = #filePath, line: UInt = #line) -> [DeviceFileOutcome] {
         let policy = DevicePlaylistPlanner.policy(from: DeviceWritePolicy(musicSubpath: "Music"),
                                                   firmware: firmware())
-        let outcomes = DeviceFileExecutor(volumeRoot: iPod.root, expectedVolumeUUID: volume, policy: policy,
+        let executor = DeviceFileExecutor(volumeRoot: iPod.root, expectedVolumeUUID: volume, policy: policy,
                                           journal: journal, volumeUUID: { [volume] _ in volume },
-                                          freeSpace: { _ in 1 << 40 }, rootMustBeMountPoint: false)
-            .apply(plan.operations, sessionID: UUID())
-        XCTAssertTrue(outcomes.allSatisfy { [.written, .deleted].contains($0) }, "\(outcomes)", file: file, line: line)
+                                          freeSpace: { _ in freeSpace }, rootMustBeMountPoint: false)
+        let outcomes = DevicePlaylistPlanner.apply(
+            DevicePlaylistPlanner.operations(of: plan, passedM7: passedM7).operations, of: plan,
+            through: executor, sessionID: UUID())
+        XCTAssertTrue(outcomes.allSatisfy { expecting.contains("\($0)") }, "\(outcomes)", file: file, line: line)
         return outcomes
     }
 
@@ -200,6 +204,16 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         XCTAssertEqual(playlists, ["Pl.m3u8", "Trip.m3u8"])
     }
 
+    func testAListWhoseNewFileCannotBeWrittenKeepsItsOldOne() {
+        apply(plan([road], [road: [zebra]]))
+        let trip = KeptPlaylist(kind: .playlist, name: "Trip")
+        apply(plan([trip], [trip: [zebra]]), freeSpace: 1 << 20, expecting: ["refusedNoSpace"])
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road.m3u8"])
+
+        apply(plan([], [:]), freeSpace: 1 << 20)
+        XCTAssertEqual(playlists, ["Pl.m3u8"], "one no longer kept goes, room or not")
+    }
+
     func testARenameInCaseOnlyKeepsOneFile() {
         apply(plan([road], [road: [zebra]]))
         let kept = KeptPlaylist(kind: .playlist, name: "ROAD")
@@ -254,19 +268,61 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         let both = plan([road, crate], [road: [zebra], crate: [norway]])
         XCTAssertEqual(DevicePlaylistPlanner.operations(of: both, passedM7: true).operations.count, 2)
 
-        let first = DevicePlaylistPlanner.operations(of: both, passedM7: false)
-        XCTAssertEqual(first.heldBack, 1)
-        var one = both
-        one.operations = first.operations
-        apply(one)
+        XCTAssertEqual(DevicePlaylistPlanner.operations(of: both, passedM7: false).heldBack, 1)
+        apply(both, passedM7: false)
         XCTAssertEqual(playlists, ["Pl.m3u8", "Road.m3u8"])
 
         // It did not play: untick it and press again.
-        let undo = DevicePlaylistPlanner.operations(of: plan([], [:]), passedM7: false)
-        XCTAssertEqual(undo.heldBack, 0)
-        one.operations = undo.operations
-        apply(one)
+        let undo = plan([], [:])
+        XCTAssertEqual(DevicePlaylistPlanner.operations(of: undo, passedM7: false).heldBack, 0)
+        apply(undo, passedM7: false)
         XCTAssertEqual(playlists, ["Pl.m3u8"])
+    }
+
+    func testBeforeM7ARenameHeldBackKeepsItsOldFile() {
+        let lists = ["A", "B"].map { KeptPlaylist(kind: .playlist, name: $0) }
+        apply(plan(lists, [lists[0]: [zebra], lists[1]: [norway]]))
+        let renamed = ["A2", "B2"].map { KeptPlaylist(kind: .playlist, name: $0) }
+        apply(plan(renamed, [renamed[0]: [zebra], renamed[1]: [norway]]), passedM7: false)
+        XCTAssertEqual(playlists, ["A2.m3u8", "B.m3u8", "Pl.m3u8"])
+    }
+
+    /// It did not play: unticked, it goes whatever else is still held back.
+    func testBeforeM7AnUntickedListGoes() {
+        apply(plan([road], [road: [zebra]]))
+        let lists = ["C", "D"].map { KeptPlaylist(kind: .playlist, name: $0) }
+        apply(plan(lists, [lists[0]: [norway], lists[1]: [norway]]), passedM7: false)
+        XCTAssertEqual(playlists, ["C.m3u8", "Pl.m3u8"])
+    }
+
+    // MARK: Finding the files
+
+    func testALooseSingleOfAnotherLengthIsNotTheTrack() {
+        func path(seconds: Double) -> String? {
+            let device = song(iPod.root.appendingPathComponent("Music/Lecture/Track 01.mp3").path, title: "Track 01",
+                              album: "", seconds: 3600)
+            let track = song("/Lib/Other CD/Track 01.mp3", title: "Track 01", album: "", seconds: seconds)
+            return DeviceTrackLocator(catalog: [device], library: [track], mountRoot: iPod.root, hints: [:]).path(for: track)
+        }
+        XCTAssertNil(path(seconds: 180))
+        XCTAssertEqual(path(seconds: 3601), "Music/Lecture/Track 01.mp3")
+    }
+
+    func testATrackSentAloneFromACompilationIsFoundByTheJournal() {
+        func track(_ path: String, _ title: String, by artist: String, _ number: Int) -> LoadedTrack {
+            LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: path), title: title, artist: artist, album: "Comp",
+                                          durationSeconds: 200, trackNumber: number),
+                        metadata: ConversionMetadata(title: title, artist: artist, album: "Comp", trackNumber: number))
+        }
+        let device = track(iPod.root.appendingPathComponent("Music/X/Comp/1.m4a").path, "One", by: "X", 1)
+        let one = track("/Lib/Comp/1.flac", "One", by: "X", 1), two = track("/Lib/Comp/2.flac", "Two", by: "Y", 2)
+        func path(_ hints: [String: String], for wanted: LoadedTrack) -> String? {
+            DeviceTrackLocator(catalog: [device], library: [one, two], mountRoot: iPod.root, hints: hints).path(for: wanted)
+        }
+        let key = DeviceWritePolicy.key(forRelativePath: "Music/X/Comp/1.m4a")
+        XCTAssertNil(path([:], for: one))
+        XCTAssertEqual(path([key: "/Lib/Comp/1.flac"], for: one), "Music/X/Comp/1.m4a")
+        XCTAssertNil(path([key: "/Lib/Comp/2.flac"], for: two), "another title")
     }
 
     func testThePlayersOwnAreTheOnesWeDidNotWrite() throws {

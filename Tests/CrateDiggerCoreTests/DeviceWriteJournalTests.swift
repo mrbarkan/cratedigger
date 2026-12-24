@@ -159,13 +159,16 @@ final class DeviceWriteJournalTests: XCTestCase {
                          volumeUUID: volume, sessionID: session)
     }
 
-    func testHintsAreTheAudioFilesStillOurs() throws {
+    func testHintsNameTheLastFileWrittenAtEachPathDeletedOrNot() throws {
         let j = journal()
         try j.append([audio("Music/A/1.m4a", from: "/Lib/1.flac"), audio("Music/A/2.m4a", from: "/Lib/2.flac"),
-                      audio("Music/A/2.m4a", from: nil, .deleted), audio("Music/A/3.m4a", from: nil),
+                      DeviceFileRecord(relativePath: "Music/A/2.m4a", kind: .deleted, role: "userReplace",
+                                       volumeUUID: "VOL", sessionID: session),
+                      audio("Music/A/3.m4a", from: "/Lib/old.flac"), audio("Music/A/3.m4a", from: nil, .replaced),
                       audio("Music/A/4.m4a", from: "/Lib/4.flac", volume: "OTHER"),
                       record("Music/A/cover.jpg", .created)])
-        XCTAssertEqual(j.libraryPathHints(volumeUUID: "VOL"), ["music/a/1.m4a": "/Lib/1.flac"])
+        XCTAssertEqual(j.libraryPathHints(volumeUUID: "VOL"),
+                       ["music/a/1.m4a": "/Lib/1.flac", "music/a/2.m4a": "/Lib/2.flac"])
         XCTAssertEqual(Set(j.ownedAudioRecords(volumeUUID: "VOL").map(\.relativePath)), ["Music/A/1.m4a", "Music/A/3.m4a"])
     }
 

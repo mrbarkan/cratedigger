@@ -5,8 +5,11 @@ import Foundation
 public struct DevicePlaylistPlan: Sendable {
     /// Why nothing can be written at all, or nil.
     public var refusal: String?
-    /// Removals first. A file that already reads as it should is not listed.
+    /// Writes first. A file that already reads as it should is not listed.
     public var operations: [DeviceFileOperation] = []
+    /// For the removal of a list's old file, the writes that may take its
+    /// place, by path. The old file goes only once they have all landed.
+    var replacements: [String: Set<String>] = [:]
     /// Tracks left out because they are not on the device.
     public var missing: [KeptPlaylist: Int] = [:]
     /// No longer in the library under that name: what is on the device stays.
@@ -52,18 +55,37 @@ public enum DevicePlaylistPlanner {
         return passedM7 || pressed ? nil : waitsForM7
     }
 
-    /// What to carry out of `plan` now. Until M7 has passed that is the
-    /// removals (only ever of our own files) and the first playlist.
+    /// What to carry out of `plan` now. Until M7 has passed that is the first
+    /// playlist, and the removals (only ever of our own files) that do not
+    /// wait for one held back.
     public static func operations(of plan: DevicePlaylistPlan,
                                   passedM7: Bool) -> (operations: [DeviceFileOperation], heldBack: Int) {
         guard !passedM7 else { return (plan.operations, 0) }
-        var writes = 0
+        let first = plan.operations.first(where: isWrite)?.relativePath
         let now = plan.operations.filter { operation in
-            guard case .write = operation else { return true }
-            writes += 1
-            return writes == 1
+            if isWrite(operation) { return operation.relativePath == first }
+            return (plan.replacements[operation.relativePath] ?? []).allSatisfy { $0 == first }
         }
         return (now, plan.operations.count - now.count)
+    }
+
+    /// Carries out `operations` of `plan`: the writes, then the removals,
+    /// without those of old files whose replacement did not land. One outcome
+    /// for each operation tried.
+    public static func apply(_ operations: [DeviceFileOperation], of plan: DevicePlaylistPlan,
+                             through executor: DeviceFileExecutor, sessionID: UUID) -> [DeviceFileOutcome] {
+        let writes = operations.filter(isWrite)
+        let outcomes = executor.apply(writes, sessionID: sessionID)
+        let landed = Set(zip(writes, outcomes).filter { [.written, .unchanged].contains($0.1) }.map(\.0.relativePath))
+        let removals = operations.filter { operation in
+            !isWrite(operation) && (plan.replacements[operation.relativePath] ?? []).isSubset(of: landed)
+        }
+        return outcomes + executor.apply(removals, sessionID: sessionID)
+    }
+
+    private static func isWrite(_ operation: DeviceFileOperation) -> Bool {
+        if case .write = operation { return true }
+        return false
     }
 
     /// The playlists on the device that are not CrateDigger's: made on the
@@ -137,7 +159,8 @@ public enum DevicePlaylistPlanner {
         let keptSubjects = Set(kept.map(subject))
         let locator = DeviceTrackLocator(catalog: catalog, library: library + tracks.values.joined(),
                                          mountRoot: volumeRoot, hints: journal.libraryPathHints(volumeUUID: volumeUUID))
-        var writes: [DeviceFileOperation] = []
+        let owners = Set(ours.values.compactMap(\.record.subject))
+        var writes: [(list: KeptPlaylist, path: String, entries: [String])] = []
         var planned = Set<String>() // file names
         var written = Set<String>()
         var emptied = Set<String>()
@@ -175,8 +198,9 @@ public enum DevicePlaylistPlanner {
             planned.insert(name)
             written.insert(subject(list))
             if PodBoxPlaylistReader.contents(of: volumeRoot.appendingPathComponent(path(name))) != data {
-                writes.append(.write(relativePath: path(name), role: .playlist, contents: .data(data),
-                                     subject: subject(list)))
+                plan.operations.append(.write(relativePath: path(name), role: .playlist, contents: .data(data),
+                                              subject: subject(list)))
+                writes.append((list, path(name), PodBoxPlaylistReader.paths(in: data)))
             }
             if found.count > entryLimit(firmware) { plan.overLimit[list] = found.count - entryLimit(firmware) }
         }
@@ -185,14 +209,22 @@ public enum DevicePlaylistPlanner {
         for (fileKey, owned) in ours.sorted(by: { $0.key < $1.key }) where !targets.contains(fileKey) {
             guard let owner = owned.record.subject else { continue }
             // An emptied list's file stays while any of it still plays.
-            let dead = emptied.contains(owner) && !PodBoxPlaylistReader.paths(in: owned.data).contains {
+            let entries = PodBoxPlaylistReader.paths(in: owned.data)
+            let dead = emptied.contains(owner) && !entries.contains {
                 $0.hasPrefix(prefix + "/") && onDevice(String($0.dropFirst(prefix.count + 1)))
             }
             if !keptSubjects.contains(owner) || written.contains(owner) || dead {
                 plan.operations.append(.delete(relativePath: owned.record.relativePath, reason: .ownedByCrateDigger))
+                // Its own list's, or that of a list with no file yet that it
+                // may be the old name of: a rename leaves nothing else to tell by.
+                plan.replacements[owned.record.relativePath] = Set(writes.filter { write in
+                    subject(write.list) == owner
+                        || (!keptSubjects.contains(owner) && !owners.contains(subject(write.list))
+                            && owner.hasPrefix(write.list.kind.rawValue + ":")
+                            && !Set(write.entries).isDisjoint(with: entries))
+                }.map(\.path))
             }
         }
-        plan.operations += writes
         return plan
     }
 
@@ -202,15 +234,24 @@ public enum DevicePlaylistPlanner {
     }
 }
 
-/// The reverse of `DevicePlayResolver`: the file on the device that is a
-/// library track, by album, slot and title.
+/// The reverse of `DevicePlayResolver`, by the same rules: the file on the
+/// device that is a library track.
 struct DeviceTrackLocator {
     private struct Song: Hashable {
         let album: DeviceAlbumIdentity
         let title: String
     }
 
-    private var deviceSongs: [Song: [(path: String, slot: DeviceTrackSlot, seconds: TimeInterval)]] = [:]
+    private struct DeviceFile {
+        let path: String
+        let title: String
+        let slot: DeviceTrackSlot
+        let seconds: TimeInterval
+    }
+
+    private var deviceSongs: [Song: [DeviceFile]] = [:]
+    /// The device files the journal says came from each library file.
+    private var sentFrom: [String: [DeviceFile]] = [:]
     private var albums: [String: DeviceAlbumIdentity] = [:]
     private let hints: [String: String]
 
@@ -222,8 +263,12 @@ struct DeviceTrackLocator {
         for track in onDevice {
             let path = DevicePlayResolver.plainPath(track.track.fileURL)
             guard path.hasPrefix(root), let album = deviceAlbums[track.track.id] else { continue }
-            deviceSongs[Song(album: album, title: DeviceTrackIdentity.foldedTitle(track)), default: []]
-                .append((String(path.dropFirst(root.count)), DeviceTrackSlot(track), track.track.durationSeconds))
+            let file = DeviceFile(path: String(path.dropFirst(root.count)), title: DeviceTrackIdentity.foldedTitle(track),
+                                  slot: DeviceTrackSlot(track), seconds: track.track.durationSeconds)
+            deviceSongs[Song(album: album, title: file.title), default: []].append(file)
+            if let source = hints[DeviceWritePolicy.key(forRelativePath: file.path)] {
+                sentFrom[source, default: []].append(file)
+            }
         }
 
         let inLibrary = DeviceTrackIdentity.uniqueByPath(library.filter { $0.track.fileURL.isFileURL })
@@ -238,11 +283,18 @@ struct DeviceTrackLocator {
     func path(for track: LoadedTrack) -> String? {
         let libraryKey = ListeningStore.key(for: track.track.fileURL)
         guard let album = albums[libraryKey] else { return nil }
-        var candidates = (deviceSongs[Song(album: album, title: DeviceTrackIdentity.foldedTitle(track))] ?? [])
-            .filter { album.isUnknownAlbum || DeviceTrackIdentity.slotsAgree($0.slot, DeviceTrackSlot(track)) }
-        let close = candidates.filter {
-            abs($0.seconds - track.track.durationSeconds) <= DevicePlayResolver.lengthTolerance
+        let title = DeviceTrackIdentity.foldedTitle(track), slot = DeviceTrackSlot(track)
+        let seconds = track.track.durationSeconds
+        var candidates = (deviceSongs[Song(album: album, title: title)] ?? []).filter {
+            album.isUnknownAlbum ? !DevicePlayResolver.lengthsConflict($0.seconds, seconds)
+                : DeviceTrackIdentity.slotsAgree($0.slot, slot)
         }
+        if candidates.isEmpty {
+            candidates = (sentFrom[libraryKey] ?? []).filter {
+                $0.title == title && DeviceTrackIdentity.slotsAgree($0.slot, slot)
+            }.filter { DevicePlayResolver.lengthsAgree($0.seconds, seconds) }
+        }
+        let close = candidates.filter { DevicePlayResolver.lengthsAgree($0.seconds, seconds) }
         if !close.isEmpty { candidates = close }
         return candidates.first { hints[DeviceWritePolicy.key(forRelativePath: $0.path)] == libraryKey }?.path
             ?? candidates.map(\.path).min()

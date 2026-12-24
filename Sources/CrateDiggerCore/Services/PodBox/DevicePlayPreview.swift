@@ -87,6 +87,23 @@ public enum DevicePlayText {
         newPlays > 0 ? amount(newPlays, "new play").uppercased() : nil
     }
 
+    /// The alert after the preview's Import. `moved`: plays left out by
+    /// `leavingOutMovedTracks`.
+    public static func imported(_ batch: DevicePlayBatch?, from device: String,
+                                moved: Int) -> (title: String, message: String) {
+        let left = moved == 0 ? "" : " \(amount(moved, "line")) of the play log "
+            + (moved == 1 ? "was left out, because its file" : "were left out, because their files")
+            + " moved or left your library while the preview was open. Choose Import Plays… again to count "
+            + (moved == 1 ? "it." : "them.")
+        guard let batch else {
+            return moved == 0
+                ? ("Plays imported", "These plays were already in your listening history, so nothing changed.")
+                : ("No plays were imported", String(left.dropFirst()))
+        }
+        return ("Plays imported", "Your listening history now has "
+            + "\(counts(plays: batch.playCount, skips: batch.skipCount)) from \(device). Undo Last Import… in the device's menu takes them back." + left)
+    }
+
     /// The summary's line after a SYNC brought plays back. nil when it brought none.
     public static func synced(_ batch: DevicePlayBatch?, plan: DevicePlayImportPlan) -> String? {
         guard let batch else { return nil }
