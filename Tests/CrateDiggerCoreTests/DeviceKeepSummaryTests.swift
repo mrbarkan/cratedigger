@@ -69,6 +69,61 @@ final class DeviceKeepSummaryTests: XCTestCase {
         XCTAssertNil(DeviceKeepText.statusLine(toAdd: 0, toRemove: 0))
     }
 
+    func testTheQueueCountsTowardsTheRoomToo() {
+        let margin = DeviceFileExecutor.freeSpaceMargin
+        XCTAssertEqual(DeviceKeepSummary.order(bytesToAdd: 10, bytesToRemove: 5, freeBytes: margin + 9), .removalsFirst)
+        XCTAssertEqual(DeviceKeepSummary.order(bytesToAdd: 10, bytesToRemove: 0, freeBytes: margin + 9), .doesNotFit(short: 1))
+        XCTAssertEqual(DeviceKeepSummary.order(bytesToAdd: 0, bytesToRemove: 5, freeBytes: 0), .additionsFirst)
+    }
+
+    func testTheSyncKeyIsLiveOnlyWithSomethingToDo() {
+        func work(_ change: (inout DeviceSyncWork) -> Void) -> DeviceSyncWork {
+            var work = DeviceSyncWork()
+            change(&work)
+            return work
+        }
+        XCTAssertFalse(DeviceSyncWork().isLive)
+        XCTAssertNil(DeviceSyncWork().line)
+        XCTAssertTrue(work { $0.queued = 1 }.isLive)
+        XCTAssertNil(work { $0.queued = 1 }.line, "the queue has its own place")
+        XCTAssertTrue(work { $0.toAdd = 1 }.isLive)
+        XCTAssertTrue(work { $0.toRemove = 1 }.isLive)
+        XCTAssertTrue(work { $0.isUnread = true }.isLive)
+        XCTAssertNotNil(work { $0.isUnread = true }.line)
+        XCTAssertTrue(work { $0.hasUnnotedTicks = true }.isLive)
+        XCTAssertNotNil(work { $0.hasUnnotedTicks = true }.line)
+        let plays = work { $0.newPlays = 48 }
+        XCTAssertFalse(plays.isLive, "SYNC leaves them until the owner has turned that on")
+        XCTAssertEqual(plays.line, "48 NEW PLAYS")
+        XCTAssertTrue(work { $0.newPlays = 48; $0.bringsPlaysBack = true }.isLive)
+    }
+
+    func testTheReportSaysWhatWasLeftOutAndWhy() {
+        var plan = DeviceKeepPlan()
+        XCTAssertEqual(DeviceKeepText.notes(plan, deviceName: "IPOD"), [])
+        plan.missingOnMac = album("Bloom", count: 2)
+        plan.copyProtected = album("Teen Dream", count: 1)
+        plan.stops = [.libraryDisconnected]
+        let notes = DeviceKeepText.notes(plan, deviceName: "IPOD")
+        XCTAssertEqual(notes.count, 3)
+        XCTAssertTrue(notes[0].hasPrefix("2 ticked tracks could not be sent: the files are not on this Mac"))
+        XCTAssertTrue(notes[1].hasPrefix("1 ticked track could not be sent: copy-protected"))
+        XCTAssertTrue(notes[2].hasPrefix("Nothing is removed from IPOD"))
+        XCTAssertNil(DeviceKeepText.heldBackNote(0, deviceName: "IPOD", isIPod: true))
+        XCTAssertTrue(DeviceKeepText.heldBackNote(4, deviceName: "IPOD", isIPod: true)?.contains("the other 4 tracks") == true)
+    }
+
+    func testTheResultLine() {
+        XCTAssertEqual(DeviceKeepText.result(copies: nil, removals: nil), "Nothing to copy or remove")
+        var outcome = DeviceKeepRemover.Outcome()
+        XCTAssertEqual(DeviceKeepText.result(copies: "2 files copied", removals: outcome), "2 files copied")
+        let gone = album("Bloom", count: 3).map { removal($0) }
+        outcome.removed = Array(gone.prefix(2))
+        outcome.failed = [.init(removal: gone[2], reason: "Changed")]
+        XCTAssertEqual(DeviceKeepText.result(copies: "2 files copied", removals: outcome),
+                       "2 files copied · 2 removed · 1 could not be removed")
+    }
+
     func testEveryStopSaysWhatToDo() {
         let list = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Jazz"))
         let stops: [DeviceKeepRemovalStop] = [.libraryDisconnected, .notMatchedByVolumeID, .ticksIncomplete, .memoryDamaged,

@@ -1845,7 +1845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             menuItem.title = mainWindowController?.model.hasVideosUnderWay == true ? "Show Videos…" : "Convert Videos…"
             return true
         case #selector(cancelConversion(_:)):
-            // Not during a SYNC: it has no cancel.
+            // During a SYNC too, until it has been told to stop.
             return mainWindowController?.canCancelConversion ?? false
         case #selector(checkForUpdates(_:)):
             // Off in a development build, which has no update feed — see

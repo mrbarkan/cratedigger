@@ -26,6 +26,8 @@ import Foundation
 public struct DeviceTransferExecutor {
     /// The failure reason when a file appeared at a destination after the review.
     public static let appearedReason = DeviceTransferDoor.appearedReason
+    /// The failure reason of a copy a cancel stopped before it began.
+    public static let cancelledReason = "Cancelled"
     /// The detail line for an album whose old files a cancel kept.
     public static let cancelledDeletionReason = "Old files kept: cancelled"
 
@@ -143,8 +145,8 @@ public struct DeviceTransferExecutor {
                 outcome.lines.append("[FAILED] \(name)\n    \(reason)")
             } else if isCancelled() {
                 outcome.wasCancelled = true
-                outcome.failed.append(Failure(copy: item, reason: "Cancelled"))
-                outcome.lines.append("[FAILED] \(name)\n    Cancelled")
+                outcome.failed.append(Failure(copy: item, reason: Self.cancelledReason))
+                outcome.lines.append("[FAILED] \(name)\n    \(Self.cancelledReason)")
             } else {
                 do {
                     try write(item, from: source)

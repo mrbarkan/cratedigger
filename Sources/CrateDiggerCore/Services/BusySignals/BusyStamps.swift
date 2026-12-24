@@ -38,10 +38,10 @@ public extension BusyOutcome {
         return succeeded == 0 && failed > 0 ? .failed : .completed
     }
 
-    /// A device sync. It cannot be cancelled; it failed only when every
-    /// entry did.
-    static func sync(failed: Int, total: Int) -> BusyOutcome {
-        total > 0 && failed >= total ? .failed : .completed
+    /// A device sync. It failed only when everything in it did.
+    static func sync(wasCancelled: Bool = false, failed: Int, total: Int) -> BusyOutcome {
+        if wasCancelled { return .cancelled }
+        return total > 0 && failed >= total ? .failed : .completed
     }
 
     /// A scan that staged `found` tracks. Nothing found is no success to

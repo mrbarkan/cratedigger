@@ -75,6 +75,9 @@ public struct DeviceKeepPlan: Sendable {
     public var copyProtected: [LoadedTrack] = []
     /// Empty whenever `stops` is not.
     public var toRemove: [DeviceKeepRemoval] = []
+    /// How many more would go, held back until the owner has checked that one
+    /// album went as it should (`DeviceKeepPlanner.m15Check`).
+    public var heldBack = 0
     public var stops: [DeviceKeepRemovalStop] = []
     /// Files once covered that no tick wants now and that stay anyway, by path.
     public var kept: [String: DeviceKeepReason] = [:]
@@ -82,6 +85,16 @@ public struct DeviceKeepPlan: Sendable {
     /// again after the transfer, with the patched catalog, and save that
     /// plan's: a file is covered only once it is seen on the device.
     public var memory = DeviceKeepMemory()
+    /// `memory` says something the saved one does not, so a sync has something
+    /// to note even when it copies and removes nothing.
+    public var changesMemory = false
+
+    /// What the owner confirmed and this newer plan still asks for: a file is
+    /// deleted only when both agree.
+    public func removals(confirmed: [DeviceKeepRemoval]) -> [DeviceKeepRemoval] {
+        let agreed = Set(confirmed.map { [$0.relativePath, $0.sentIn.uuidString, String($0.bytes)] })
+        return toRemove.filter { agreed.contains([$0.relativePath, $0.sentIn.uuidString, String($0.bytes)]) }
+    }
 }
 
 /// Works out what a device's ticks ask for: what to send, and what may go.
@@ -93,6 +106,10 @@ public struct DeviceKeepPlan: Sendable {
 /// no ticked source wants it, by file or by song. Decides only; reads nothing
 /// but what `Input.libraryFile` reads. Call off the main actor.
 public enum DeviceKeepPlanner {
+    /// The manual check a device has to pass before a sync removes more than
+    /// one album from it at a time (`docs/PODBOX_CHECKS.md`).
+    public static let m15Check = "M15"
+
     public struct Input: Sendable {
         public var rules = DeviceKeepRules()
         /// What each ticked source resolves to. A source with no entry could
@@ -117,6 +134,8 @@ public enum DeviceKeepPlanner {
         /// `DeviceWriteJournal.ownedAudioRecords(volumeUUID:)`.
         public var sent: [DeviceFileRecord] = []
         public var memory: DeviceKeepMemoryStore.Reading = .memory(DeviceKeepMemory())
+        /// The owner has passed `m15Check` on this device.
+        public var passedM15 = false
         public var libraryFile: @Sendable (String) -> DeviceKeepLibraryFile = DeviceKeepLibraryFile.read
 
         public init(volumeRoot: URL, musicFolder: URL) {
@@ -147,6 +166,9 @@ public enum DeviceKeepPlanner {
             input.listing == nil || device.sentFile(at: key)?.record.sessionID == file.sentIn
         }.merging(coverage(input, library, device)) { _, new in new }
         plan.memory.sources = sourceCounts(input, memory)
+        // Never saved over a newer version's file, or for a volume with no
+        // proven ID, so then nothing is waiting.
+        plan.changesMemory = input.volumeUUID != nil && input.memory != .newer && input.memory != .memory(plan.memory)
         return plan
     }
 
@@ -331,6 +353,12 @@ public enum DeviceKeepPlanner {
             }
         }
         plan.toRemove.sort { $0.relativePath < $1.relativePath }
+        if !input.passedM15, let first = plan.toRemove.first {
+            let album = device.identities[first.track.track.id]
+            let all = plan.toRemove.count
+            plan.toRemove.removeAll { device.identities[$0.track.track.id] != album }
+            plan.heldBack = all - plan.toRemove.count
+        }
     }
 
     /// By the library file it came from, or by song: another copy of the

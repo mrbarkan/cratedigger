@@ -2508,9 +2508,9 @@ private struct DevicesPane: View {
                 NPTitles(
                     title: sync.isRunning
                         ? "SYNC → \(sync.profileName.uppercased())"
-                        : "SYNC COMPLETE",
+                        : sync.wasCancelled ? "SYNC STOPPED" : "SYNC COMPLETE",
                     sub: sync.isRunning
-                        ? "Copying \(min(sync.completed + 1, sync.total)) of \(sync.total)"
+                        ? "\(sync.isRemoving ? "Removing" : "Copying") \(min(sync.completed + 1, sync.total)) of \(sync.total)"
                         : "\(sync.completed) track\(sync.completed == 1 ? "" : "s")"
                             + (sync.failed > 0 ? " · \(sync.failed) failed" : "")
                             + " · \(sync.profileName)",
@@ -2538,7 +2538,7 @@ private struct DevicesPane: View {
             // size-jump bug). Never put anything else in this slot.
             OLEDCells([
                 OLEDCellData(key: "Queue", value: "\(sync.total)", sub: "Tracks", valueColor: theme.cyan),
-                OLEDCellData(key: "Synced", value: "\(sync.completed)", sub: sync.isRunning ? "Copying" : "Done",
+                OLEDCellData(key: "Synced", value: "\(sync.completed)", sub: sync.isRunning ? (sync.isRemoving ? "Removing" : "Copying") : "Done",
                              valueColor: theme.orange),
                 OLEDCellData(key: "Failed", value: sync.failed > 0 ? "\(sync.failed)" : "—",
                              sub: sync.failed > 0 ? "Kept in queue" : "None"),
@@ -2578,11 +2578,21 @@ private struct DevicesPane: View {
             // What is left to do on the iPod outranks the music folder
             // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE"), and so
             // do the plays waiting on it, which a click imports.
+            // Anything SYNC has to do outranks both, and a click starts it.
             let step = model.pendingIPodStep[profile.id]?.components(separatedBy: " · ") ?? []
-            if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
+            let work = model.syncWork(for: profile)
+            if work.hasMoreThanQueue, let line = work.line {
+                Button(action: { model.syncDevice(profileID: profile.id) }) {
+                    DSPTicker(prefix: "TO DO", path: tickerPath(line, key: "SYNC"), leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip("Bring \(device.name) in step with what is ticked for it. You see what would be removed first.")
+            } else if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
                 Button(action: { model.importDevicePlays(profileID: profile.id) }) {
                     DSPTicker(prefix: step.first ?? "ON IPOD",
-                              path: newPlaysPath(plays, after: step.dropFirst().joined(separator: " · ")),
+                              path: tickerPath(plays, after: step.dropFirst().joined(separator: " · "), key: "IMPORT"),
                               leadingInset: 62)
                         .contentShape(Rectangle())
                 }
@@ -2600,11 +2610,12 @@ private struct DevicesPane: View {
         }
     }
 
-    /// "38 NEW PLAYS · IMPORT", after the step left on the iPod when there is one.
-    private func newPlaysPath(_ plays: String, after step: String) -> AttributedString {
+    /// "38 NEW PLAYS · IMPORT": what waits and the key that sees to it, after
+    /// the step left on the iPod when there is one.
+    private func tickerPath(_ what: String, after step: String = "", key name: String) -> AttributedString {
         var out = AttributedString(step.isEmpty ? "" : step + " · ")
-        out.append(AttributedString(plays + " · "))
-        var key = AttributedString("IMPORT")
+        out.append(AttributedString(what + " · "))
+        var key = AttributedString(name)
         key.foregroundColor = theme.orange
         out.append(key)
         return out

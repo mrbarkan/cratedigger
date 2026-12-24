@@ -29,6 +29,7 @@ private struct World {
     var memory = DeviceKeepMemory()
     var notOnMac: Set<String> = []
     var protected: Set<String> = []
+    var passedM15 = true
     let session = UUID()
 
     static func source(_ crate: String) -> DeviceKeepSource { .list(KeptPlaylist(kind: .crate, name: crate)) }
@@ -58,6 +59,7 @@ private struct World {
         for (name, tracks) in crates { input.tracks[Self.source(name)] = tracks }
         input.library = library
         input.volumeUUID = volume
+        input.passedM15 = passedM15
         input.catalog = device
         input.listing = DeviceMusicListing(files: files)
         input.sent = sent
@@ -116,6 +118,59 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(plan.toRemove.first?.bytes, 1000)
         XCTAssertEqual(plan.toAdd.count, 0)
         XCTAssertEqual(plan.wantedCount, 1)
+    }
+
+    func testUntilM15IsPassedOneAlbumGoesAtATime() {
+        var world = unticked()
+        world.ticked = ["Mix"]
+        let other = keepSong("/Lib/Depression Cherry/01.flac", "Levitation", album: "Depression Cherry", seconds: 354)
+        world.library.append(other)
+        world.crates = ["Mix": [other]]
+        XCTAssertEqual(removed(world.input), ["Myth", "Wild", "Zebra"])
+        world.passedM15 = false
+        var plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toRemove.map(\.track.track.title).sorted(), ["Myth", "Wild"], "the whole of one album")
+        XCTAssertEqual(plan.heldBack, 1)
+        world.crates = ["Mix": [other, zebra]]
+        plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toRemove.count, 2)
+        XCTAssertEqual(plan.heldBack, 0)
+    }
+
+    func testOnlyWhatWasConfirmedAndIsStillAskedForGoes() {
+        var world = unticked()
+        let confirmed = DeviceKeepPlanner.plan(world.input).toRemove
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).removals(confirmed: confirmed).count, 2)
+        world.crates["Jazz"]?.append(myth)
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).removals(confirmed: confirmed).map(\.track.track.title), ["Wild"],
+                       "ticked again since")
+        var input = world.input
+        input.isLibraryConnected = false
+        XCTAssertEqual(DeviceKeepPlanner.plan(input).removals(confirmed: confirmed), [], "a stop came up since")
+        XCTAssertEqual(DeviceKeepPlanner.plan(unticked().input).removals(confirmed: []), [], "nothing was confirmed")
+    }
+
+    func testASyncHasSomethingToNoteUntilItsMemoryIsSaved() {
+        var world = World()
+        world.library = [zebra]
+        world.ticked = ["Jazz"]
+        world.crates = ["Jazz": [zebra]]
+        world.send(zebra, covered: false)
+        var input = world.input
+        input.memory = .memory(DeviceKeepMemory())
+        let plan = DeviceKeepPlanner.plan(input)
+        XCTAssertEqual(plan.toAdd.count, 0)
+        XCTAssertTrue(plan.changesMemory)
+        input.memory = .memory(plan.memory)
+        XCTAssertFalse(DeviceKeepPlanner.plan(input).changesMemory)
+        input.memory = .newer
+        XCTAssertFalse(DeviceKeepPlanner.plan(input).changesMemory, "never written over, so never waiting")
+        input.memory = .damaged
+        XCTAssertTrue(DeviceKeepPlanner.plan(input).changesMemory)
+        input.volumeUUID = nil
+        XCTAssertFalse(DeviceKeepPlanner.plan(input).changesMemory, "not saved for a volume that could be another one")
+        input.rules = DeviceKeepRules()
+        XCTAssertFalse(DeviceKeepPlanner.plan(input).changesMemory)
     }
 
     func testNothingTickedIsOffAndChangesNothing() {
@@ -553,6 +608,10 @@ final class DeviceKeepPlannerTests: XCTestCase {
                 cleanWorlds += 1
             }
             removals += gone.count
+
+            // Once noted, there is nothing left to note, or SYNC would never go dark.
+            input.memory = .memory(plan.memory)
+            XCTAssertFalse(DeviceKeepPlanner.plan(input).changesMemory, "round \(round)")
         }
         XCTAssertGreaterThan(cleanWorlds, 100, "the worlds have to test something")
         XCTAssertGreaterThan(removals, 500, "the worlds have to test something")

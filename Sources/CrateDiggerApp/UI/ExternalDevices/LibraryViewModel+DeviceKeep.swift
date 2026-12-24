@@ -1,0 +1,267 @@
+import Combine
+import CrateDiggerCore
+import Foundation
+
+/// Keeping a device in step with what is ticked for it, wired. What to add,
+/// what may go and what to remember are Core's (`DeviceKeepPlanner`), every
+/// deletion goes through the write door (`DeviceKeepRemover`), and SYNC
+/// (`+DeviceSync`) runs it all. A mount only reads: it works out DEVICES' line.
+@MainActor
+extension LibraryViewModel {
+    /// One look at a device against its ticks.
+    struct DeviceKeepLook {
+        let plan: DeviceKeepPlan
+        let summary: DeviceKeepSummary
+        fileprivate let listing: DeviceMusicListing?
+    }
+
+    // MARK: - What SYNC would do
+
+    /// Everything SYNC would do for `profile`'s device, for the line on
+    /// DEVICES and the SYNC keys.
+    func syncWork(for profile: ExternalDeviceProfile) -> DeviceSyncWork {
+        var work = deviceKeepWork[profile.id] ?? DeviceSyncWork()
+        work.queued = syncQueueCounts[profile.id] ?? 0
+        let plays = devicePlays[profile.id]
+        work.newPlays = plays?.newPlays ?? 0
+        work.bringsPlaysBack = profile.podBoxPreferences.importsPlaysOnSync && plays?.lastImport != nil
+        return work
+    }
+
+    /// Called once from `init`: the line follows the ticks, the library, the
+    /// playlists and the queue. A second's wait takes a burst of edits as one.
+    func wireDeviceKeep() {
+        let library = [
+            $crateTrackCounts.map { _ in }.eraseToAnyPublisher(),
+            $playlists.map { _ in }.eraseToAnyPublisher(),
+            $syncQueueCounts.map { _ in }.eraseToAnyPublisher(),
+            $libraryLocation.map { _ in }.eraseToAnyPublisher(),
+            smartCratesModel.$crates.map { _ in }.eraseToAnyPublisher(),
+            smartCratesModel.$summaries.map { _ in }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: PreferencesStore.deviceProfilesDidChange)
+                .map { _ in }.eraseToAnyPublisher(),
+        ]
+        Publishers.MergeMany(library)
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] in MainActor.assumeIsolated { self?.refreshDeviceKeep() } }
+            .store(in: &deviceKeepCancellables)
+        // A transfer has ended: what is on the device has changed too.
+        $isDeviceTransferRunning.removeDuplicates().dropFirst().filter { !$0 }
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.refreshDeviceKeep(readingDevices: true) } }
+            .store(in: &deviceKeepCancellables)
+    }
+
+    /// Compares each mounted device that has something ticked with the
+    /// library, off the main actor. Reads the device's file list, once until
+    /// something is written to it, and never walks it for tags: a device
+    /// CrateDigger does not know yet waits for SYNC. Writes nothing.
+    func refreshDeviceKeep(readingDevices: Bool = false) {
+        deviceKeepGeneration += 1
+        let generation = deviceKeepGeneration
+        if readingDevices { deviceKeepListings = [:] }
+        let ticked = mountedDevices.compactMap { device -> (device: MountedDevice, profile: ExternalDeviceProfile)? in
+            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty else { return nil }
+            return (device, profile)
+        }
+        guard !ticked.isEmpty else {
+            if !deviceKeepWork.isEmpty { deviceKeepWork = [:] }
+            return
+        }
+        Task { @MainActor in
+            // The device is changing under whoever is writing to it.
+            while isDeviceBusy || syncingQueueProfileID != nil {
+                try? await Task.sleep(for: .seconds(2))
+                guard generation == deviceKeepGeneration else { return }
+            }
+            var next: [UUID: DeviceSyncWork] = [:]
+            for (device, profile) in ticked {
+                var work = DeviceSyncWork()
+                if let catalog = await knownDeviceCatalog(for: device) {
+                    let look = await lookAtDevice(device, profile: profile, catalog: catalog,
+                                                  listing: deviceKeepListings[device.id])
+                    guard generation == deviceKeepGeneration else { return }
+                    deviceKeepListings[device.id] = look.listing
+                    work.toAdd = look.summary.tracksToAdd
+                    work.toRemove = look.summary.tracksToRemove
+                    work.bytesToAdd = look.summary.bytesToAdd
+                    work.bytesToRemove = look.summary.bytesToRemove
+                    work.hasUnnotedTicks = look.plan.changesMemory
+                } else {
+                    work.isUnread = true
+                }
+                next[profile.id] = work
+            }
+            guard generation == deviceKeepGeneration, next != deviceKeepWork else { return }
+            deviceKeepWork = next
+        }
+    }
+
+    /// Gathers what the planner needs and asks it. `listing` nil reads the
+    /// device's file list now. Writes nothing.
+    func lookAtDevice(_ device: MountedDevice, profile: ExternalDeviceProfile, catalog: [LoadedTrack],
+                      listing known: DeviceMusicListing? = nil) async -> DeviceKeepLook {
+        let preferences = profile.podBoxPreferences
+        let rules = preferences.keepRules
+        let subpath = musicSubpath(for: profile)
+        let music = subpath.isEmpty ? device.volumeURL
+            : device.volumeURL.appendingPathComponent(subpath, isDirectory: true)
+        var input = DeviceKeepPlanner.Input(volumeRoot: device.volumeURL, musicFolder: music)
+        input.rules = rules
+        input.settings = profile.transferSettings
+        input.passedM15 = preferences.passedChecks.contains(DeviceKeepPlanner.m15Check)
+        input.volumeUUID = isMatchedByUUID(device, profile) ? device.volumeUUID : nil
+        input.catalog = catalog
+        input.queued = syncQueueStore.load(profileID: profile.id).map(\.track)
+        input.leftAlone = DeviceLeftAloneStore().load(profileID: profile.id)
+        for (list, tracks) in await tracks(of: rules.lists) { input.tracks[.list(list)] = tracks }
+        // After the wait above, so it is the library those lists were read from or a newer one.
+        input.library = smartCratesModel.library
+        input.isLibraryConnected = !isLibraryDisconnected
+        let journal = await Self.sharedJournal(for: profile.id)
+
+        let gathered = input
+        let profileID = profile.id
+        return await Task.detached(priority: .userInitiated) {
+            var input = gathered
+            input.tracks.merge(rules.artistTracks(in: input.library)) { list, _ in list }
+            input.listing = known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot)
+            if let uuid = input.volumeUUID {
+                input.sent = journal.ownedAudioRecords(volumeUUID: uuid)
+                input.memory = DeviceKeepMemoryStore().read(profileID: profileID, volumeUUID: uuid)
+            }
+            var plan = DeviceKeepPlanner.plan(input)
+            // These go with the queue.
+            let queued = Set(input.queued.map { ListeningStore.key(for: $0.track.fileURL) })
+            plan.toAdd.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
+            let summary = DeviceKeepSummary(plan: plan, catalog: input.catalog, library: input.library, settings: input.settings)
+            return DeviceKeepLook(plan: plan, summary: summary, listing: input.listing)
+        }.value
+    }
+
+    /// How the device's space is used, by kind. nil while it is not mounted,
+    /// or before CrateDigger has read what is on it.
+    func deviceSpaceUse(profileID: UUID) async -> DeviceSpaceUse? {
+        guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy,
+              let catalog = await knownDeviceCatalog(for: device) else { return nil }
+        let volume = device.volumeURL
+        return await Task.detached(priority: .utility) {
+            DeviceSpaceUse.measure(volumeRoot: volume, catalog: catalog)
+        }.value
+    }
+
+    /// Every artist in the library as the browser names them, for the ticks.
+    func libraryArtistNames() async -> [String] {
+        let library = smartCratesModel.library
+        return await Task.detached(priority: .userInitiated) {
+            LibraryIndex.build(from: library).artists.map(\.name)
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }.value
+    }
+
+    // MARK: - SYNC's part
+
+    struct DeviceRemovalResult {
+        var outcome = DeviceKeepRemover.Outcome()
+        var notes: [String] = []
+    }
+
+    /// Removes what the owner confirmed, as far as a fresh look at the device
+    /// and the library still asks for it, and corrects the catalog. The
+    /// caller holds the device busy.
+    func removeUnticked(_ confirmed: [DeviceKeepRemoval], device: MountedDevice, profileID: UUID,
+                        door: DeviceTransferDoor, cancellation: DeviceSyncCancellation,
+                        onProgress: @escaping @MainActor (Int) -> Void) async -> DeviceRemovalResult {
+        var result = DeviceRemovalResult()
+        guard !confirmed.isEmpty else { return result }
+        guard !cancellation.isCancelled else {
+            result.outcome.wasCancelled = true
+            return result
+        }
+        // The ticks as they are now, not as they were when SYNC was pressed.
+        guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else {
+            result.notes = ["Nothing was removed: \(device.name) has no device profile any more."]
+            return result
+        }
+        refreshCrateCounts()   // so the library is today's
+        guard let catalog = await currentDeviceCatalog(for: device) else {
+            result.notes = ["Nothing was removed: \(device.name) could not be read. Check that it is still connected and sync again."]
+            return result
+        }
+        let look = await lookAtDevice(device, profile: profile, catalog: catalog)
+        let agreed = look.plan.removals(confirmed: confirmed)
+        let outcome = await Task.detached(priority: .userInitiated) {
+            DeviceKeepRemover(door: door).run(
+                agreed, isCancelled: { cancellation.isCancelled },
+                onProgress: Self.throttledProgress { done, _ in onProgress(done) })
+        }.value
+        result.outcome = outcome
+        AppLog.conversion.notice("Keeping \(profile.name, privacy: .private) in step: removed \(outcome.removed.count) of \(confirmed.count) confirmed, \(outcome.failed.count) failed")
+        if !outcome.removedPaths.isEmpty {
+            await patchDeviceCatalog(for: device, adding: [], removingPaths: outcome.removedPaths)
+        }
+        result.notes = look.plan.stops.map { DeviceKeepText.message($0, deviceName: profile.name) }
+        if look.plan.stops.isEmpty, agreed.count < confirmed.count {
+            result.notes.append(DeviceKeepText.keptAfterAll(confirmed.count - agreed.count, deviceName: profile.name))
+        }
+        return result
+    }
+
+    /// The last step of a SYNC: notes which files the ticks cover now, from a
+    /// new look at the device. Returns what went wrong, if anything did.
+    func noteWhatTicksCover(device: MountedDevice, profile started: ExternalDeviceProfile) async -> String? {
+        // The ticks as they are now, not as they were when SYNC was pressed.
+        guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == started.id }),
+              !profile.podBoxPreferences.keepRules.isEmpty, isMatchedByUUID(device, profile), let uuid = device.volumeUUID,
+              let catalog = await knownDeviceCatalog(for: device) else { return nil }
+        let plan = await lookAtDevice(device, profile: profile, catalog: catalog).plan
+        guard plan.changesMemory else { return nil }
+        let profileID = profile.id
+        return await Task.detached(priority: .userInitiated) { () -> String? in
+            do {
+                try DeviceKeepMemoryStore().save(plan.memory, profileID: profileID, volumeUUID: uuid)
+                return nil
+            } catch {
+                AppLog.library.error("What a device keeps was not noted: \(error.localizedDescription, privacy: .public)")
+                return "What this sync covered could not be noted, so nothing it copied is removed later. \(error.localizedDescription)"
+            }
+        }.value
+    }
+
+    /// Shows the removal window and waits for its answer. A window that
+    /// cannot be shown, or goes away unanswered, is a Cancel.
+    func confirmRemovals(_ summary: DeviceKeepSummary, heldBack: Int,
+                         profile: ExternalDeviceProfile) async -> DeviceRemovalRequest.Choice {
+        await withCheckedContinuation { continuation in
+            let request = DeviceRemovalRequest(deviceName: profile.name, isIPod: profile.kind == .rockboxIPod,
+                                               summary: summary, heldBack: heldBack) {
+                continuation.resume(returning: $0)
+            }
+            deviceRemovalRequest = request
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !request.wasShown, let self else { return }
+                deviceRemovalRequest = nil
+                request.cancelUnshown(in: self)
+            }
+        }
+    }
+}
+
+/// Set by Cancel while a SYNC runs, and read between its files.
+final class DeviceSyncCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+}

@@ -24,6 +24,8 @@ public struct DeviceKeepRemover {
         public var coversRemoved: [String] = []
         public var wasCancelled = false
 
+        public init() {}
+
         /// The catalog paths of files no longer on the device.
         public var removedPaths: Set<String> {
             Set((removed + alreadyGone).map(\.track.track.fileURL.path))

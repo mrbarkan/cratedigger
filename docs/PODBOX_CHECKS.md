@@ -374,6 +374,45 @@ original on the Mac was never touched.
 
 ---
 
+### M15. One album out of one test crate
+
+**Gates:** letting a SYNC remove more than one album at a time. The switch is
+**Verified on this iPod (M15)** in Preferences ▸ Devices ▸ Keep on this iPod.
+**Changes the iPod:** adds two albums, then removes one of them.
+
+1. Make a crate called `iPod Test` holding two albums that are **not** on the
+   iPod yet. Do this on a day when nothing else is ticked for this iPod, or
+   note what is.
+2. In Preferences ▸ Devices ▸ **Keep on this iPod**, tick `iPod Test` and
+   press **Save**. DEVICES says how many tracks are to be added. (A playlist
+   you ticked earlier for the iPod is a tick here too: its music is counted.)
+3. Press **SYNC**. When the report shows, check that both albums are on the
+   iPod. Nothing was removed, and no window asked to.
+4. Take one of the two albums out of the crate in CrateDigger. DEVICES now
+   says how many tracks are to be removed.
+5. Press **SYNC** again and read the window. It must list that album and
+   nothing else. Press **Return** and **Space**: nothing is removed. Press
+   **Cancel**, and look: the album is still on the iPod.
+6. Press **SYNC** once more and choose **Sync Without Removing**. The album is
+   still there, and the report says so.
+7. Press **SYNC** a last time and choose **Remove N Tracks and Sync**. Then
+   press **Eject**, and let the iPod go through its files.
+
+**Go:** only that album is gone from the iPod, its `cover.jpg` with it. The
+other album plays, everything you put on the iPod yourself is there, and both
+albums are still in your library and still play on the Mac. Turn on
+**Verified on this iPod (M15)** and press **Save**.
+
+**Stop:** the window lists anything but that album, or something else is
+missing afterwards. Press **Cancel**, untick everything under **Keep on this
+iPod**, press **Save**, and note what was listed.
+
+**Undo:** put the album back in the crate and press **SYNC**: it is copied
+from the Mac again. CrateDigger keeps no copy of the music it removes, only of
+the cover, because it removes a track only while your library still has it.
+
+---
+
 ## Part 2: the checks for things not built yet
 
 These match later phases of the design. Nothing in the app uses them today,
@@ -386,7 +425,6 @@ so there is nothing to run now. They are here so the list is complete.
 | M10 | Recommending Re-embed on PodBox | One named folder | Convert one album with art Re-embedded into `Music/_CrateDigger Test/`, eject, rescan | The album is in the library with a colour cover, and an `.m4b` keeps its chapters | Tracks missing or grey art: delete the folder; the note says "set the iPod to Image Files" instead |
 | M11 | `/Artwork/Covers` | One named file | For one album in a flat test profile, write `/Artwork/Covers/<Artist> - <Album>.jpg`, Update Art Cache | That cover shows for that album only | Delete the file; the feature is not built further |
 | M13 | Featured artists (known artists file) | One named file | Turn Featured Artists on, let CrateDigger write the file with one guest name, restart the iPod | The name stays whole in the Artists list | Delete `/.rockbox/library/user/known_artists.txt`; the feature stays off |
-| M15 | Keeping an iPod in sync | Removes the tracks of one album CrateDigger sent | Tick one test crate holding two albums, sync, take one album out of the crate, sync | Only that album goes; the other, and everything you put on the iPod yourself, stays | Anything else is listed for removal: press Cancel, untick everything for that iPod, and note what was listed. Removed audio is not kept, so send the album again from the Mac |
 
 ---
 

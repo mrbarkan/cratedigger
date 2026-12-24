@@ -249,9 +249,9 @@ struct SourcesSidebar: View {
                                         .disabled(model.isDeviceBusy)
                                 }
                                 if let profile = model.deviceProfile(for: device),
-                                   let queued = model.syncQueueCounts[profile.id], queued > 0 {
-                                    Button(action: { model.syncQueuedTransfers(profileID: profile.id) }) {
-                                        Text("SYNC \(queued)")
+                                   case let work = model.syncWork(for: profile), work.isLive {
+                                    Button(action: { model.syncDevice(profileID: profile.id) }) {
+                                        Text(work.trackCount > 0 ? "SYNC \(work.trackCount)" : "SYNC")
                                             .font(CarbonFont.mono(8, weight: .bold))
                                             .foregroundColor(theme.accentInk)
                                             .padding(.horizontal, 8)
@@ -262,7 +262,9 @@ struct SourcesSidebar: View {
                                     .buttonStyle(.carbonHover)
                                     .padding(.leading, 36)
                                     .padding(.bottom, 6)
-                                    .carbonTip("Copy \(queued) queued track\(queued == 1 ? "" : "s") onto \(device.name)")
+                                    .carbonTip(work.hasMoreThanQueue
+                                               ? "Bring \(device.name) in step with what is ticked for it"
+                                               : "Copy \(work.queued) queued track\(work.queued == 1 ? "" : "s") onto \(device.name)")
                                 }
                             }
                             .background(

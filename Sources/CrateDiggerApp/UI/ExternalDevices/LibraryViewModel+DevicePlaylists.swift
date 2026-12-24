@@ -139,7 +139,7 @@ extension LibraryViewModel {
     /// Each kept list's tracks, in its order. A list that is gone, or whose
     /// file does not read, has no entry, which leaves its file on the device
     /// as it is; it must never read as an empty list.
-    private func tracks(of kept: [KeptPlaylist]) async -> [KeptPlaylist: [LoadedTrack]] {
+    func tracks(of kept: [KeptPlaylist]) async -> [KeptPlaylist: [LoadedTrack]] {
         var tracks: [KeptPlaylist: [LoadedTrack]] = [:]
         for list in kept {
             switch list.kind {

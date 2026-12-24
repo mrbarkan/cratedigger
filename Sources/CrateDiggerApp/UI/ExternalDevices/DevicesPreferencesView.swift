@@ -243,6 +243,11 @@ struct DevicesPreferencesView: View {
 
                 artworkSection
 
+                if let context = sectionContext {
+                    DeviceKeepSection(context: context, isIPod: draft.kind == .rockboxIPod, preferences: podBoxPreferences)
+                        .id("keep-\(context.profileID)")
+                }
+
                 if draft.kind == .rockboxIPod, hasPeopleArtwork != false {
                     onTheIPodSection
                     if let context = sectionContext {
@@ -464,7 +469,7 @@ struct DevicesPreferencesView: View {
             : "Check one picture first: until this is on, transfers write no pictures and Apply in Artist Pictures writes just one. When that picture shows for its artist on the iPod (Settings ▸ Library ▸ Maintenance ▸ Update Art Cache), turn this on."
     }
 
-    /// What the plays and playlists sections work on.
+    /// What the keep, plays and playlists sections work on.
     private var sectionContext: DeviceSectionContext? {
         guard let model, let selectedID else { return nil }
         let saved = profiles.first { $0.id == selectedID }?.podBoxPreferences

@@ -60,17 +60,33 @@ public struct DeviceKeepSummary: Equatable, Sendable {
         bytesToRemove = removing.reduce(0) { $0 + $1.bytes }
     }
 
+    /// Removals alone, already gathered: what the removal window shows.
+    init(removing files: [(track: LoadedTrack, bytes: Int64)], among catalog: [LoadedTrack]) {
+        adding = []
+        removing = Self.albums(of: files, among: catalog)
+        tracksToAdd = 0
+        tracksToRemove = files.count
+        bytesToAdd = 0
+        bytesToRemove = files.reduce(0) { $0 + $1.bytes }
+    }
+
     /// Additions first, as an interrupted sync then has only added. `freeBytes`
     /// nil: the device would not say, and the transfer's own check decides.
     public func order(freeBytes: Int64?) -> Order {
-        guard let freeBytes else { return .additionsFirst }
+        Self.order(bytesToAdd: bytesToAdd, bytesToRemove: bytesToRemove, freeBytes: freeBytes)
+    }
+
+    /// The same for a whole sync, whose copies are more than the plan's: the
+    /// device's own queue goes too.
+    public static func order(bytesToAdd: Int64, bytesToRemove: Int64, freeBytes: Int64?) -> Order {
+        guard let freeBytes, bytesToAdd > 0 else { return .additionsFirst }
         let short = bytesToAdd + DeviceFileExecutor.freeSpaceMargin - freeBytes
-        if tracksToAdd == 0 || short <= 0 { return .additionsFirst }
+        if short <= 0 { return .additionsFirst }
         return short <= bytesToRemove ? .removalsFirst : .doesNotFit(short: short - bytesToRemove)
     }
 
     /// What a transfer with `settings` would write for `track`.
-    static func estimatedBytes(_ track: LoadedTrack, sourceBytes: Int64, settings: ExternalDeviceTransferSettings) -> Int64 {
+    public static func estimatedBytes(_ track: LoadedTrack, sourceBytes: Int64, settings: ExternalDeviceTransferSettings) -> Int64 {
         guard let preset = settings.conversionPreset else { return sourceBytes }
         if let kbps = preset.bitrateKbps, track.track.durationSeconds > 0 {
             return Int64(track.track.durationSeconds * Double(kbps) * 125)
@@ -131,8 +147,18 @@ public enum DeviceKeepText {
         return "Remove \(what) from \(deviceName)?"
     }
 
-    public static let listHeading = "These are no longer ticked for this device:"
-    public static let consequence = "They will be deleted from the device. Your library on this Mac is not touched."
+    public static func listHeading(isIPod: Bool) -> String {
+        "These are no longer ticked for this \(isIPod ? "iPod" : "device"):"
+    }
+
+    public static func consequence(isIPod: Bool) -> String {
+        "They will be deleted from the \(isIPod ? "iPod" : "device"). Your library on this Mac is not touched."
+    }
+
+    /// Under the list: "26 TRACKS · 327 MB".
+    public static func total(_ summary: DeviceKeepSummary) -> String {
+        "\(DevicePlayText.amount(summary.tracksToRemove, "track").uppercased()) · \(DeviceSyncQueueSummary.byteLabel(summary.bytesToRemove))"
+    }
 
     public static func removeButton(_ summary: DeviceKeepSummary) -> String {
         "Remove \(summary.tracksToRemove) \(summary.tracksToRemove == 1 ? "Track" : "Tracks") and Sync"
@@ -165,14 +191,74 @@ public enum DeviceKeepText {
         }
     }
 
-    /// One line for what a run of `DeviceKeepRemover` did. nil when it did nothing.
-    public static func summary(_ outcome: DeviceKeepRemover.Outcome) -> String? {
-        var parts: [String] = []
-        if !outcome.removed.isEmpty { parts.append("\(DevicePlayText.amount(outcome.removed.count, "track")) removed") }
-        if !outcome.failed.isEmpty {
-            parts.append("\(DevicePlayText.amount(outcome.failed.count, "track")) not removed (\(outcome.failed[0].reason))")
+    /// Under the list while the rest waits for check M15. nil when nothing does.
+    public static func heldBackNote(_ heldBack: Int, deviceName: String, isIPod: Bool) -> String? {
+        guard heldBack > 0 else { return nil }
+        return "One album goes first. Once you have checked \(deviceName), turn on “Verified on this \(isIPod ? "iPod" : "device") (M15)” in "
+            + "Preferences ▸ Devices to let a sync remove the other \(DevicePlayText.amount(heldBack, "track")) too."
+    }
+
+    /// What a sync says about ticked tracks it could not send, and about why
+    /// it removed nothing.
+    public static func notes(_ plan: DeviceKeepPlan, deviceName: String) -> [String] {
+        var notes: [String] = []
+        if !plan.missingOnMac.isEmpty {
+            notes.append("\(DevicePlayText.amount(plan.missingOnMac.count, "ticked track")) could not be sent: "
+                + "the \(plan.missingOnMac.count == 1 ? "file is" : "files are") not on this Mac now. "
+                + "Connect the drive that holds your music, or look in CLEANUP for missing tracks.")
         }
-        if outcome.wasCancelled { parts.append("stopped before the rest") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ") + "."
+        if !plan.copyProtected.isEmpty {
+            notes.append("\(DevicePlayText.amount(plan.copyProtected.count, "ticked track")) could not be sent: "
+                + "copy-protected files play only in Apple’s own apps.")
+        }
+        return notes + plan.stops.map { message($0, deviceName: deviceName) }
+    }
+
+    /// When the owner chose Sync Without Removing.
+    public static func leftThere(_ count: Int, deviceName: String) -> String {
+        "\(DevicePlayText.amount(count, "track")) no longer ticked stayed on \(deviceName), as you chose. The next sync asks again."
+    }
+
+    /// Confirmed, and then a last look at the device or the library disagreed.
+    public static func keptAfterAll(_ count: Int, deviceName: String) -> String {
+        "\(DevicePlayText.amount(count, "track")) stayed on \(deviceName) after all: something ticked, or the files themselves, changed during the sync."
+    }
+
+    /// Why a sync did not start: `short` more bytes are needed.
+    public static func doesNotFit(short: Int64, deviceName: String, canRemove: Bool) -> String {
+        "Nothing was changed. \(DeviceSyncQueueSummary.byteLabel(short)) more is needed on \(deviceName). "
+            + (canRemove ? "Sync again and let it remove what is no longer ticked, or untick something for this device in Preferences ▸ Devices."
+                : "Untick something for this device in Preferences ▸ Devices, take tracks out of its queue, or make room on it.")
+    }
+
+    /// The line a sync ends with: what it copied (`DeviceTransferSummary`'s
+    /// line, nil when it had nothing to copy) and what it removed.
+    public static func result(copies: String?, removals: DeviceKeepRemover.Outcome?) -> String {
+        var parts = [copies].compactMap { $0 }
+        if let removed = removals?.removed.count, removed > 0 { parts.append("\(removed) removed") }
+        if let failed = removals?.failed.count, failed > 0 { parts.append("\(failed) could not be removed") }
+        return parts.isEmpty ? "Nothing to copy or remove" : parts.joined(separator: " · ")
+    }
+
+    /// The report's detail lines for the removals.
+    public static func details(_ outcome: DeviceKeepRemover.Outcome) -> [String] {
+        outcome.removed.map { "[removed] \($0.relativePath)" }
+            + outcome.alreadyGone.map { "[gone] \($0.relativePath)\n    Already removed from the device" }
+            + outcome.coversRemoved.map { "[removed] \($0)" }
+            + outcome.failed.map { "[FAILED] could not remove \($0.removal.relativePath)\n    \($0.reason)" }
+    }
+
+    /// What the saved ticks would have a sync do, for Preferences.
+    public static func preview(_ work: DeviceSyncWork) -> String {
+        if work.isUnread { return "What is on it has not been read yet. SYNC reads it first." }
+        var parts: [String] = []
+        if work.toAdd > 0 {
+            parts.append("add \(DevicePlayText.amount(work.toAdd, "track")) (about \(DeviceSyncQueueSummary.byteLabel(work.bytesToAdd)))")
+        }
+        if work.toRemove > 0 {
+            parts.append("offer to remove \(DevicePlayText.amount(work.toRemove, "track")) (\(DeviceSyncQueueSummary.byteLabel(work.bytesToRemove)))")
+        }
+        return parts.isEmpty ? "Nothing ticked is missing, and nothing would be removed."
+            : "SYNC would \(parts.joined(separator: " and "))."
     }
 }

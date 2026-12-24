@@ -89,6 +89,9 @@ struct DeviceSyncProgressSnapshot: Equatable, Sendable {
     var total: Int
     var failed: Int
     var isRunning: Bool
+    /// Taking files away rather than copying them.
+    var isRemoving = false
+    var wasCancelled = false
 }
 
 enum LibrarySource: Hashable, Sendable {
@@ -410,6 +413,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var isDeviceTransferRunning = false
     /// Live SYNC-to-device run (DEV OLED readout). nil when no sync has run.
     @Published var deviceSyncProgress: DeviceSyncProgressSnapshot?
+    /// What Cancel sets while a SYNC writes; nil when none does.
+    @Published var deviceSyncCancellation: DeviceSyncCancellation?
 
     // MARK: Busy Signals (`+BusySignals`)
 
@@ -1389,6 +1394,21 @@ final class LibraryViewModel: ObservableObject {
     var devicePlayImportsBlocked = false
     /// The Import Plays preview to present. One-shot, like the Artist Pictures sheet.
     @Published var devicePlayImportRequest: DevicePlayImportRequest?
+    /// What each mounted device's ticks would have SYNC do, by profile
+    /// (`LibraryViewModel+DeviceKeep`); `syncWork(for:)` is the whole answer.
+    @Published var deviceKeepWork: [UUID: DeviceSyncWork] = [:] {
+        didSet {
+            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
+        }
+    }
+    /// The newest `refreshDeviceKeep`; an older one's answer is dropped.
+    var deviceKeepGeneration = 0
+    /// Each device's file list as last read, until something is written to it.
+    var deviceKeepListings: [MountedDevice.ID: DeviceMusicListing] = [:]
+    var deviceKeepCancellables = Set<AnyCancellable>()
+    /// The question before a SYNC removes anything. One-shot, and always
+    /// answered: `LibraryPresentations` presents it and clears it.
+    @Published var deviceRemovalRequest: DeviceRemovalRequest?
     /// The Artist Pictures sheet to present, for this profile. One-shot:
     /// `LibraryPresentations` presents it and clears it.
     @Published var artistPicturesRequest: UUID?
@@ -1853,6 +1873,7 @@ final class LibraryViewModel: ObservableObject {
         self.mountedDevices = detectSavedDevices()
         // Devices already plugged in at launch are probed too (read-only).
         refreshDeviceFirmware()
+        wireDeviceKeep()
 
         if let outputUID = prefs.selectedOutputDeviceUID {
             playback.setOutputDeviceUID(outputUID)

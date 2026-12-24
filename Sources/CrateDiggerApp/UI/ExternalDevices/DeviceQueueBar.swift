@@ -21,6 +21,9 @@ struct DeviceQueueBar: View {
     }
 
     private var summary: DeviceSyncQueueSummary { model.syncQueueSummary(profileID: profile.id) }
+    /// What SYNC would do beyond the queue: the music ticked for this device,
+    /// and its plays when SYNC brings those back.
+    private var work: DeviceSyncWork { model.syncWork(for: profile) }
     private var isConnected: Bool { model.isDeviceConnected(profileID: profile.id) }
 
     var body: some View {
@@ -67,9 +70,9 @@ struct DeviceQueueBar: View {
 
     // MARK: - State
 
-    /// Nothing routed and nothing queued — the strip is only here because
+    /// Nothing routed and nothing for SYNC to do — the strip is only here because
     /// you're standing on the device.
-    private var isIdle: Bool { routed == nil && summary.isEmpty }
+    private var isIdle: Bool { routed == nil && summary.isEmpty && !work.hasMoreThanQueue }
 
     private var icon: String {
         if routed != nil { return "arrow.right.circle.fill" }
@@ -81,7 +84,8 @@ struct DeviceQueueBar: View {
             let n = routed.tracks.count
             return "\(n) track\(n == 1 ? "" : "s") ready to send"
         }
-        return summary.headline
+        guard work.hasMoreThanQueue, let line = work.line else { return summary.headline }
+        return summary.isEmpty ? line : "\(summary.headline) · \(line)"
     }
 
     /// The long form, on hover only.
@@ -89,6 +93,9 @@ struct DeviceQueueBar: View {
         if routed != nil {
             let queued = summary.isEmpty ? "" : " · \(summary.totalCount) also queued"
             return "Waiting in CNVRT — set the format there, then press SEND\(queued)"
+        }
+        if work.hasMoreThanQueue {
+            return "SYNC brings \(profile.name) in step with what is ticked for it in Preferences ▸ Devices. You see what would be removed first."
         }
         if let detail = summary.detail {
             return summary.pendingConversionCount > 0
@@ -139,15 +146,8 @@ struct DeviceQueueBar: View {
             .frame(width: 88, height: 22)
             .carbonTip("Open Conversion: format, folder layout, and PRE-CONVERT for this queue")
 
-            KeyButton(style: isConnected ? .selected : .disabled,
-                      action: { model.syncQueuedTransfers(profileID: profile.id) }) {
-                Text("SYNC NOW")
-            }
-            .frame(width: 92, height: 22)
-            .disabled(!isConnected)
-            .carbonTip(isConnected
-                       ? "Copy the queue to \(profile.name)"
-                       : "Connect \(profile.name) to sync")
+            syncKey(tip: work.hasMoreThanQueue ? "Copy the queue and bring \(profile.name) in step with its ticks"
+                : "Copy the queue to \(profile.name)")
 
             let isSyncing = model.syncingQueueProfileID == profile.id
             KeyButton(style: isSyncing ? .disabled : .normal,
@@ -157,6 +157,18 @@ struct DeviceQueueBar: View {
             .frame(width: 66, height: 22)
             .disabled(isSyncing)
             .carbonTip("Empty the queue and delete anything staged for it")
+        } else if work.hasMoreThanQueue {
+            syncKey(tip: "Bring \(profile.name) in step with its ticks")
         }
+    }
+
+    private func syncKey(tip: String) -> some View {
+        KeyButton(style: isConnected ? .selected : .disabled,
+                  action: { model.syncDevice(profileID: profile.id) }) {
+            Text("SYNC NOW")
+        }
+        .frame(width: 92, height: 22)
+        .disabled(!isConnected)
+        .carbonTip(isConnected ? tip : "Connect \(profile.name) to sync")
     }
 }

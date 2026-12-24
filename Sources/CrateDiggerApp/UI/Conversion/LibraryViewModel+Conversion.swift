@@ -804,6 +804,10 @@ extension LibraryViewModel {
         activeConversionService?.cancel()
         conversionTask?.cancel()
         videosSheet?.stop()
+        if let sync = deviceSyncCancellation {
+            sync.cancel()
+            objectWillChange.send()   // the Cancel keys dim
+        }
         AppLog.conversion.notice("User requested conversion cancellation")
     }
 
@@ -1304,7 +1308,7 @@ extension LibraryViewModel {
             ripCD(info: disc)
         case .syncToDevice:
             guard let profile = patchBayDeviceQueue else { return }
-            syncQueuedTransfers(profileID: profile.id)
+            syncDevice(profileID: profile.id)
         case .preConvertForDevice:
             guard let profile = patchBayDeviceQueue else { return }
             convertQueuedTransfers(profileID: profile.id)
@@ -1346,11 +1350,12 @@ extension LibraryViewModel {
         conversionProgress.isRunning || isDeviceTransferRunning
     }
 
-    /// Whether Cancel has a job to stop: anything on the conversion channel
-    /// except a device SYNC, which has no cancel. Read by the Patch Bay's
-    /// Cancel key and File > Cancel Conversion.
+    /// Whether Cancel has a job to stop: anything on the conversion channel,
+    /// a device SYNC included until it has been told to stop. Read by the
+    /// Patch Bay's Cancel key and File > Cancel Conversion.
     var canCancelConversion: Bool {
-        isConversionRunning && deviceSyncProgress?.isRunning != true
+        guard deviceSyncProgress?.isRunning != true else { return deviceSyncCancellation?.isCancelled == false }
+        return isConversionRunning
     }
 
     /// The relative output path the current settings would write for one track,

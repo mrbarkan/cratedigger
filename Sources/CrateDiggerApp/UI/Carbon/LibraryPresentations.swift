@@ -91,6 +91,15 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 DevicePlayImportSheetController.present(request, model: model, from: host)
             }
+            // The question before a SYNC removes anything from a device. One-shot.
+            .onChange(of: model.deviceRemovalRequest?.id) { id in
+                guard id != nil, let request = model.deviceRemovalRequest else { return }
+                model.deviceRemovalRequest = nil
+                DeviceRemovalSheetController.present(
+                    request, model: model,
+                    from: model.presentationHostViewController
+                        ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController)
+            }
             // Convert Videos (File menu, a device's Send Videos…, videos
             // dropped on a device), and again by itself with the report when
             // the sheet was hidden during the run. One-shot.

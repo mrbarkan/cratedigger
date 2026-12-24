@@ -44,7 +44,10 @@ extension LibraryViewModel {
         let mountedIDs = Set(devices.map(\.id))
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
         if kept.count != deviceFirmware.count { deviceFirmware = kept }
-        guard !devices.isEmpty else { return refreshDevicePlays() }
+        guard !devices.isEmpty else {
+            refreshDeviceKeep(readingDevices: true)
+            return refreshDevicePlays()
+        }
         let probed = devices.filter { device in
             DeviceSessionGate.allows(.probe, trigger: .mount,
                                      matchedByUUID: deviceProfile(for: device).map { isMatchedByUUID(device, $0) } ?? false)
@@ -70,6 +73,7 @@ extension LibraryViewModel {
             if next != deviceFirmware { deviceFirmware = next }
             refreshArtCacheReminders(stamps: found.stamps)
             refreshDevicePlays()
+            refreshDeviceKeep(readingDevices: true)
             let notes = deviceNotes.filter { stillMounted.contains($0.key) }
             if notes.count != deviceNotes.count { deviceNotes = notes }
             for device in probed where stillMounted.contains(device.id) { refreshDeviceNotes(for: device) }

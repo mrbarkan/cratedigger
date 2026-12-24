@@ -54,67 +54,23 @@ struct DevicePlaysSection: View {
     }
 }
 
-/// Playlists on the iPod: which lists are kept there, check M7, writing them
-/// now, and the ones made on the player.
+/// Playlists on the iPod: check M7, writing the ticked lists now, and the
+/// ones made on the player. The ticks are in `DeviceKeepSection`.
 struct DevicePlaylistsSection: View {
     let context: DeviceSectionContext
     @Binding var preferences: PodBoxPreferences
     @State private var playersOwn: [DevicePlaylistFile] = []
-    /// The library's lists, followed one by one: this pane never observes the model.
-    @State private var playlists: [Playlist] = []
-    @State private var crates: [String] = []
-    @State private var smartCrates: [SmartCrate] = []
-
-    private struct Group: Identifiable {
-        let title: String
-        let lists: [KeptPlaylist]
-        var id: String { title }
-    }
-
-    private var groups: [Group] {
-        let groups = [
-            Group(title: "Playlists", lists: playlists.map { KeptPlaylist(kind: .playlist, name: $0.name) }),
-            Group(title: "Crates", lists: crates.map { KeptPlaylist(kind: .crate, name: $0) }),
-            Group(title: "Smart crates", lists: smartCrates.map { KeptPlaylist(kind: .smartCrate, name: $0.name) }),
-        ]
-        // Still ticked, so they can be unticked.
-        let known = Set(groups.flatMap(\.lists))
-        let gone = Group(title: "Not in the library", lists: preferences.keptPlaylists.filter { !known.contains($0) })
-        return (groups + [gone]).filter { !$0.lists.isEmpty }
-    }
 
     private var passedM7: Bool { preferences.passedChecks.contains(DevicePlaylistPlanner.m7Check) }
     private var canWrite: Bool { context.capabilities.contains(.playlistCatalog) }
 
     var body: some View {
         Section("Playlists on the iPod") {
-            caption("Ticked lists are written to the iPod's own playlist folder, with the tracks that are on it. Playlists made on the iPod are never changed.")
-                .onReceive(context.model.$playlists) { playlists = $0 }
-                .onReceive(context.model.$availableCrates) { crates = $0 }
-                .onReceive(context.model.smartCratesModel.$crates) { smartCrates = $0 }
+            caption("The playlists, crates and smart crates ticked above are also written to the iPod's own playlist folder, with the tracks that are on it. Playlists made on the iPod are never changed.")
                 .task(id: context.mountedDevice?.id) { await listPlayersOwn() }
                 .onReceive(NotificationCenter.default.publisher(for: LibraryViewModel.deviceFirmwareChangedNotification)) { _ in
                     Task { await listPlayersOwn() }
                 }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(groups) { group in
-                        Text(group.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 4)
-                        ForEach(group.lists, id: \.self) { list in
-                            Toggle(list.name, isOn: keeps(list))
-                                .toggleStyle(.checkbox)
-                                .lineLimit(1)
-                        }
-                    }
-                    if groups.isEmpty { caption("No playlists or crates yet.") }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 180)
-
             Toggle("Verified on this iPod (M7)", isOn: Binding(
                 get: { passedM7 },
                 set: { passed in
@@ -155,16 +111,6 @@ struct DevicePlaylistsSection: View {
         if !canWrite { return DevicePlaylistPlanner.noCatalog }
         if context.hasUnsavedChanges { return "Press Save first; this writes the saved choices." }
         return "Writes and removes only playlists CrateDigger made. A copy of what it replaces is kept on this Mac."
-    }
-
-    private func keeps(_ list: KeptPlaylist) -> Binding<Bool> {
-        Binding(
-            get: { preferences.keptPlaylists.contains(list) },
-            set: { isKept in
-                preferences.keptPlaylists.removeAll { $0 == list }
-                if isKept { preferences.keptPlaylists.append(list) }
-            }
-        )
     }
 
     private func listPlayersOwn() async {
