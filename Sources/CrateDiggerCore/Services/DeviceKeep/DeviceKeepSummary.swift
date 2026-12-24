@@ -214,6 +214,10 @@ public enum DeviceKeepText {
             notes.append("\(DevicePlayText.amount(plan.copyProtected.count, "ticked track")) could not be sent: "
                 + "copy-protected files play only in Apple’s own apps.")
         }
+        if !plan.notInLibrary.isEmpty {
+            notes.append("\(DevicePlayText.amount(plan.notInLibrary.count, "track")) in a ticked playlist could not be sent: "
+                + "\(plan.notInLibrary.count == 1 ? "it is" : "they are") not in your library. Add the music to a crate, then sync again.")
+        }
         if !plan.waiting.isEmpty {
             notes.append("\(DevicePlayText.amount(plan.waiting.count, "ticked track")) could not be sent: "
                 + "\(deviceName) holds another release of the album, and not every ticked track of it is on this Mac to take its place. "

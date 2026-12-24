@@ -32,10 +32,13 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
     /// Who a written file is for, when the writer said (an artist picture's
     /// player key). Absent from records written before it existed.
     public let subject: String?
+    /// Audio only: the date the file had on the device right after the write.
+    /// nil in records from before it was kept.
+    public let modified: Date?
 
     public init(relativePath: String, kind: Kind, role: String, size: Int64? = nil, sha256: String? = nil,
                 backupFile: String? = nil, libraryPath: String? = nil, volumeUUID: String? = nil,
-                sessionID: UUID, date: Date = Date(), subject: String? = nil) {
+                sessionID: UUID, date: Date = Date(), subject: String? = nil, modified: Date? = nil) {
         relativeKey = DeviceWritePolicy.key(forRelativePath: relativePath)
         self.relativePath = relativePath
         self.kind = kind
@@ -48,15 +51,21 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
         self.sessionID = sessionID
         self.date = date
         self.subject = subject
+        self.modified = modified
     }
 
-    /// The file has a later date than this write could have left on it, so
-    /// something else wrote to it since. FAT keeps local time, which reads
-    /// shifted after a change of time zone or clock, so only a difference no
-    /// such shift explains counts.
-    func isOlder(than modified: Date?) -> Bool {
-        guard let modified else { return false }
-        return modified.timeIntervalSince(date) > 15 * 3600
+    /// The file's date is not the one this write left on it, so something
+    /// else wrote to it or took its place since. FAT keeps local time to two
+    /// seconds, which reads shifted by whole quarter hours after a change of
+    /// time zone, so a difference such a shift explains does not count. A
+    /// record without the date can only tell that a file is far too new.
+    func wasChanged(nowDated now: Date?) -> Bool {
+        guard let now else { return false }
+        let longestShift: TimeInterval = 15 * 3600, rounding: TimeInterval = 3
+        guard let modified else { return now.timeIntervalSince(date) > longestShift }
+        let difference = abs(now.timeIntervalSince(modified))
+        let beyondShift = abs(difference.remainder(dividingBy: 900))
+        return difference > longestShift + rounding || beyondShift > rounding
     }
 }
 

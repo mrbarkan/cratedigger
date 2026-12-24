@@ -84,6 +84,9 @@ public struct DeviceKeepPlan: Sendable {
     /// the Mac now, or is copy protected.
     public var missingOnMac: [LoadedTrack] = []
     public var copyProtected: [LoadedTrack] = []
+    /// Named by a ticked playlist and on the Mac, but not in the library, so
+    /// not sent: there is no telling what they are.
+    public var notInLibrary: [LoadedTrack] = []
     /// Could be sent, but the device has another release of their album, and
     /// not every ticked track of it could be sent to take its place.
     public var waiting: [LoadedTrack] = []
@@ -162,7 +165,8 @@ public enum DeviceKeepPlanner {
         }
     }
 
-    public static func plan(_ input: Input) -> DeviceKeepPlan {
+    public static func plan(_ given: Input) -> DeviceKeepPlan {
+        let input = spelledAsInLibrary(given)
         var plan = DeviceKeepPlan()
         var memory = DeviceKeepMemory()
         if case .memory(let saved) = input.memory { memory = saved }
@@ -176,6 +180,11 @@ public enum DeviceKeepPlanner {
         let device = Device(input)
         plan.wantedCount = library.wanted.count
         let comparison = Comparison(input, library, device)
+        plan.notInLibrary = library.wanted.filter {
+            library.byPath[path(of: $0)] == nil
+                && DeviceMusicListing.relativePath(of: $0.track.fileURL, under: input.volumeRoot) == nil
+                && input.libraryFile(path(of: $0)) != .missing
+        }
         addTracks(to: &plan, input, memory, comparison, library, device)
 
         plan.stops = stops(input, memory: memory, library: library, device: device)
@@ -189,6 +198,19 @@ public enum DeviceKeepPlanner {
         // proven ID, so then nothing is waiting.
         plan.changesMemory = input.volumeUUID != nil && input.memory != .newer && input.memory != .memory(plan.memory)
         return plan
+    }
+
+    /// A playlist can spell a library file's path in other letter case, which
+    /// names the same file on most Macs: the library's own track stands for it.
+    private static func spelledAsInLibrary(_ given: Input) -> Input {
+        let paths = Set(given.library.map(path))
+        let isKnown = { (track: LoadedTrack) in paths.contains(path(of: track)) }
+        guard !given.rules.isEmpty, given.tracks.values.contains(where: { !$0.allSatisfy(isKnown) }) else { return given }
+        let folded = { (track: LoadedTrack) in DeviceWritePolicy.key(forRelativePath: path(of: track)) }
+        let library = Dictionary(given.library.map { (folded($0), $0) }, uniquingKeysWith: { first, _ in first })
+        var input = given
+        input.tracks = given.tracks.mapValues { $0.map { isKnown($0) ? $0 : library[folded($0)] ?? $0 } }
+        return input
     }
 
     // MARK: - The two sides
@@ -260,7 +282,7 @@ public enum DeviceKeepPlanner {
         /// The file at `key` when it is still the one CrateDigger wrote.
         func sentFile(at key: String) -> (file: DeviceMusicListing.File, record: DeviceFileRecord)? {
             guard let record = records[key], let size = record.size, let file = listing?.file(at: key), file.size == size,
-                  !record.isOlder(than: file.modified)
+                  !record.wasChanged(nowDated: file.modified)
             else { return nil }
             return (file, record)
         }

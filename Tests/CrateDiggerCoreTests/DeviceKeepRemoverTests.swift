@@ -114,6 +114,13 @@ final class DeviceKeepRemoverTests: XCTestCase {
         assertKept(removal)
     }
 
+    func testAFileOfTheSameSizeWithAnOlderDateStays() throws {
+        let removal = try send(libraryTrack("Myth"))
+        let url = iPod.root.appendingPathComponent(removal.relativePath)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-30 * 86_400)], ofItemAtPath: url.path)
+        assertKept(removal)
+    }
+
     func testAFileTheJournalDoesNotKnowStays() throws {
         let track = try libraryTrack("Myth")
         try iPod.addFile("Music/Mine/Myth.m4a", Data("mine".utf8))

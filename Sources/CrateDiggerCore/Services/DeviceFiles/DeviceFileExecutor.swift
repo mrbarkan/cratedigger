@@ -358,7 +358,8 @@ public struct DeviceFileExecutor {
         let record = DeviceFileRecord(relativePath: path, kind: kind, role: role.rawValue, size: written,
                                       sha256: sha, backupFile: backupFile,
                                       libraryPath: role == .audio ? libraryPath : nil,
-                                      volumeUUID: sessionVolumeUUID, sessionID: sessionID, subject: subject)
+                                      volumeUUID: sessionVolumeUUID, sessionID: sessionID, subject: subject,
+                                      modified: role == .audio ? Self.modificationDate(of: target) : nil)
         do {
             try journal.append([record])
         } catch {
@@ -506,14 +507,19 @@ public struct DeviceFileExecutor {
     /// hash to go by: a record or a session with no UUID proves nothing, and
     /// neither does a file written to since.
     private func isSentAudio(_ path: String, at url: URL, size: Int64, sentIn: UUID) -> Bool {
-        var info = stat()
-        guard let expectedVolumeUUID, lstat(url.path, &info) == 0,
+        guard let expectedVolumeUUID, let modified = Self.modificationDate(of: url),
               let record = journal.ownedRecord(forKey: DeviceWritePolicy.key(forRelativePath: path),
                                                volumeUUID: expectedVolumeUUID)
         else { return false }
-        let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
         return record.role == DeviceFileRole.audio.rawValue && record.volumeUUID == expectedVolumeUUID
-            && record.sessionID == sentIn && record.size == size && !record.isOlder(than: modified)
+            && record.sessionID == sentIn && record.size == size && !record.wasChanged(nowDated: modified)
+    }
+
+    /// Read from the disk, not from values Foundation may have cached.
+    private static func modificationDate(of url: URL) -> Date? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
     }
 
     static let noLibraryFileReason = "Its file in the library is not on this Mac now, so this copy was kept"

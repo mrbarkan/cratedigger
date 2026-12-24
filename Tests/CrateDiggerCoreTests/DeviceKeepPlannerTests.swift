@@ -264,6 +264,26 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(removed(world.input), ["Myth", "Wild"])
     }
 
+    /// Finder keeps a file's own date, so one put in its place can be older.
+    func testAFileWithAnotherDateThanTheOneWrittenStays() {
+        var world = unticked()
+        let written = Date(timeIntervalSince1970: 1_700_000_000)
+        let old = world.sent[0]
+        world.sent[0] = DeviceFileRecord(relativePath: old.relativePath, kind: .created, role: "audio", size: old.size,
+                                         libraryPath: old.libraryPath, volumeUUID: volume, sessionID: old.sessionID,
+                                         modified: written)
+        func dated(_ seconds: TimeInterval) -> World {
+            var copy = world
+            copy.files[0] = .init(relativePath: World.relative(myth), size: 1000, modified: written.addingTimeInterval(seconds))
+            return copy
+        }
+        for seconds: TimeInterval in [-400 * 86_400, -100, 60, 86_400] { assertKept(dated(seconds), .changedOnDevice) }
+        // FAT rounds to two seconds, and a change of time zone shifts it.
+        for seconds: TimeInterval in [0, -1, 2, 3600, -5 * 3600 - 1, 5.5 * 3600] {
+            XCTAssertEqual(removed(dated(seconds).input), ["Myth", "Wild"], "\(seconds)")
+        }
+    }
+
     func testTwoFilesUnderOneFATNameStay() {
         var world = unticked()
         world.files.append(.init(relativePath: World.relative(myth).uppercased(), size: 1000))
@@ -480,6 +500,24 @@ final class DeviceKeepPlannerTests: XCTestCase {
         assertStops(world.input, .sourceIncomplete(World.source("Jazz")))
         world.notOnMac = [zebra.track.fileURL.path]
         XCTAssertEqual(DeviceKeepPlanner.plan(world.input).stops, [], "the library knows this one is missing")
+    }
+
+    func testATickedListSpellingAPathInOtherCaseKeepsItsTrack() {
+        var world = unticked()
+        world.crates["Jazz"] = [zebra, keepSong("/lib/bloom/01.FLAC", "01", artist: "", album: "", number: nil, seconds: 0)]
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(removed(world.input), ["Wild"])
+        XCTAssertEqual(plan.toAdd.count, 0)
+        XCTAssertEqual(plan.notInLibrary.count, 0)
+    }
+
+    func testAListedFileOutsideTheLibraryIsReported() {
+        var world = unticked()
+        world.crates["Jazz"] = [zebra, keepSong("/Downloads/Demo.flac", "Demo", album: "", number: nil, seconds: 0)]
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.notInLibrary.map(\.track.title), ["Demo"])
+        XCTAssertEqual(plan.toAdd.count, 0)
+        XCTAssertTrue(DeviceKeepText.notes(plan, deviceName: "IPOD").contains { $0.contains("not in your library") })
     }
 
     func testRemovalIsOffWhenTheCatalogIsNotTheDisk() {

@@ -82,7 +82,7 @@ extension LibraryViewModel {
                 var work = DeviceSyncWork()
                 if let catalog = await knownDeviceCatalog(for: device) {
                     let look = await lookAtDevice(device, profile: profile, catalog: catalog,
-                                                  listing: deviceKeepListings[device.id], yieldsToEject: true)
+                                                  listing: deviceKeepListings[device.id], quietIn: generation)
                     guard generation == deviceKeepGeneration else { return }
                     deviceKeepListings[device.id] = look.listing
                     work = DeviceSyncWork(look.plan, look.summary, rules: profile.podBoxPreferences.keepRules)
@@ -120,10 +120,11 @@ extension LibraryViewModel {
 
     /// Gathers what the planner needs and asks it. `listing` nil reads the
     /// device's file list now. `copied`: device keys of what the sync that is
-    /// ending copied for a tick. Writes nothing.
+    /// ending copied for a tick. `quietIn`: the round of comparisons this look
+    /// belongs to when it is the app's own and yields to Eject. Writes nothing.
     func lookAtDevice(_ device: MountedDevice, profile: ExternalDeviceProfile, catalog: [LoadedTrack],
                       listing known: DeviceMusicListing? = nil, copied: Set<String> = [],
-                      yieldsToEject: Bool = false) async -> DeviceKeepLook {
+                      quietIn generation: Int? = nil) async -> DeviceKeepLook {
         let preferences = profile.podBoxPreferences
         let rules = preferences.keepRules
         let subpath = musicSubpath(for: profile)
@@ -152,10 +153,12 @@ extension LibraryViewModel {
 
         let gathered = input
         let profileID = profile.id
+        // Eject may have been pressed during the waits above.
+        let isStale = generation.map { $0 != deviceKeepGeneration } ?? false
         let look = { @Sendable () -> DeviceKeepLook in
             var input = gathered
             input.tracks.merge(rules.artistTracks(in: input.library)) { list, _ in list }
-            input.listing = known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot,
+            input.listing = isStale ? nil : known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot,
                                                              isCancelled: { Task.isCancelled })
             if let uuid = input.volumeUUID {
                 input.sent = journal.ownedAudioRecords(volumeUUID: uuid)
@@ -169,7 +172,7 @@ extension LibraryViewModel {
             let summary = DeviceKeepSummary(plan: plan, catalog: input.catalog, library: input.library, settings: input.settings)
             return DeviceKeepLook(plan: plan, summary: summary, listing: input.listing)
         }
-        return yieldsToEject ? await quietDeviceRead(look) : await Task.detached(priority: .userInitiated) { look() }.value
+        return generation != nil ? await quietDeviceRead(look) : await Task.detached(priority: .userInitiated) { look() }.value
     }
 
     /// How the device's space is used, by kind. nil while it is not mounted,

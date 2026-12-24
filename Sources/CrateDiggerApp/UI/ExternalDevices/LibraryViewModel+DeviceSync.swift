@@ -84,8 +84,8 @@ extension LibraryViewModel {
                 kinds: review.differenceKinds,
                 queued: current
             )
-            // They wait in the queue, which keeps them, until SYNC sends them.
-            rememberDeviceAnswers(answers, of: review, sentByHand: [], profileID: profile.id)
+            // All of them, also what the device already has and so never waits.
+            rememberDeviceAnswers(answers, of: review, sentByHand: tracks, profileID: profile.id)
             if !newEntries.isEmpty {
                 syncQueueStore.save(current + newEntries, profileID: profile.id)
                 refreshSyncQueueCounts()
@@ -611,9 +611,12 @@ extension LibraryViewModel {
                 - DeviceTransferSummary.notSentCount(outcome) + removals.outcome.failed.count
             endBusyJob(busyJob, .sync(wasCancelled: wasCancelled, failed: failed, total: total))
             let done = outcome.written.count + removals.outcome.removed.count
+            // Confirmed, and kept after all by the last look.
+            let notRemoved = confirmed.count - removals.outcome.removed.count
+                - removals.outcome.alreadyGone.count - removals.outcome.failed.count
             deviceSyncProgress = DeviceSyncProgressSnapshot(
                 profileName: profileName, currentRelativePath: nil,
-                completed: wasCancelled ? done : total, total: total, failed: failed, isRunning: false,
+                completed: wasCancelled ? done : total - notRemoved, total: total, failed: failed, isRunning: false,
                 wasCancelled: wasCancelled, isQueueOnly: isQueueOnly
             )
             refreshSyncQueueCounts()
