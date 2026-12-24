@@ -18,6 +18,8 @@ struct DevicesPreferencesView: View {
     @State private var leftAloneCount = 0
     /// What the selected profile's mounted device runs, when it has `.rockbox`.
     @State private var firmware: DeviceFirmware?
+    /// Its firmware folders and the last update check.
+    @State private var firmwareState: FirmwareState?
     /// The selected profile's device, while it is mounted.
     @State private var mountedDevice: MountedDevice?
     /// It is FAT or exFAT, where macOS leaves `._` files.
@@ -46,6 +48,9 @@ struct DevicesPreferencesView: View {
         }
         .frame(minWidth: 720, minHeight: 500)
         .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: PreferencesWindowController.showDeviceNotification)) { _ in
+            reload()
+        }
         .onReceive(NotificationCenter.default.publisher(for: LibraryViewModel.deviceFirmwareChangedNotification)) { _ in
             refreshMountedState()
         }
@@ -246,6 +251,11 @@ struct DevicesPreferencesView: View {
                 if let context = sectionContext {
                     DeviceKeepSection(context: context, isIPod: draft.kind == .rockboxIPod, preferences: podBoxPreferences)
                         .id("keep-\(context.profileID)")
+                }
+
+                if let context = sectionContext, let firmwareState {
+                    FirmwareSection(context: context, state: firmwareState)
+                        .id("firmware-\(context.profileID)")
                 }
 
                 if draft.kind == .rockboxIPod, hasPeopleArtwork != false {
@@ -613,6 +623,10 @@ struct DevicesPreferencesView: View {
 
     private func reload() {
         profiles = PreferencesStore.shared.savedExternalDeviceProfiles
+        if let requested = PreferencesWindowController.requestedDeviceID {
+            PreferencesWindowController.requestedDeviceID = nil
+            selectedID = requested
+        }
         if selectedID == nil || !profiles.contains(where: { $0.id == selectedID }) {
             selectedID = profiles.first?.id
         }
@@ -660,6 +674,7 @@ struct DevicesPreferencesView: View {
             draft = EditableExternalDeviceProfile()
             leftAloneCount = 0
             firmware = nil
+            firmwareState = nil
             mountedDevice = nil
             canCleanUpMacFiles = false
             hasPeopleArtwork = nil
@@ -675,6 +690,7 @@ struct DevicesPreferencesView: View {
     /// The selected profile's mounted device, as the app sees it now.
     private func refreshMountedState() {
         plays = selectedID.flatMap { model?.devicePlays[$0] } ?? DevicePlaysState()
+        firmwareState = selectedID.flatMap { model?.firmwareStates[$0] }
         guard let model, let selectedID, let device = model.mountedDevice(forProfileID: selectedID) else {
             firmware = nil
             mountedDevice = nil

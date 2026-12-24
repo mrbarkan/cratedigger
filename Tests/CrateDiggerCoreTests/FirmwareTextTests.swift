@@ -1,0 +1,84 @@
+import XCTest
+@testable import CrateDiggerCore
+
+final class FirmwareTextTests: XCTestCase {
+    private func install(_ version: String? = "-261113", target: String? = "ipodvideo",
+                         flavour: RockboxFlavour = .podBox, folder: String = ".rockbox") -> FirmwareInstall {
+        FirmwareInstall(folderName: folder,
+                        firmware: DeviceFirmware(flavour: flavour, layout: nil,
+                                                 build: RockboxBuildInfo(target: target, version: version)),
+                        receipt: nil)
+    }
+
+    private func answer(_ answer: FirmwareUpdateAnswer,
+                        release: FirmwareRelease? = FirmwareFixtures.release()) -> String {
+        FirmwareText.answerLine(answer, sourceName: "PodBox", release: release)
+    }
+
+    // MARK: The install
+
+    func testTheInstallLineGivesTheBuildsDay() {
+        XCTAssertEqual(FirmwareText.installLine(install()), "PodBox · build of 13 Nov 2026")
+    }
+
+    func testAVersionWithoutADateIsShownAsItIs() {
+        XCTAssertEqual(FirmwareText.installLine(install("3.0.1")), "PodBox · version 3.0.1")
+    }
+
+    func testAnUnknownBuildHasNoDate() {
+        XCTAssertEqual(FirmwareText.installLine(install(nil, flavour: .unknownRockbox)), "Unknown Rockbox build")
+        XCTAssertNil(FirmwareText.buildText(install(nil)))
+    }
+
+    // MARK: The answers
+
+    func testEveryAnswer() {
+        XCTAssertEqual(answer(.upToDate), "PodBox is up to date.")
+        XCTAssertEqual(answer(.incomplete),
+                       "Some of PodBox's audio decoders are not those of the newest release, so some music may not play. "
+                       + "Copy the newest release onto the iPod again to put them right.")
+        XCTAssertEqual(answer(.newer), "A newer PodBox is available: 23 Dec 2026.")
+        XCTAssertEqual(answer(.cannotTell),
+                       "There may be a newer build of PodBox. Its newest release is from 23 Dec 2026.")
+        XCTAssertEqual(answer(.failed("This Mac is offline.")), "Could not check. This Mac is offline.")
+    }
+
+    func testAnAnswerWithoutAReleaseNamesNoDate() {
+        XCTAssertEqual(answer(.newer, release: nil), "A newer PodBox is available.")
+        XCTAssertEqual(answer(.cannotTell, release: nil), "There may be a newer build of PodBox.")
+    }
+
+    /// A version firmware is named by its number, not by the file's day.
+    func testAVersionReleaseIsNamedByItsNumber() {
+        let release = FirmwareFixtures.release(sourceID: "rockwheel", tag: "v3.0.1")
+        XCTAssertEqual(FirmwareText.answerLine(.newer, sourceName: "RockWheel", release: release),
+                       "A newer RockWheel is available: 3.0.1.")
+        XCTAssertEqual(FirmwareText.ticker(.newer, release: release), "ROCKWHEEL 3.0.1 AVAILABLE")
+    }
+
+    // MARK: The ticker
+
+    func testOnlyANewerReleaseReachesTheTicker() {
+        let release = FirmwareFixtures.release()
+        XCTAssertEqual(FirmwareText.ticker(.newer, release: release), "PODBOX 23 DEC AVAILABLE")
+        for quiet: FirmwareUpdateAnswer in [.upToDate, .incomplete, .cannotTell, .failed("No.")] {
+            XCTAssertNil(FirmwareText.ticker(quiet, release: release))
+        }
+        XCTAssertNil(FirmwareText.ticker(.newer, release: nil))
+    }
+
+    /// The release's day is its day in UTC.
+    func testDatesAreInUTC() {
+        let late = FirmwareFixtures.release(fileDate: "2026-12-31T23:50:00Z")
+        XCTAssertEqual(FirmwareText.ticker(.newer, release: late), "PODBOX 31 DEC AVAILABLE")
+    }
+
+    // MARK: What can be checked
+
+    func testOnlyAKnownSourceWithAFileForTheModelIsChecked() {
+        XCTAssertEqual(install().updateSource?.id, "podbox")
+        XCTAssertNil(install(target: "ipod6g").updateSource)
+        XCTAssertNil(install(target: nil).updateSource)
+        XCTAssertNil(install(flavour: .unknownRockbox).updateSource)
+    }
+}

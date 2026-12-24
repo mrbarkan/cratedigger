@@ -3,9 +3,21 @@ import CrateDiggerCore
 import SwiftUI
 
 final class PreferencesWindowController: NSWindowController {
-    /// The tab the window opens on. A DEBUG capture hook sets it before the
-    /// window is first made; otherwise General, as before.
+    /// The tab the window opens on: General, unless the DEVICES ticker or a
+    /// DEBUG capture hook asked for Devices before the window was first made.
     static var initialTab = "general"
+    /// The profile the Devices pane should select when it next loads.
+    static var requestedDeviceID: UUID?
+    /// Posted to a window that already exists: show this device.
+    static let showDeviceNotification = Notification.Name("CrateDiggerShowDevicePreferences")
+
+    /// Opens Preferences ▸ Devices on one profile.
+    static func showDevice(_ profileID: UUID) {
+        initialTab = "devices"
+        requestedDeviceID = profileID
+        NSApp.sendAction(Selector(("showPreferences:")), to: nil, from: nil)
+        NotificationCenter.default.post(name: showDeviceNotification, object: nil)
+    }
 
     /// `model` feeds Preferences ▸ Devices what only the running app knows:
     /// which devices are mounted and what their firmware probe found.
@@ -58,6 +70,9 @@ private struct PreferencesView: View {
                 .tag("advanced")
         }
         .frame(width: 780, height: 580)
+        .onReceive(NotificationCenter.default.publisher(for: PreferencesWindowController.showDeviceNotification)) { _ in
+            tab = "devices"
+        }
     }
 }
 

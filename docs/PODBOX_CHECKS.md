@@ -418,12 +418,17 @@ the cover, because it removes a track only while your library still has it.
 These match later phases of the design. Nothing in the app uses them today,
 so there is nothing to run now. They are here so the list is complete.
 
+M16a, the way back from an iPod left without a live firmware folder, was done
+by hand and **passed on 2026-12-24** (the firmware design, "Hand checks").
+
 | # | Opens | Changes the iPod | What to do | Go | Stop and undo |
 |---|---|---|---|---|---|
 | M8 | Lyrics | One named file | Send one track with a synced lyric, play it, open the lyrics screen | Lines show in time, accents correct | Delete `<stem>.lrc8`; lyrics stay off |
 | M9 | Ratings | The player writes one file | Rate three tracks on the iPod, run Settings > Library > Maintenance > Export Modifications, copy `/.rockbox/database_changelog.txt` to the Mac | First line is `## Changelog version 1`; it becomes a test fixture | A different format: ratings wait for a parser written from the real file |
 | M10 | Recommending Re-embed on PodBox | One named folder | Convert one album with art Re-embedded into `Music/_CrateDigger Test/`, eject, rescan | The album is in the library with a colour cover, and an `.m4b` keeps its chapters | Tracks missing or grey art: delete the folder; the note says "set the iPod to Image Files" instead |
 | M11 | `/Artwork/Covers` | One named file | For one album in a flat test profile, write `/Artwork/Covers/<Artist> - <Album>.jpg`, Update Art Cache | That cover shows for that album only | Delete the file; the feature is not built further |
+| M16b | Releasing the firmware installer | The firmware folder | Update PodBox from CrateDigger, use it a day, then Go Back and forward again | Settings, EQ, highest volume and volume steps, Jive, menus, playlists, plays, playing and video are as before | Go Back; the steps come with the installer |
+| M17 | Releasing firmware switching | The firmware folder | Swap to the August build in Apple's disk mode, play a song, switch back | PodBox has its plays and settings | Switch back; the steps come with the switcher |
 | M13 | Featured artists (known artists file) | One named file | Turn Featured Artists on, let CrateDigger write the file with one guest name, restart the iPod | The name stays whole in the Artists list | Delete `/.rockbox/library/user/known_artists.txt`; the feature stays off |
 
 ---

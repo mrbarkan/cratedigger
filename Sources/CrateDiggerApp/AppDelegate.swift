@@ -528,6 +528,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // The only CRATEDIGGER_* variables a release build still reads are
     // ExternalToolLocator's ffmpeg/ffprobe/fpcalc path overrides.
     #if DEBUG
+    /// Scrolls the tallest scrolling area of the Preferences window, the
+    /// Devices form, once the device has had time to be read and checked.
+    private func scrollPreferencesForm(to points: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+            func scrollViews(in view: NSView) -> [NSScrollView] {
+                ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews(in:))
+            }
+            guard let content = self?.preferencesWindowController?.window?.contentView,
+                  let form = scrollViews(in: content).max(by: {
+                      ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+                  }) else { return }
+            form.contentView.scroll(to: NSPoint(x: 0, y: points))
+            form.reflectScrolledClipView(form.contentView)
+        }
+    }
+
     /// Dev-only self-snapshot: with CRATEDIGGER_SNAPSHOT_PATH set, render the
     /// main window (its own view tree — no screen-recording permission needed)
     /// to a PNG a few seconds after launch, then again 4 s later. Optional
@@ -677,7 +693,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // CRATEDIGGER_PODBOX_UI=<mount point> names a FAT disk image attached
         // (browsable, so detection sees it) OUTSIDE /Volumes, holding a
         // FakeIPod-like .rockbox. It saves a device profile for it, browses it
-        // on DEVICES, then opens Preferences ▸ Devices. It refuses /Volumes,
+        // on DEVICES, then opens Preferences ▸ Devices. With
+        // CRATEDIGGER_PREFS_SCROLL=<points> the pane's form is scrolled that
+        // far, to bring a lower section into the capture. It refuses /Volumes,
         // and refuses to run unless CFFIXED_USER_HOME points the preferences
         // at a scratch home, so the profile never reaches the real ones.
         // CRATEDIGGER_DEVICE_SUMMARY=1 presents a fabricated device summary
@@ -704,6 +722,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
                         PreferencesWindowController.initialTab = "devices"
                         self?.showPreferences(nil)
+                        if let points = env["CRATEDIGGER_PREFS_SCROLL"].flatMap(Double.init) {
+                            self?.scrollPreferencesForm(to: points)
+                        }
                     }
                 }
             }

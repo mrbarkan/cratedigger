@@ -2605,12 +2605,28 @@ private struct DevicesPane: View {
             } else if let prefix = step.first {
                 DSPTicker(prefix: prefix, path: AttributedString(step.dropFirst().joined(separator: " · ")),
                           leadingInset: 62)
+            } else if let line = firmwareTicker(for: profile) {
+                Button(action: { PreferencesWindowController.showDevice(profile.id) }) {
+                    DSPTicker(prefix: "NEW FIRMWARE", path: line, leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .carbonTip("See what is new in Preferences ▸ Devices.")
             } else {
                 DSPTicker(prefix: "MUSIC DIR", path: musicDirPath(profile, device), leadingInset: 62)
             }
         } cells: {
             OLEDCells(cells(for: profile, device: device))
         }
+    }
+
+    /// "PODBOX 23 DEC AVAILABLE", when the last check found a newer build.
+    private func firmwareTicker(for profile: ExternalDeviceProfile) -> AttributedString? {
+        guard let record = model.firmwareStates[profile.id]?.currentRecord,
+              let line = FirmwareText.ticker(record.answer, release: record.release) else { return nil }
+        var out = AttributedString(line)
+        out.foregroundColor = theme.orange
+        return out
     }
 
     /// "38 NEW PLAYS · IMPORT": what waits and the key that sees to it, after

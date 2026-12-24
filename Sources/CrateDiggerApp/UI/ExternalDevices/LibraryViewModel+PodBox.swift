@@ -45,6 +45,7 @@ extension LibraryViewModel {
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
         if kept.count != deviceFirmware.count { deviceFirmware = kept }
         guard !devices.isEmpty else {
+            refreshFirmware()
             refreshDeviceKeep(readingDevices: true)
             return refreshDevicePlays()
         }
@@ -71,6 +72,7 @@ extension LibraryViewModel {
                 next[device.id] = found.firmware[device.id]
             }
             if next != deviceFirmware { deviceFirmware = next }
+            refreshFirmware()
             refreshArtCacheReminders(stamps: found.stamps)
             refreshDevicePlays()
             refreshDeviceKeep(readingDevices: true)

@@ -1226,6 +1226,13 @@ final class LibraryViewModel: ObservableObject {
             NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
         }
     }
+    /// The firmware folders and the last update check of each mounted saved
+    /// device, by profile (`LibraryViewModel+Firmware`).
+    @Published var firmwareStates: [UUID: FirmwareState] = [:] {
+        didSet {
+            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
+        }
+    }
     /// A Clean Up Mac Files run is planning or removing (`LibraryViewModel+PodBox`).
     @Published var isCleaningDeviceFiles = false
     @Published var deadTracks: [LoadedTrack] = []

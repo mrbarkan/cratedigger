@@ -134,7 +134,7 @@ main.swift  →  AppDelegate  →  MainWindowController  →  CarbonHostingContr
 
 `Sources/CrateDiggerApp/UI/Carbon/Library/LibraryViewModel.swift` is a single `@MainActor ObservableObject` that owns **all** app state, **all** services, and **most** behavior. Almost every SwiftUI view binds to it via `@EnvironmentObject`. **When fixing app behavior, start here** — this is where the wiring lives.
 
-Behavior is split across **46 `LibraryViewModel+*.swift` extensions in three
+Behavior is split across **48 `LibraryViewModel+*.swift` extensions in three
 folders** (don't assume they are all beside the main file):
 
 - `UI/Carbon/Library/` — `+ArrowNav`, `+ArtistPageFixture` (DEBUG), `+ArtistProfiles`, `+Assistant`, `+BatchArtwork`,
@@ -145,7 +145,7 @@ folders** (don't assume they are all beside the main file):
   `+Search`, `+Sleep`, `+SmartCrateFixture` (DEBUG), `+SmartCrates`, `+Stats`, `+StreamDownload`, `+TrackActions`,
   `+Versions`, `+Widget`
 - `UI/Conversion/` — `+Conversion`
-- `UI/ExternalDevices/` — `+ArtistPictures`, `+DeviceKeep`, `+DevicePlaylists`, `+DevicePlays`, `+DeviceRecords`, `+DeviceReview`, `+DeviceSync`, `+ExternalDeviceTransfer`, `+PodBox`
+- `UI/ExternalDevices/` — `+ArtistPictures`, `+DeviceKeep`, `+DevicePlaylists`, `+DevicePlays`, `+DeviceRecords`, `+DeviceReview`, `+DeviceSync`, `+ExternalDeviceTransfer`, `+Firmware`, `+PodBox`
 
 `find Sources -name "LibraryViewModel+*.swift"` is the reliable way to see them all.
 
@@ -329,6 +329,10 @@ PodBox is a Rockbox firmware for iPods that keeps its own library from the files
 - Music never waits on garnish: pictures and cleanup run after the audio and the catalog patch, and their failure never fails or rolls back the transfer.
 - A feature resting on something not read from PodBox's source or seen on the device ships behind a per-device switch that stays off until its named manual check passes (`docs/PODBOX_CHECKS.md`).
 - The only index file types are in `LibraryIndexFiles` (and the folders that move with them in its `movedFolders`); the journal is Application Support, not the library.
+
+### Firmware
+
+Core's `Services/Firmware/` knows the firmwares (`FirmwareCatalogue`), lists the `.rockbox*` folders of an iPod (`FirmwareInstallFinder`) and decides whether a newer release exists (`FirmwareUpdateCheck`); `LibraryViewModel+Firmware` runs the check after each probe and Preferences ▸ Devices ▸ Firmware shows it. **It only reads the iPod**: nothing installs yet. Only proof says "up to date", a check that failed says "Could not check", and an iPod that went during a check stores nothing. The daily check needs a volume UUID match, a known source with a file for the model and an idle device. Release notes are other people's text, shown verbatim. Design: `docs/superpowers/specs/2026-12-24-firmware-design.md`.
 
 ### Artist profiles
 

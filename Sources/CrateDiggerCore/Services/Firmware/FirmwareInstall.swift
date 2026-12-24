@@ -27,6 +27,15 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
         sourceID.flatMap(FirmwareCatalogue.source(id:))?.name ?? "Unknown Rockbox build"
     }
 
+    /// Where to look for a newer build: nil when the maker is unknown or has
+    /// no file for this model.
+    public var updateSource: FirmwareSource? {
+        guard let source = sourceID.flatMap(FirmwareCatalogue.source(id:)),
+              let target = firmware.build?.target, source.assetNames[target] != nil
+        else { return nil }
+        return source
+    }
+
     /// Changes when another firmware is in the folder, so that a stored update
     /// answer about it no longer counts.
     public var installKey: String {
