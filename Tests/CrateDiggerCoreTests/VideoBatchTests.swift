@@ -131,8 +131,8 @@ final class VideoBatchTests: XCTestCase {
 
     func testTheListIsMeasuredAgainstBothDisks() {
         let gigabyte: Int64 = 1_000_000_000
-        func problem(_ sizes: [Int64], mac: Int64?, destination: Int64?) -> String? {
-            VideoRoom.problem(sizes: sizes, freeOnMac: mac, freeAtDestination: destination, destinationName: "IPOD")
+        func problem(_ sizes: [Int64], largest: Int64? = nil, mac: Int64?, destination: Int64?) -> String? {
+            VideoRoom.problem(sizes: sizes, largest: largest ?? sizes.max(), freeOnMac: mac, freeAtDestination: destination, destinationName: "IPOD")
         }
         XCTAssertNil(problem([gigabyte, gigabyte], mac: 2 * gigabyte, destination: 3 * gigabyte),
                      "one at a time on the Mac, all of them on the iPod")
@@ -143,6 +143,8 @@ final class VideoBatchTests: XCTestCase {
         let mac = problem([gigabyte], mac: gigabyte / 2, destination: 9 * gigabyte)
         XCTAssertEqual(mac?.hasPrefix("Not enough room on this Mac to convert:"), true)
         XCTAssertEqual(mac?.contains("500 MB is free"), true)
+        XCTAssertNotNil(problem([gigabyte], largest: 2 * gigabyte, mac: 2 * gigabyte, destination: 9 * gigabyte),
+                        "the Mac needs room for a video that reaches its cap")
     }
 
     func testTheSizeIsEstimatedWithoutRunningAnything() throws {
@@ -150,7 +152,7 @@ final class VideoBatchTests: XCTestCase {
         info.durationSeconds = 3600
         info.picture = VideoPictureTrack(index: 0, codec: "hevc", width: 1920, height: 1080, frameRate: VideoFrameRate(25))
         func size(_ size: VideoSize) throws -> Int64 {
-            try VideoConversionPlan.estimatedBytes(for: info, choices: VideoChoices(details: movie("A"), size: size))
+            try VideoConversionPlan.sizes(for: info, choices: VideoChoices(details: movie("A"), size: size)).likely
         }
         XCTAssertEqual(Double(try size(.small)), 243_000_000, accuracy: 60_000_000)
         XCTAssertGreaterThan(try size(.large), try size(.small))

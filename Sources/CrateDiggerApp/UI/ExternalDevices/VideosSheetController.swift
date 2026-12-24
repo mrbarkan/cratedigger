@@ -127,6 +127,9 @@ final class VideosSheetModel: ObservableObject {
     /// The player the run was going to, once it has been unplugged.
     private(set) var lostDeviceName: String?
 
+    /// Set by a quit that is waiting for the run to end.
+    var onRunEnded: (() -> Void)?
+
     private weak var library: LibraryViewModel?
     private var openedFor: MountedDevice?
     private var hasChosenPlace = false
@@ -317,13 +320,14 @@ final class VideosSheetModel: ObservableObject {
             let found = await Task.detached(priority: .userInitiated) { () -> Checked in
                 let places = VideoPlace.places(for: known.map(\.details), in: target)
                 let sizes = known.map { row in
-                    Result { try VideoConversionPlan.estimatedBytes(for: row.info!, choices: row.choices(size)) }
+                    Result { try VideoConversionPlan.sizes(for: row.info!, choices: row.choices(size)) }
                 }
                 let counted = known.indices.filter { places[$0].isWritten(replacing: known[$0].replaces) }
                     .compactMap { try? sizes[$0].get() }
                 let free = root?.volumeFreeBytesNearby
                 let problem = folder.flatMap(VideoTarget.folderProblem)
-                    ?? VideoRoom.problem(sizes: counted, freeOnMac: staging.volumeFreeBytesNearby,
+                    ?? VideoRoom.problem(sizes: counted.map(\.likely), largest: counted.map(\.largest).max(),
+                                         freeOnMac: staging.volumeFreeBytesNearby,
                                          freeAtDestination: free, destinationName: name)
                 return Checked(places: places, sizes: sizes, free: free, problem: problem)
             }.value
@@ -332,8 +336,8 @@ final class VideosSheetModel: ObservableObject {
                 guard let index = rows.firstIndex(where: { $0.id == row.id }) else { continue }
                 rows[index].place = found.places[offset]
                 switch found.sizes[offset] {
-                case .success(let bytes):
-                    rows[index].bytes = bytes
+                case .success(let size):
+                    rows[index].bytes = size.likely
                     rows[index].sizeProblem = nil
                 case .failure(let error):
                     rows[index].sizeProblem = error.localizedDescription
@@ -347,7 +351,7 @@ final class VideosSheetModel: ObservableObject {
 
     private struct Checked: Sendable {
         let places: [VideoPlace]
-        let sizes: [Result<Int64, Error>]
+        let sizes: [Result<(likely: Int64, largest: Int64), Error>]
         let free: Int64?
         let problem: String?
     }
@@ -371,6 +375,7 @@ final class VideosSheetModel: ObservableObject {
                 devicesChanged()
                 footer = problem
             }
+            onRunEnded?()
         }
     }
 

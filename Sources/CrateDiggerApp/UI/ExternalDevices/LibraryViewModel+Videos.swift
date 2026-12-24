@@ -233,10 +233,14 @@ extension LibraryViewModel {
         conversionProgress.partOfCurrent = part
     }
 
-    /// At quit: stops ffmpeg and takes away the unfinished file.
-    func stopVideosNow() {
+    /// At quit: stops ffmpeg, which would go on without the app for an hour
+    /// with a long film, and calls `ended` when the run is over. A copy under
+    /// way is finished first, so no part of a video stays on the iPod.
+    func stopVideos(ended: @escaping () -> Void) {
         guard let sheet = videosSheet, sheet.isRunning else { return }
+        sheet.onRunEnded = ended
         sheet.stop()
-        sheet.removeStagingFolder()
     }
+
+    var isRunningVideos: Bool { videosSheet?.isRunning ?? false }
 }

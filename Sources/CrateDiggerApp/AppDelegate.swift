@@ -84,21 +84,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// A quit while files are being rewritten waits for them. A cover embed cut
     /// off mid-file leaves that track without its new art, and a tag write cut
     /// off before its index update leaves the library showing the old tags. A
-    /// tag batch ends after the file it is on.
+    /// tag batch ends after the file it is on, and a video run after a copy
+    /// that has begun.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = mainWindowController?.model,
-              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 else { return .terminateNow }
+              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 || model.isRunningVideos
+        else { return .terminateNow }
         let quitWhenDone = { [weak model] in
-            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0 else { return }
+            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0,
+                  !model.isRunningVideos else { return }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         model.onArtworkEmbedsFinished = quitWhenDone
         model.onTagWritesFinished = quitWhenDone
         model.tagWriteStop.stop()
+        if model.isRunningVideos { model.stopVideos(ended: quitWhenDone) }
         // Say why the app is still open; it quits by itself when they end.
-        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE" : "FINISHING COVERS", seconds: 600)
+        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE"
+            : model.artworkEmbedsRunning > 0 ? "FINISHING COVERS" : "FINISHING VIDEO", seconds: 600)
         AppLog.library.notice(
-            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s) and \(model.tagWritesRunning) tag write(s) to finish"
+            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s), \(model.tagWritesRunning) tag write(s) and \(model.isRunningVideos ? 1 : 0) video run(s) to finish"
         )
         return .terminateLater
     }
@@ -112,8 +117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Bit depths found and not yet written. Stops the backfill; quit
         // never waits on a probe.
         mainWindowController?.model.finishBitDepthBackfillNow()
-        // ffmpeg would go on without the app, for an hour with a long film.
-        mainWindowController?.model.stopVideosNow()
         // A library kept on an external drive leaves a fresh copy of its index
         // on this Mac, so it can still be browsed next launch without the drive.
         mainWindowController?.model.refreshLibraryIndexCopyNow()

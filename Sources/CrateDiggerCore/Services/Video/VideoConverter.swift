@@ -23,17 +23,20 @@ public struct VideoConverter: @unchecked Sendable {
 
     /// What `url` holds. Throws `VideoError` for a file that cannot become a video.
     public func probe(_ url: URL) async throws -> VideoSourceInfo {
-        let info = try await inspect(url)
+        var info = try await inspect(url)
         guard let picture = info.picture else { throw VideoError.noPicture }
         guard picture.codecTag != "drmi" else { throw VideoError.copyProtected }
+        if info.mayOverstateLength, let played = try await playedSeconds(info), played > 0 {
+            info.durationSeconds = played
+        }
         return info
     }
 
     /// The plan for a source: its picture is copied only when every header
-    /// looked at passes the player's rules.
-    public func plan(_ source: VideoSourceInfo, choices: VideoChoices) async throws -> VideoConversionPlan {
+    /// looked at passes the player's rules, and never when not `mayCopy`.
+    public func plan(_ source: VideoSourceInfo, choices: VideoChoices, mayCopy: Bool = true) async throws -> VideoConversionPlan {
         let filters = try await availableFilters()
-        let proven = choices.subtitleIndex == nil ? await pictureProblem(source) == nil : false
+        let proven = mayCopy && choices.subtitleIndex == nil ? await pictureProblem(source) == nil : false
         return try VideoConversionPlan(source: source, choices: choices, pictureIsProven: proven, filters: filters)
     }
 
@@ -70,16 +73,19 @@ public struct VideoConverter: @unchecked Sendable {
         }
     }
 
-    /// Throws unless the player will play the file at `url`, start to end.
-    public func check(_ url: URL, expectedSeconds: Double?) async throws {
+    /// Throws unless the player will play the file at `url`, made from
+    /// `source`, start to end.
+    public func check(_ url: URL, source: VideoSourceInfo) async throws {
         let info = try await inspect(url)
         let largest = info.picture == nil ? nil : try? await largestPicture(url, stream: info.picture!.index)
         if let problem = PodBoxVideoRules.fileProblem(info, largestPicture: largest) {
             throw VideoError.failedCheck(problem)
         }
         if let problem = try await headerProblem(info) { throw VideoError.failedCheck(problem) }
-        if let expectedSeconds, expectedSeconds > 1, (info.durationSeconds ?? 0) < expectedSeconds * 0.9 {
-            throw VideoError.stoppedEarly
+        let made = info.durationSeconds ?? 0
+        if let expected = source.durationSeconds, expected > 1, made < expected * 0.9 {
+            // The source may only claim to be longer. Counting reads all of it, so not before.
+            guard let played = try await playedSeconds(source), made >= played * 0.9 else { throw VideoError.stoppedEarly }
         }
     }
 
@@ -123,6 +129,18 @@ public struct VideoConverter: @unchecked Sendable {
         let sizes = output.standardOutput.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
         guard output.terminationStatus == 0, let largest = sizes.max() else { throw VideoError.unreadable }
         return largest
+    }
+
+    /// See `VideoSourceInfo.playedSeconds(pictureTimes:)`. Reads the whole file.
+    private func playedSeconds(_ source: VideoSourceInfo) async throws -> Double? {
+        guard let picture = source.picture else { return nil }
+        let output = try await run(ffprobe, ["-v", "error", "-select_streams", "\(picture.index)",
+                                             "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0", source.url.path])
+        guard output.terminationStatus == 0 else { return nil }
+        let times = output.standardOutput.split(whereSeparator: \.isNewline).compactMap { line in
+            line.split(separator: ",").lazy.compactMap { Double($0) }.first // "N/A" for a time it does not have
+        }
+        return source.playedSeconds(pictureTimes: times)
     }
 
     /// The headers at the start and at three places further in. The parameter

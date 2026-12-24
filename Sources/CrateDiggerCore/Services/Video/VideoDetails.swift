@@ -87,7 +87,7 @@ public enum VideoGuess {
         let stem = info.url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
         let folders = Array(info.url.deletingLastPathComponent().pathComponents.dropFirst().reversed())
         let name = cleanedName(stem)
-        let episode = episodePattern(in: name.text)
+        let episode = episode(in: name)
         let dash = artistAndTitle(name.text)
         let tag = { (key: String) in info.tags[key]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
         let season = folders.prefix(2).lazy.compactMap(seasonFolder).first
@@ -101,7 +101,7 @@ public enum VideoGuess {
             kind = .tvShow
         } else if folders.prefix(3).contains(where: { isNamed($0, ["music videos"]) }) {
             kind = .musicVideo
-        } else if season != nil || folders.prefix(3).contains(where: { isNamed($0, ["tv shows", "tv", "series"]) }) {
+        } else if season != nil || folders.prefix(3).contains(where: { isNamed($0, shelves) }) {
             kind = .tvShow
         } else if dash != nil, let seconds = info.durationSeconds, seconds <= longestMusicVideo {
             kind = .musicVideo
@@ -110,7 +110,7 @@ public enum VideoGuess {
         }
 
         // A title tag that is a file name ("Some.Film.1999.1080p") reads as one.
-        let taggedName: CleanedName = tag("title").contains(" ") ? (tag("title"), false) : cleanedName(tag("title"))
+        let taggedName: CleanedName = tag("title").contains(" ") ? (tag("title"), tag("title"), false) : cleanedName(tag("title"))
         let titleTag = taggedName.text
         var details = VideoDetails(kind: kind, year: year(fromTag: tag("date")))
         switch kind {
@@ -119,12 +119,12 @@ public enum VideoGuess {
             details.title = titleTag.isEmpty ? named.title : tagged.title
             details.year = details.year ?? tagged.year ?? named.year
         case .tvShow:
-            let before = episode.map { tidy(String(name.text[..<$0.range.lowerBound])) } ?? ""
-            let after = episode.map { tidy(String(name.text[$0.range.upperBound...])) } ?? tidy(name.text)
-            details.show = [tag("show"), before, showFolder(folders)].first { !$0.isEmpty } ?? ""
+            // "03 - Title", which the player reads as an episode too.
+            let leading = episode == nil && tag("episode_sort").isEmpty ? leadingNumber(in: name.text) : nil
+            details.show = [tag("show"), episode?.before ?? "", showFolder(folders)].first { !$0.isEmpty } ?? ""
             details.season = Int(tag("season_number")) ?? episode?.season ?? season ?? 1
-            details.episode = Int(tag("episode_sort")) ?? episode?.episode
-            details.title = titleTag.isEmpty ? after : titleTag
+            details.episode = Int(tag("episode_sort")) ?? episode?.episode ?? leading?.number
+            details.title = titleTag.isEmpty ? episode?.after ?? leading?.after ?? name.text : titleTag
         case .musicVideo:
             details.artist = tag("artist").isEmpty ? dash?.artist ?? "" : tag("artist")
             // A tag that repeats the artist is a web page's title, not the song's.
@@ -145,11 +145,16 @@ public enum VideoGuess {
         "\\s*[(\\[][^)\\]]*\\b(?:official|lyrics?|music video|video ?clip|visuali[sz]er|audio|hd|hq|4k)\\b[^)\\]]*[)\\]]")
     private static let bracketedYear = regex("[(\\[]((?:18[89]|19\\d|20\\d)\\d)[)\\]]")
     private static let bareYear = regex("(?<!\\d)((?:18[89]|19\\d|20\\d)\\d)$")
+    /// "S01E02", and "S01E01-E02" for two in one file, which goes by its first.
+    private static let numberedEpisode = "s(\\d{1,2})[ ._-]*e(\\d{1,3})(?:[ ._-]*e\\d{1,3})*"
     private static let episodeWords = regex(
-        "(?<![\\p{L}\\p{N}])(?:s(\\d{1,2})[ ._-]*e(\\d{1,3})|(\\d{1,2})x(\\d{2,3}))(?![\\p{L}\\p{N}])")
+        "(?<![\\p{L}\\p{N}])(?:\(numberedEpisode)|(\\d{1,2})x(\\d{2,3}))(?![\\p{L}\\p{N}])")
+    private static let numberedEpisodeWords = regex("(?<![\\p{L}\\p{N}])\(numberedEpisode)(?![\\p{L}\\p{N}])")
+    private static let leadingWords = regex("^(\\d{1,3})(?![\\p{L}\\p{N}])")
     private static let seasonWords = regex("^(?:season|series|s) *(\\d{1,2})$")
 
-    typealias CleanedName = (text: String, isRelease: Bool)
+    /// `whole` is the text before a release's words were cut off.
+    typealias CleanedName = (text: String, whole: String, isRelease: Bool)
 
     /// Dots and underscores back to spaces, and what a release name or a
     /// download adds at the end cut off. `isRelease` says it was such a name.
@@ -160,7 +165,7 @@ public enum VideoGuess {
         text = replacing(videoID, in: text)
         let cut = tidy(replacing(releaseWords, in: text), endings: " -._([")
         let isRelease = cut != tidy(text, endings: " -._([") && !cut.isEmpty
-        return (tidy(cut.isEmpty ? text : cut), dotted || isRelease)
+        return (tidy(cut.isEmpty ? text : cut), tidy(text), dotted || isRelease)
     }
 
     /// A year in brackets counts anywhere; a bare one only at the end of a
@@ -176,10 +181,33 @@ public enum VideoGuess {
         return (name.text, nil)
     }
 
-    private static func episodePattern(in text: String) -> (season: Int, episode: Int, range: Range<String.Index>)? {
-        guard let match = matches(episodeWords, in: text).first else { return nil }
-        let numbers = match.groups.compactMap { $0.flatMap { Int($0) } }
-        return numbers.count == 2 ? (numbers[0], numbers[1], match.range) : nil
+    private typealias Episode = (season: Int, episode: Int, before: String, after: String)
+
+    /// Looked for among a release's words only as "S01E02", which can follow
+    /// them ("Show 1080p S01E02"); "5.1x264" is sound and a codec.
+    private static func episode(in name: CleanedName) -> Episode? {
+        for (pattern, text) in [(episodeWords, name.text), (numberedEpisodeWords, name.whole)] {
+            guard let match = matches(pattern, in: text).first else { continue }
+            let numbers = match.groups.compactMap { $0.flatMap { Int($0) } }
+            guard numbers.count == 2 else { continue }
+            let around = [text[..<match.range.lowerBound], text[match.range.upperBound...]]
+                .map { tidy(replacing(releaseWords, in: String($0)), endings: " -._([") }
+            return (numbers[0], numbers[1], around[0], around[1])
+        }
+        return nil
+    }
+
+    private static func leadingNumber(in text: String) -> (number: Int, after: String)? {
+        guard let match = matches(leadingWords, in: text).first,
+              let number = match.groups[0].flatMap({ Int($0) }), number > 0 else { return nil }
+        return (number, tidy(String(text[match.range.upperBound...])))
+    }
+
+    /// The show in the file's name, in lower case: empty for "S01E02", nil
+    /// when the name is no episode's.
+    static func showNamed(by url: URL) -> String? {
+        episode(in: cleanedName(url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping))?
+            .before.lowercased()
     }
 
     private static func artistAndTitle(_ text: String) -> (artist: String, title: String)? {
@@ -205,6 +233,15 @@ public enum VideoGuess {
 
     private static func isNamed(_ folder: String, _ names: [String]) -> Bool { names.contains(folder.lowercased()) }
 
+    private static let shelves = ["tv shows", "tv", "series"]
+
+    /// A season's folder, one that has the show's name, or one inside TV Shows.
+    static func isShowFolder(_ folder: URL, show: String) -> Bool {
+        let name = folder.lastPathComponent
+        return isSeasonFolder(name) || isNamed(name, [show.lowercased()])
+            || isNamed(folder.deletingLastPathComponent().lastPathComponent, shelves)
+    }
+
     static func isSeasonFolder(_ folder: String) -> Bool { seasonFolder(folder) != nil }
 
     private static func seasonFolder(_ folder: String) -> Int? {
@@ -216,7 +253,7 @@ public enum VideoGuess {
         if let season = folders.prefix(2).firstIndex(where: { seasonFolder($0) != nil }), season + 1 < folders.count {
             return tidy(folders[season + 1])
         }
-        if let shelf = folders.prefix(3).firstIndex(where: { isNamed($0, ["tv shows", "tv", "series"]) }), shelf > 0 {
+        if let shelf = folders.prefix(3).firstIndex(where: { isNamed($0, shelves) }), shelf > 0 {
             return tidy(folders[shelf - 1])
         }
         return ""

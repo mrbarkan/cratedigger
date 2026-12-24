@@ -105,18 +105,24 @@ public struct VideoJobRunner: Sendable {
         case .notOurs: return .leftAlone
         }
 
-        let plan = try await converter.plan(job.source, choices: job.choices)
-        try checkRoom(for: plan.estimatedBytes, target: target)
+        var plan = try await converter.plan(job.source, choices: job.choices)
+        try checkRoom(for: plan, target: target)
 
         let staging = stagingRoot.appendingPathComponent(job.id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
         let converted = staging.appendingPathComponent("video.m4v")
-        try await converter.convert(plan, to: converted) { onStage(.converting($0)) }
-
-        onStage(.checking)
-        try await converter.check(converted, expectedSeconds: job.source.durationSeconds)
-        let poster = await VideoPoster.find(for: job.source, kind: job.choices.details.kind,
+        do {
+            try await convertAndCheck(plan, to: converted, onStage: onStage)
+        } catch VideoError.failedCheck where plan.copiesPicture {
+            // Copying can spoil a ready picture: an MKV's times are whole
+            // milliseconds, so its 30 a second can come out as 30.003.
+            try? FileManager.default.removeItem(at: converted)
+            plan = try await converter.plan(job.source, choices: job.choices, mayCopy: false)
+            try checkRoom(for: plan, target: target)
+            try await convertAndCheck(plan, to: converted, onStage: onStage)
+        }
+        let poster = await VideoPoster.find(for: job.source, details: job.choices.details,
                                             converter: converter, scratch: staging)
         try Task.checkCancellation()
 
@@ -145,10 +151,22 @@ public struct VideoJobRunner: Sendable {
 
     // MARK: - Private
 
-    private func checkRoom(for bytes: Int64, target: VideoTarget) throws {
-        if let free = freeSpace(stagingRoot), free < bytes + Self.macMargin {
-            throw VideoError.noSpaceOnMac(needed: bytes, available: free)
+    private func convertAndCheck(_ plan: VideoConversionPlan, to output: URL,
+                                 onStage: @escaping @Sendable (VideoJobStage) -> Void) async throws {
+        try await converter.convert(plan, to: output) { onStage(.converting($0)) }
+        onStage(.checking)
+        try await converter.check(output, source: plan.source)
+    }
+
+    /// The Mac's own disk must never fill up, so there the largest size
+    /// counts; the likely one will do for the destination, where the finished
+    /// file's real size is known before it is copied.
+    private func checkRoom(for plan: VideoConversionPlan, target: VideoTarget) throws {
+        let needed = plan.largestBytes + Self.macMargin
+        if let free = freeSpace(stagingRoot), free < needed {
+            throw VideoError.noSpaceOnMac(needed: needed, available: free)
         }
+        let bytes = plan.estimatedBytes
         if let free = freeSpace(target.root), free < bytes + DeviceFileExecutor.freeSpaceMargin {
             throw VideoError.noSpaceAtDestination(needed: bytes, available: free)
         }
@@ -168,15 +186,25 @@ public struct VideoJobRunner: Sendable {
         }
     }
 
-    /// Into a folder on the Mac; what is replaced goes to the Trash.
-    private static func move(_ file: URL, into folder: URL, at path: String, replaces: Bool) throws {
+    /// What a video is called in its folder on the Mac until all of it is there.
+    static let unfinishedName = "CrateDigger" + DeviceFileIO.tempSuffix
+
+    /// Into a folder on the Mac, which can be on another disk: a copy that is
+    /// cut off by a quit or a pulled cable never stands under the video's
+    /// name. What is replaced goes to the Trash, once the new one is there.
+    static func move(_ file: URL, into folder: URL, at path: String, replaces: Bool) throws {
         let destination = folder.appendingPathComponent(path)
+        let place = destination.deletingLastPathComponent()
+        let unfinished = place.appendingPathComponent(unfinishedName)
         let files = FileManager.default
-        try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.createDirectory(at: place, withIntermediateDirectories: true)
+        try? files.removeItem(at: unfinished) // left by a run that was cut off
+        defer { try? files.removeItem(at: unfinished) } // still there only when this fails
+        try files.moveItem(at: file, to: unfinished)
         if replaces, files.fileExists(atPath: destination.path) {
             try files.trashItem(at: destination, resultingItemURL: nil)
         }
-        try files.moveItem(at: file, to: destination)
+        try files.moveItem(at: unfinished, to: destination)
     }
 
     /// Whether `folder` is on an iPod or another Rockbox player: those are

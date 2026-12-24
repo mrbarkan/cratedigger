@@ -72,7 +72,7 @@ final class VideoConversionTests: XCTestCase {
             let name = source.deletingPathExtension().lastPathComponent + "-\(size)-\(output.lastPathComponent)"
             try FileManager.default.copyItem(at: output, to: URL(fileURLWithPath: keep).appendingPathComponent(name))
         }
-        try await converter.check(output, expectedSeconds: info.durationSeconds)
+        try await converter.check(output, source: info)
         return Converted(url: output, info: try await converter.probe(output), plan: plan)
     }
 
@@ -184,6 +184,60 @@ final class VideoConversionTests: XCTestCase {
         XCTAssertEqual(result.info.durationSeconds ?? 0, 2, accuracy: 0.15)
     }
 
+    // MARK: Sources whose container misleads
+
+    /// A job into a Mac folder, as the sheet runs it.
+    private func send(_ source: URL, size: VideoSize = .small) async throws -> (outcome: VideoJobOutcome, video: VideoSourceInfo) {
+        let shelf = folder.appendingPathComponent("Shelf-\(UUID().uuidString)")
+        let runner = VideoJobRunner(converter: converter, stagingRoot: folder.appendingPathComponent("staging"))
+        let info = try await converter.probe(source)
+        let job = VideoJob(source: info, choices: VideoChoices(details: VideoDetails(kind: .movie, title: "T"), size: size))
+        let outcome = try await runner.run(job, to: .folder(shelf))
+        return (outcome, try await converter.probe(shelf.appendingPathComponent("Movies/T/T.m4v")))
+    }
+
+    /// An MKV keeps its times in whole milliseconds, so 31 copied pictures
+    /// come out a hair above 30 a second, which the player refuses.
+    func testACopiedPictureThatFailsTheCheckIsConvertedInstead() async throws {
+        let source = try make("ready30.mkv", ["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-frames:v", "31"] + Self.ready)
+        let info = try await converter.probe(source)
+        let plan = try await converter.plan(info, choices: VideoChoices(details: VideoDetails(kind: .movie, title: "T")))
+        XCTAssertTrue(plan.copiesPicture, "nothing shows it beforehand")
+        let sent = try await send(source)
+        XCTAssertEqual(sent.video.picture?.frameRate, VideoFrameRate(30))
+        XCTAssertEqual(sent.video.picture?.frameCount, 31)
+    }
+
+    /// A recording joined from two, the clock jumping between them.
+    func testAJumpInTheClockIsNotALostEnding() async throws {
+        let first = try make("one.ts", Self.picture + Self.tone + Self.x264 + ["-c:a", "ac3"])
+        let second = try make("two.ts", Self.picture + Self.tone + Self.x264 + ["-c:a", "ac3", "-output_ts_offset", "500"])
+        let source = folder.appendingPathComponent("joined.ts")
+        try (Data(contentsOf: first) + Data(contentsOf: second)).write(to: source)
+        let sent = try await send(source)
+        XCTAssertEqual(sent.video.durationSeconds ?? 0, 4, accuracy: 0.3)
+    }
+
+    /// An MKV that keeps its broadcast's times counts them into its length.
+    func testAnMKVThatStartsLateHasItsOwnLength() async throws {
+        let source = try make("late.mkv", Self.picture + Self.tone + Self.x264 + ["-c:a", "ac3", "-output_ts_offset", "40000"])
+        let info = try await converter.probe(source)
+        XCTAssertEqual(info.durationSeconds ?? 0, 2, accuracy: 0.15, "not eleven hours, which is refused as too long")
+        let sent = try await send(source)
+        XCTAssertEqual(sent.video.durationSeconds ?? 0, 2, accuracy: 0.15)
+    }
+
+    func testAFileCutShortIsStillRefused() async throws {
+        let whole = try make("whole.mkv", ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=20", "-c:v", "mpeg4", "-b:v", "2M"])
+        let source = folder.appendingPathComponent("cut.mkv")
+        let bytes = try Data(contentsOf: whole)
+        try bytes.prefix(bytes.count / 2).write(to: source)
+        do {
+            _ = try await send(source)
+            XCTFail("half a film passed")
+        } catch VideoError.stoppedEarly {}
+    }
+
     // MARK: Sound
 
     func testTheChosenLanguageAndNothingElseIsKept() async throws {
@@ -283,13 +337,15 @@ final class VideoConversionTests: XCTestCase {
     func testTheCheckRefusesWhatThePlayerWould() async throws {
         let high = try make("high.m4v", Self.picture + Self.x264)
         do {
-            try await converter.check(high, expectedSeconds: 2)
+            try await converter.check(high, source: try await converter.probe(high))
             XCTFail("a High profile file passed")
         } catch VideoError.failedCheck(let reason) { XCTAssertFalse(reason.isEmpty) }
         let good = try make("good.m4v", ["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=2"] + Self.ready)
-        try await converter.check(good, expectedSeconds: 2)
+        var source = try await converter.probe(good)
+        try await converter.check(good, source: source)
+        source.durationSeconds = 60
         do {
-            try await converter.check(good, expectedSeconds: 60)
+            try await converter.check(good, source: source)
             XCTFail("a file cut short passed")
         } catch VideoError.stoppedEarly {}
     }
@@ -385,7 +441,7 @@ final class VideoConversionTests: XCTestCase {
         guard case .written(let bytes, true) = first else { return XCTFail("\(first)") }
         XCTAssertEqual(try Data(contentsOf: video).count, Int(bytes))
         XCTAssertEqual(stages.values.last, 1)
-        try await converter.check(video, expectedSeconds: 2)
+        try await converter.check(video, source: info)
         let source2 = try XCTUnwrap(CGImageSourceCreateWithURL(poster as CFURL, nil))
         XCTAssertEqual(ArtistPictureImage.headerSize(source2), CGSize(width: 400, height: 600), "whole, not cropped")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: staging.path), [], "staging is cleared")
@@ -430,7 +486,7 @@ final class VideoConversionTests: XCTestCase {
                                               "-map", "0", "-map", "1", "-c", "copy", "-disposition:v:1", "attached_pic"])
         let info = try await converter.probe(source)
         XCTAssertEqual(info.picture?.index, 0)
-        let found = await VideoPoster.find(for: info, kind: .movie, converter: converter, scratch: folder)
+        let found = await VideoPoster.find(for: info, details: VideoDetails(kind: .movie), converter: converter, scratch: folder)
         let poster = try XCTUnwrap(found)
         let image = try XCTUnwrap(CGImageSourceCreateWithData(poster as CFData, nil))
         XCTAssertEqual(ArtistPictureImage.headerSize(image), CGSize(width: 300, height: 450))
@@ -456,6 +512,43 @@ final class VideoConversionTests: XCTestCase {
         }
     }
 
+    func testTheMacNeedsRoomForTheLargestTheVideoCanBe() async throws {
+        var info = try await converter.probe(try make("grain.mkv", Self.picture + Self.x264))
+        info.durationSeconds = 7200 // 1.5 GB is likely, 2.4 GB possible
+        let job = VideoJob(source: info, choices: VideoChoices(details: VideoDetails(kind: .movie, title: "T"), size: .large))
+        let staging = folder.appendingPathComponent("staging")
+        let runner = VideoJobRunner(converter: converter, stagingRoot: staging,
+                                    freeSpace: { $0 == staging ? 2_300_000_000 : 1 << 40 })
+        do {
+            _ = try await runner.run(job, to: .folder(folder.appendingPathComponent("Shelf")))
+            XCTFail("it ran")
+        } catch VideoError.noSpaceOnMac {}
+    }
+
+    /// The new file is whole and beside the old one before the old one goes.
+    func testAReplaceThatFailsKeepsTheOldFile() throws {
+        let old = folder.appendingPathComponent("Movies/T/T.m4v")
+        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old)
+        XCTAssertThrowsError(try VideoJobRunner.move(folder.appendingPathComponent("missing.m4v"), into: folder,
+                                                     at: "Movies/T/T.m4v", replaces: true))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+    }
+
+    /// What a quit in the middle of a copy leaves is no video, and goes with the next one.
+    func testAnUnfinishedCopyIsNeverTakenForAVideo() throws {
+        let place = folder.appendingPathComponent("Movies/T")
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data("half".utf8).write(to: place.appendingPathComponent(VideoJobRunner.unfinishedName))
+        let details = VideoDetails(kind: .movie, title: "T")
+        XCTAssertEqual(VideoPlace.places(for: [details], in: .folder(folder)).map(\.state), [.free])
+        let new = folder.appendingPathComponent("new.m4v")
+        try Data("whole".utf8).write(to: new)
+        try VideoJobRunner.move(new, into: folder, at: "Movies/T/T.m4v", replaces: false)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: place.path), ["T.m4v"])
+        XCTAssertEqual(try Data(contentsOf: place.appendingPathComponent("T.m4v")), Data("whole".utf8))
+    }
+
     func testAPlayersDiskIsNoMacFolder() throws {
         let iPod = try FakeIPod()
         XCTAssertTrue(VideoJobRunner.isPlayer(iPod.root))
@@ -468,12 +561,32 @@ final class VideoConversionTests: XCTestCase {
         func touch(_ url: URL) { FileManager.default.createFile(atPath: url.path, contents: Data()) }
         let episode = season.appendingPathComponent("a.mkv")
         [episode, season.appendingPathComponent("b.mkv"), show.appendingPathComponent("Poster.JPG")].forEach(touch)
-        func names(_ kind: VideoKind) -> [String] { VideoPoster.imagesBeside(episode, kind: kind).map(\.lastPathComponent) }
+        func names(_ kind: VideoKind) -> [String] { VideoPoster.imagesBeside(episode, kind: kind, show: "").map(\.lastPathComponent) }
         XCTAssertEqual(names(.tvShow), ["Poster.JPG"])
         touch(season.appendingPathComponent("cover.jpg"))
         touch(season.appendingPathComponent("a.webp"))
         XCTAssertEqual(names(.tvShow), ["a.webp", "cover.jpg", "Poster.JPG"])
         XCTAssertEqual(names(.movie), ["a.webp"], "cover.jpg may belong to b.mkv")
+    }
+
+    /// One poster serves a whole show, so it has to be the show's.
+    func testAShowsPosterComesFromAFolderOfItsOwn() throws {
+        func images(_ folderName: String, _ files: [String], show: String = "Lost") throws -> [String] {
+            let place = folder.appendingPathComponent(folderName)
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            for file in files + ["cover.jpg"] {
+                FileManager.default.createFile(atPath: place.appendingPathComponent(file).path, contents: Data())
+            }
+            return VideoPoster.imagesBeside(place.appendingPathComponent(files[0]), kind: .tvShow, show: show)
+                .map(\.lastPathComponent)
+        }
+        XCTAssertEqual(try images("Downloads", ["Lost.S01E02.mkv", "Heat.mkv"]), [])
+        XCTAssertEqual(try images("Mixed", ["Lost.S01E02.mkv", "Fargo.S01E02.mkv"]), [])
+        XCTAssertEqual(try images("Episodes", ["Lost.S01E02.mkv", "lost.s01e03.720p.mkv"]), ["cover.jpg"])
+        XCTAssertEqual(try images("Alone", ["Lost.S01E02.mkv"]), ["cover.jpg"])
+        XCTAssertEqual(try images("Season 1", ["a.mkv", "b.mkv"]), ["cover.jpg"])
+        XCTAssertEqual(try images("TV Shows/Planet Earth", ["Mountains.mkv", "Caves.mkv"], show: "x"), ["cover.jpg"])
+        XCTAssertEqual(try images("planet earth", ["Mountains.mkv", "Caves.mkv"], show: "Planet Earth"), ["cover.jpg"])
     }
 }
 

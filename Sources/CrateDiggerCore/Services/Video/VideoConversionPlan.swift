@@ -45,15 +45,18 @@ public struct VideoConversionPlan: Equatable, Sendable {
     /// About how large the file will be. A quiet picture needs far less than
     /// its cap, so this is the likely size, not the largest.
     public let estimatedBytes: Int64
+    /// What a picture that needs its whole cap comes to.
+    public let largestBytes: Int64
 
     /// The filters an ffmpeg may lack that this plan could use.
     static let toneFilters: Set<String> = ["zscale", "tonemap"]
 
-    /// The size to expect before any tool has looked at the source, for a list
+    /// The sizes to expect before any tool has looked at the source, for a list
     /// the owner is still changing. Throws what no conversion could mend.
-    public static func estimatedBytes(for source: VideoSourceInfo, choices: VideoChoices) throws -> Int64 {
-        try VideoConversionPlan(source: source, choices: choices, pictureIsProven: false,
-                                filters: toneFilters.union(["overlay", "subtitles"])).estimatedBytes
+    public static func sizes(for source: VideoSourceInfo, choices: VideoChoices) throws -> (likely: Int64, largest: Int64) {
+        let plan = try VideoConversionPlan(source: source, choices: choices, pictureIsProven: false,
+                                           filters: toneFilters.union(["overlay", "subtitles"]))
+        return (plan.estimatedBytes, plan.largestBytes)
     }
 
     /// `pictureIsProven`: every header check passed, so the picture may be
@@ -79,6 +82,7 @@ public struct VideoConversionPlan: Equatable, Sendable {
         if pictureIsProven, fits, subtitles == nil, sourceBytes <= PodBoxVideoRules.maximumFileBytes {
             picture = .copy
             estimatedBytes = sourceBytes
+            largestBytes = sourceBytes
             return
         }
 
@@ -93,8 +97,9 @@ public struct VideoConversionPlan: Equatable, Sendable {
             guard kilobits >= 200 else { throw VideoError.tooLarge }
         }
         picture = .encode(width: width, height: height, frameRate: rate, kilobits: kilobits)
-        let likely = Double(kilobits) * 0.6 + Double(soundKilobits)
-        estimatedBytes = Int64((seconds ?? 0) * likely * 1000 / 8)
+        func bytes(_ kilobits: Double) -> Int64 { Int64((seconds ?? 0) * kilobits * 1000 / 8) }
+        estimatedBytes = bytes(Double(kilobits) * 0.6 + Double(soundKilobits))
+        largestBytes = bytes(Double(kilobits + soundKilobits))
     }
 
     // MARK: - Choices

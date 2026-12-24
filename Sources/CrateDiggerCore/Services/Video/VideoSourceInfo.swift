@@ -162,6 +162,9 @@ public struct VideoSourceInfo: Equatable, Sendable {
     /// ffprobe's container names, comma separated ("mov,mp4,m4a,...").
     public var formatName: String = ""
     public var durationSeconds: Double?
+    /// The first time stamp in the file; not zero in a recording that keeps
+    /// its broadcast's clock.
+    var startSeconds: Double = 0
     public var bytes: Int64?
     /// The file's own tags, names in lower case.
     public var tags: [String: String] = [:]
@@ -223,12 +226,40 @@ extension VideoSourceInfo {
         ["-v", "error", "-show_format", "-show_streams", "-of", "json", url.path]
     }
 
+    private var isMatroska: Bool { formatName.contains("matroska") }
+
+    /// The length the file claims may be far from what plays, and would have
+    /// it refused or squeezed for nothing: an MKV counts a late start into it,
+    /// and a joined recording the jump in its clock.
+    var mayOverstateLength: Bool {
+        if isMatroska { return startSeconds > 1 }
+        let isStream = formatName == "mpegts" || formatName == "mpeg"
+        return isStream && (durationSeconds ?? 0) * 30 > Double(PodBoxVideoRules.maximumFrames)
+    }
+
+    /// Seconds of picture in the file, from its pictures' times in file order,
+    /// a late start and jumps in the clock left out as ffmpeg leaves them out.
+    /// nil when they end well before the file says it does: it was cut short.
+    func playedSeconds(pictureTimes: [Double]) -> Double? {
+        guard let declared = durationSeconds, var clock = pictureTimes.first else { return nil }
+        var played = 0.0, latest = clock
+        for time in pictureTimes {
+            let step = time - clock
+            // Pictures are stored a little out of order, so small steps back are none.
+            if abs(step) > 10 { clock = time } else if step > 0 { played += step; clock = time }
+            latest = max(latest, time)
+        }
+        let end = isMatroska ? declared : startSeconds + declared
+        return end - latest <= max(1, played * 0.1) ? played : nil
+    }
+
     /// Reads the output of `probeArguments`.
     init(url: URL, probeOutput: Data) throws {
         let payload = try JSONDecoder().decode(Payload.self, from: probeOutput)
         self.init(url: url)
         formatName = payload.format?.format_name ?? ""
         durationSeconds = payload.format?.duration.flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        startSeconds = payload.format?.start_time.flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 0
         bytes = payload.format?.size.flatMap { Int64($0) }
         tags = Self.lowercasingKeys(payload.format?.tags)
 
@@ -295,7 +326,7 @@ extension VideoSourceInfo {
             let side_data_list: [SideData]?
         }
         struct Format: Decodable {
-            let format_name, duration, size: String?
+            let format_name, duration, start_time, size: String?
             let tags: [String: String]?
         }
         let streams: [Stream]?

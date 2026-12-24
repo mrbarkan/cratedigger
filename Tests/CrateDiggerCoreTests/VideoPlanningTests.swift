@@ -155,6 +155,26 @@ final class VideoPlanningTests: XCTestCase {
         XCTAssertEqual(guess("/d/Screen 1920x1080 capture.mov").kind, .movie, "a size is not an episode")
     }
 
+    func testDoubleEpisodesLeadingNumbersAndReleaseWordsInFront() {
+        let double = VideoDetails(kind: .tvShow, show: "Lost", season: 1, episode: 1)
+        XCTAssertEqual(guess("/d/Lost.S01E01-E02.720p.mkv"), double)
+        XCTAssertEqual(guess("/d/Lost.S01E01E02.mkv"), double)
+        XCTAssertEqual(guess("/d/Lost S01E01 E2E Testing.mkv").title, "E2E Testing")
+
+        XCTAssertEqual(guess("/d/Breaking Bad/Season 02/03 - Bit by a Dead Bee.mkv"),
+                       VideoDetails(kind: .tvShow, title: "Bit by a Dead Bee", show: "Breaking Bad", season: 2, episode: 3))
+        XCTAssertEqual(guess("/d/Breaking Bad/Season 02/03.mkv"),
+                       VideoDetails(kind: .tvShow, show: "Breaking Bad", season: 2, episode: 3))
+        XCTAssertEqual(guess("/d/TV Shows/Doctor Who/1st Night.mkv").title, "1st Night")
+        XCTAssertEqual(guess("/d/12 Angry Men.mkv"), VideoDetails(kind: .movie, title: "12 Angry Men"))
+
+        XCTAssertEqual(guess("/d/Show.1080p.S01E02.mkv"), VideoDetails(kind: .tvShow, show: "Show", season: 1, episode: 2))
+        XCTAssertEqual(guess("/d/Twin Peaks DVD S01E02.avi"),
+                       VideoDetails(kind: .tvShow, show: "Twin Peaks", season: 1, episode: 2))
+        XCTAssertEqual(guess("/d/Show.1080p.S01E02.The.One.WEB-DL.mkv").title, "The One")
+        XCTAssertEqual(guess("/d/Heat.1995.1080p.DD5.1x264-GRP.mkv"), VideoDetails(kind: .movie, title: "Heat", year: 1995))
+    }
+
     func testMusicVideos() {
         XCTAssertEqual(guess("/d/Björk - Army of Me (Official Video) [jPeheoBa2_Y].mp4", seconds: 240),
                        VideoDetails(kind: .musicVideo, title: "Army of Me", artist: "Björk"))
@@ -290,7 +310,8 @@ final class VideoPlanningTests: XCTestCase {
                 guard case .encode(_, _, _, let kilobits) = made.picture else { return XCTFail() }
                 let largest = Double(kilobits + size.soundRate) * 1000 / 8 * hours * 3600
                 XCTAssertLessThan(largest, Double(PodBoxVideoRules.maximumFileBytes), "\(size) \(hours) h")
-                XCTAssertLessThanOrEqual(made.estimatedBytes, Int64(largest))
+                XCTAssertEqual(Double(made.largestBytes), largest, accuracy: 1)
+                XCTAssertLessThan(made.estimatedBytes, made.largestBytes)
                 XCTAssertGreaterThan(made.estimatedBytes, 0)
             }
         }

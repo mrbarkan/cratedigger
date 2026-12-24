@@ -102,11 +102,12 @@ public struct VideoPlace: Equatable, Sendable {
 /// Whether a whole list fits, before anything runs. The sizes are estimates;
 /// `VideoJobRunner` checks again before each file.
 public enum VideoRoom {
-    /// `sizes` of the videos that will be written. An unknown amount of free
-    /// space (nil) is no problem yet.
-    public static func problem(sizes: [Int64], freeOnMac: Int64?, freeAtDestination: Int64?,
+    /// `sizes`: the likely ones of the videos that will be written; `largest`:
+    /// the most any one of them can come to. An unknown amount of free space
+    /// (nil) is no problem yet.
+    public static func problem(sizes: [Int64], largest: Int64?, freeOnMac: Int64?, freeAtDestination: Int64?,
                                destinationName: String) -> String? {
-        guard let largest = sizes.max() else { return nil }
+        guard let largest, !sizes.isEmpty else { return nil }
         let text = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file) }
         let total = sizes.reduce(0, +)
         if let free = freeAtDestination, free < total + DeviceFileExecutor.freeSpaceMargin {
