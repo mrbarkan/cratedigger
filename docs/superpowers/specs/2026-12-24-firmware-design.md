@@ -5,41 +5,51 @@
 Written 2026-12-24 at the owner's request: "write the design for the update
 check and installer. lay ground for support to other firmwares. I'd love to be
 able to try different rockbox based firmwares easily from cratedigger".
-Waiting for the owner's approval. Nothing is built.
+Second version, after a review for safety, buildability and facts. **Waiting for
+the owner's approval. Nothing is built.** Branch `feat/firmware`, from
+`feat/podbox-sync`, which it needs. Step 2 below can ship by itself.
 
 PodBox facts were read from its source at `a03f3dd4` and its release of
 2026-12-23, other projects from their release pages the same week, FAT facts
-from tests on a disk image. **None of it was tried on an iPod.** Calls the owner
-has not seen are marked **(my call)**.
+from tests on a disk image, the owner's iPod by reading it only. **No install or
+swap was tried on an iPod.** Calls the owner has not seen are marked
+**(my call)**.
 
-This changes two earlier designs, which said CrateDigger never writes under
-`.rockbox`: the November spec (`2026-11-11-podbox-integration-design.md`, "the
-November spec") and the sync and video design of 2026-12-24. From here on:
-**one installer may, and nothing else.**
+Decided by the owner on 2026-12-24:
+
+- CrateDigger may look for new firmware once a day.
+- The first test may run on their connected iPod.
+- Themes come along in an update. Playlists, firmware options, sound options
+  and the like are never overwritten.
+
+This changes two earlier designs (the November spec,
+`2026-11-11-podbox-integration-design.md`, and the sync and video design of
+2026-12-24), where CrateDigger never writes under `.rockbox`. From here on one
+installer may. The November spec's single exception, `known_artists.txt` behind
+M13, is unchanged and stays off.
 
 ## Why
 
-The owner wants the iPod and CrateDigger to feel like the iPod and iTunes:
-plug it in, see there is new firmware, press a button. Today updating means
-finding the right zip, copying a hidden folder and hoping. Trying another
-firmware means renaming hidden folders by hand, as the owner's own iPod shows:
-beside the live PodBox it holds a `.rockbox_backup` with a build of 2026-08-11
-that still has Doom and Quake in it.
+The owner wants the iPod and CrateDigger to feel like the iPod and iTunes: plug
+it in, see there is new firmware, press a button. Today updating means finding
+the right zip, copying a hidden folder and hoping. Trying another firmware means
+renaming hidden folders by hand, as the owner's iPod shows: beside the live
+PodBox is a `.rockbox_backup` with a build of 2026-08-11 that has Doom in it.
 
-**Goals.** See at a glance which firmware the iPod runs and whether a newer one
-exists. Read what changes before updating. Update with one confirmation. Go
-back with one. Keep several firmwares and switch between them. Never lose
-settings, play counts or music. Adding a firmware is a new entry of data, not
-new code.
+**Goals.** See which firmware the iPod runs and whether a newer one exists. Read
+what changes before updating. Update with one confirmation, go back with one.
+Everything the owner set or added comes along. Keep several firmwares and
+switch between them. Adding a firmware is a new entry of data, not new code.
 
-**Non-goals.** Bootloaders: installing Rockbox on an iPod that never had it, or
-a firmware that brings its own bootloader. Apple's firmware. Browsing themes
-and games (the next two designs; this lays their ground). Players other than
-the iPod Video and Classic in the first version. Building firmware.
+**Non-goals.** Bootloaders: putting Rockbox on an iPod that never had it, or a
+firmware that needs its own. Apple's firmware. Browsing themes and games (the
+next two designs; this lays their ground). Other players: the first version has
+entries for the iPod Video only, and any other model sees just the firmware
+line. The Classic follows as data plus its own hand check. **(my call)**
 
-**Anti-goals.** An iPod that does not start. Saying "up to date" when the check
-failed. An update with no way back. Two firmwares mixed in one folder. Writing
-anything because an iPod was plugged in.
+**Anti-goals.** An iPod that does not start. A lost setting, play or theme.
+Saying "up to date" when the check failed. An update with no way back. Two
+firmwares mixed in one folder. Writing because an iPod was plugged in.
 
 ## What the owner sees
 
@@ -48,366 +58,428 @@ In Preferences ▸ Devices, a **Firmware** section:
 ```
 Firmware
 PodBox · build of 13 Nov 2026                          [ Check for Updates ]
-A newer PodBox is available: 23 Dec 2026.       [ What's New ]  [ Update… ]
+A newer PodBox is available: 23 Dec 2026.                       [ Update… ]
+[x] Look for new firmware once a day when an iPod is connected
 
 Also on this iPod
-  Unknown Rockbox build · 11 Aug 2026 · 328 MB               [ Switch To… ]
-  .rockbox_backup
+  Unknown Rockbox build · 11 Aug 2026 · 328 MB    [ Switch To… ] [ Remove… ]
 
-                                                [ Try Another Firmware… ]
+Copies on this Mac: 2 · 340 MB       [ Show in Finder ] [ Put Back a Copy… ]
+                                                 [ Try Another Firmware… ]
 ```
 
 DEVICES gets one line, `PODBOX 23 DEC AVAILABLE`, that opens this section.
 
-**Update** opens a sheet. It never starts by itself.
+**Update** opens a sheet in the main window, shown the way the Videos sheet is:
 
 ```
 Update PodBox on IPOD?
 
-  From   13 Nov 2026
-  To     23 Dec 2026
+  13 Nov 2026  →  23 Dec 2026
 
-  Before you update                                    (from PodBox)
+  What PodBox says about it
   ┌──────────────────────────────────────────────────────────────┐
-  │ Holding Select on the radio now opens a menu …               │
+  │ Before you update: …                                         │
   └──────────────────────────────────────────────────────────────┘
-  Kept       your settings, library, play counts and game saves
-  Replaced   PodBox's own files. 4 of them differ from the new
-             ones and may hold your changes.                [ Show ]
-  Theme      Jive is updated too, from PodBox's theme collection.
-  First      a full copy goes to this Mac (195 MB)
+  Stays yours   settings, sound, menus, theme options, library,
+                plays, bookmarks, game saves
+  Themes        Jive comes along      [x] and gets its newest version
+  Replaced      PodBox's own files
+  First         a full copy goes to this Mac (166 MB)
 
-  Your music is not touched.
+  Music and playlists are not touched. Keep the iPod plugged in.
 
                                    [ Cancel ]   [ Back Up and Update ]
 ```
 
-While it runs: BACKING UP, PREPARING, CHECKING, SWITCHING. Cancel works until
-SWITCHING, and leaves the iPod exactly as it was. The end screen says what to do
-next, once: "Press Eject. The iPod asks to restart: answer **Yes**."
+It runs through BACKING UP, PREPARING, CHECKING, SWITCHING. Cancel works until
+SWITCHING and leaves the live firmware as it was. Then: "Press Eject. The iPod
+asks to restart: answer **Yes**. It may also restart by itself. Until it has,
+music may not play."
 
-**Go Back** is a button in the same section for as long as the previous version
-is kept: "Go back to PodBox of 13 Nov 2026? Plays and settings recorded since
-the update stay with the newer version. They come back if you switch to it
-again." When there are plays that have not been imported, it offers **Import
-Plays First**.
+**Go Back** returns to the install this one was built from: "Go back to PodBox
+of 13 Nov 2026? Settings and plays made since the update stay with the newer
+version, and are there again when you switch to it." If there are plays not yet
+imported, **Import Plays First** is offered.
 
-**Try Another Firmware** lists what CrateDigger knows for this model, and
-**Choose a Zip…** for anything else:
+When a newer build is already parked on the iPod, the main button is **Switch to
+23 Dec 2026 (used until 20 Jan)**, not Update; otherwise the owner would get a
+second 23 Dec without that month in it.
+
+**Try Another Firmware** lists what CrateDigger knows for the model:
 
 ```
-Try another firmware on IPOD
-
-  RockPod     5.5 · 1 Aug 2026     by nuxcodes
-  RockWheel   3.0.1                needs 181 MB
+  RockPod     5.5 · 1 Aug 2026
+  RockWheel   3.0.1 · needs about 200 MB
   Choose a Zip…
 
-  It starts with its own settings and its own library, empty.
+  It starts with its own settings and an empty library of its own.
   Your music and playlists are shared by every firmware.
   PodBox stays on the iPod as it is. Switch back at any time.
-
   CrateDigger has not seen RockPod start on this iPod model.
 ```
 
-The last line goes once the owner answers "Did it start?" with yes for that
-firmware and model (kept on the Mac only).
-
-**If something was cut off**, the first thing on DEVICES when the iPod is back
-is `FIRMWARE NOT FINISHED`, and a sheet with two buttons, **Finish** and **Put
-Back**, plus how to get the iPod to connect: hold Menu + Select until the logo
-shows, then Select + Play.
+**If something was cut off**, the first line on DEVICES is `FIRMWARE NOT
+FINISHED`. It opens a sheet that says what was found and what each button does.
 
 ## Approaches
 
-1. **Unzip over the live folder.** What PodBox documents. Smallest, and good
-   enough by hand. A cable pulled halfway leaves new and old files mixed, and
-   the iPod may well start that way: between the owner's build and today's the
-   audio decoders changed version, so it would start and play nothing. It also
-   cannot serve a second firmware at all.
+1. **Unzip over the live folder**, as PodBox documents. Smallest. A cable pulled
+   halfway leaves new and old files mixed: between the owner's build and today's
+   the audio decoders moved to another memory address, so the iPod would start
+   and play nothing. It cannot serve a second firmware at all.
 2. **Build beside, check, then swap (chosen).** A complete new folder is made
-   next to the live one under another name, checked, and then two renames make
-   it the live one. The old folder stays whole, so going back is two renames.
-   Switching between firmwares is the same operation, so one mechanism, tested
-   once, does everything. It needs room for a second copy (195 MB of the
-   owner's 149 GB free) and there is one short moment, between the renames, with
-   no live folder.
-3. **Choose at start-up**, with a bootloader menu. Nicest to use. Rockbox's
-   iPod bootloader does not support it, so it means our own bootloader work with
-   raw disk writes: the one step that can really harm an iPod. Not now.
+   next to the live one, checked, and two renames make it live. The old folder
+   stays whole. Going back and switching are the same operation, so one
+   mechanism, tested once, does everything. It needs room for another copy, and
+   there is one short moment without a live folder.
+3. **Choose at start-up** in a bootloader menu. Nicest to use. Rockbox's iPod
+   bootloader cannot, so it means raw disk writes: the one step that can really
+   harm an iPod. Not now.
 
 ## Facts the design rests on
 
 - **One live firmware.** The bootloader starts `/.rockbox/rockbox.ipod`, else
-  `/rockbox.ipod`. The folder name is fixed when a firmware is built. So
-  "installed" means "is named `/.rockbox`", and nothing about the bootloader
-  changes.
-- **The bootloader is no safety net.** It checks a sum and then, when the root
-  fallback is missing too, can run the damaged image it has just loaded
-  (`rb-loader.c`, `bootloader/ipod.c`; the same in Rockbox 4.0). **Nothing gets
-  the name `/.rockbox` before it has been read back and compared.**
-- **No firmware is not a dead iPod.** With no live folder the bootloader shows
-  an error, and USB or the buttons bring Apple's disk mode, which is not on the
-  disk's FAT volume. Read in source; the first hand check proves it.
-- **`rockbox.ipod` names its model**: four letters (`ipvd` for the Video) and a
-  sum seeded with the model number (5, Classic 71). Good against the wrong
-  model, not against damage.
-- **Old PodBox builds cannot be downloaded.** One release named `latest` is
-  replaced each time. The copy made before the first update is the only way
-  back to 13 Nov, so it is a condition, not a courtesy.
+  `/rockbox.ipod`. The name is fixed in each firmware. The bootloader itself is
+  not touched by anything here.
+- **On the Video the bootloader is no safety net.** It checks a sum, and then,
+  when the root fallback is missing too, can run the damaged image it has just
+  loaded (`rb-loader.c`, `bootloader/ipod.c`; the same in Rockbox 4.0).
+- **On the Video, no firmware is not a dead iPod.** The bootloader shows an
+  error, and USB or the buttons bring Apple's disk mode. Read in source; M16a
+  proves it.
+- **Old PodBox builds cannot be downloaded.** One release, `latest`, is replaced
+  each time. A copy of the owner's 13 Nov install was made and compared on
+  2026-12-24 (1,308 files, 166 MB, 13 seconds); it is the only one.
 - **Same file name, different firmware.** PodBox and RockPod both publish
-  `rockbox-ipodvideo-5g.zip`. A package is its source and its SHA-256.
-- **PodBox reacts when the disk is given back.** It asks to restart when
-  `rockbox.ipod` has a new date, and restarts without asking when the files in
-  `library/database` have other dates than before. After either answer it can
-  still write its settings into whatever is now `/.rockbox`.
-- **Parked folders must carry `database.ignore`** or the owner's present build
-  scans them for music. The live folder and `.rockbox_backup` both have it.
-- **FAT32 has no single-step swap**, and renaming onto an *empty* folder
-  succeeds silently.
-- **Reading a file back right after writing it reads the Mac's memory**, not
-  the iPod. Only after an unmount and a mount is it a real check.
-- **The USB name tells who is answering**: "PodBox media player" with PodBox
-  running, "Rockbox media player" for the others. Read off the owner's iPod:
-  PodBox. Apple's disk mode says something else, to be recorded in M16.
-- **The owner's theme, Jive, is not in the PodBox zip.** It comes from the
-  separate `podbox-themes` project and PodBox says themes go with a firmware.
+  `rockbox-ipodvideo-5g.zip`.
+- **An eject hands the disk back to PodBox**, which then reads and writes its
+  folder. An unmount alone should not; read in source, checked in M16a.
+- **PodBox restarts after a swap.** It asks when `rockbox.ipod` has another
+  date, and restarts without asking when anything in `library/database` differs,
+  dates and order included. It may first save settings into whatever is now
+  `/.rockbox`.
+- **Parked folders need `database.ignore`**, or the owner's present build may
+  scan them for music. Both folders on the iPod have it.
+- **FAT32 has no single-step swap and no exclusive rename**, and a rename onto
+  an *empty* folder succeeds silently.
+- **Reading back right after writing reads the Mac's memory**, not the iPod.
+- **The USB name can prove a firmware is running, not that none is.** "PodBox
+  media player" and "Rockbox media player" are certain. RockWheel gives Apple's
+  own name, and so does PodBox with Identify As changed.
+- **PodBox saves only settings that were changed.** So a new build's new
+  *defaults* do apply. In this update the highest allowed volume goes from
+  +6 dB to 0 dB unless the owner had set it. PodBox's notes say so and are shown.
+
+## What comes along in an update
+
+Checked file by file on 2026-12-24 with the owner's real folder and the new
+package. The rule needs no list of names, so a file nobody thought of is kept:
+
+> The new folder is everything in the old one, with the package's own files
+> laid over it. Where both have a file and it holds the owner's choices, the
+> owner's wins.
+
+| | |
+|---|---|
+| `/Playlists`, `/Artwork`, music, videos, `/Games` | Outside the firmware folder. The installer cannot name them |
+| `config.cfg`, `.resume.cfg` and their `.new` and `.old`: settings, sound, menus, current theme | Kept. Not in the package. All 34 settings the owner has are known to the new build |
+| Current playlist, `library/`, `logs/`, `eqs/`, `sound*`, `notes/`, shortcuts, bookmarks, game saves and scores | Kept |
+| `themes/*.usercfg`, `themes/*.preferences`: theme options | Kept, **also when the package or a theme brings its own**. PodBox fills in what is new |
+| `langs/overrides.cfg` and other added language files | Kept. A `.voice` file is kept too, but a new build refuses an old one, so the sheet says to install it again |
+| Installed themes, all of them, with their fonts, icons and pictures | Kept; see below |
+| `tagnavi_user.config`, `tagnavi_custom.config`, `library/user/trim.txt` | Kept. PodBox's own places for the owner's edits |
+| PodBox's own files, `tagnavi.config` and `trim.config` among them | Replaced |
+| `codecs/`, `tools/` | From the package alone, so no old decoder is left behind |
+
+An edit made straight into one of PodBox's own files is replaced, and stays in
+the previous install. With a receipt the sheet names such files. For the first
+update there is none, so it says it in words. For this owner it was checked by
+hand: their `tagnavi.config`, `trim.config` and Jive files equal published ones.
+
+**Themes.** Every theme that is not in the package comes along unchanged. If the
+source has a theme collection (`podbox-themes`) and it holds that theme, the
+newest version is laid over it when the box is ticked. Order: old folder, theme,
+package, so a font both bring is the package's. A theme zip passes the zip
+checks, and may only hold `themes`, `wps`, `fonts`, `icons` and `backdrops`. If
+it cannot be fetched or fails, the theme stays as it was, the update goes on and
+the end screen says so. A theme from elsewhere is kept, with one line: "Made for
+an older PodBox. If it looks wrong, choose Scrim." Then the active theme's files
+are looked for in the new folder; a missing one stops the update before the swap.
+
+A **different firmware** gets none of this. It starts clean, since it may not
+understand PodBox's files, and PodBox's own folder waits untouched.
 
 ## Design
 
 ### Words
 
-A **firmware source** is a project that publishes builds. A **package** is one
-downloaded, checked zip. An **install** is one complete firmware folder on the
-iPod: the **live** one is `/.rockbox`, the others are **parked**. A **receipt**
-is what the Mac remembers of an install CrateDigger made.
+A **source** is a project that publishes builds. A **package** is one checked
+zip. An **install** is one complete firmware folder: the **live** one is
+`/.rockbox`, the others are **parked**.
+
+Every folder CrateDigger builds holds a small **receipt**,
+`/.rockbox*/cratedigger.json`: a random install ID, source, build, the package's
+SHA-256, the ID of the install it was built from, and name, size and hash of
+every file the packages brought. The Mac keeps a copy. A receipt counts only
+while its hash of `rockbox.ipod` equals the file beside it, so a firmware laid
+over it by hand is not mistaken for ours. **The disk decides**, never the Mac's
+memory: a second Mac sees the same.
 
 ### Core types (`Services/Firmware/`)
 
-- `FirmwareSource`: id, name, author, homepage, `family` (`podBox`, `rockbox`),
-  `releases` (`.gitHub(repository, tag)` where the tag is a rolling one or the
-  newest release), per `Target` a list of asset name patterns, `needsBootloader`,
-  where its themes come from, and a one-line description. `FirmwareCatalogue` is
-  a JSON file inside the app holding a list of these. It is not fetched.
-- `FirmwareRelease`: source, title, publish date, commit when known, notes as
-  plain text, asset name, URL, size and SHA-256.
-- `FirmwareIdentity`: what an install is, from its folder alone: target, build
-  text and date, family, and the source when a receipt or the contents prove it,
-  else "Unknown Rockbox build". `DeviceFirmwareProbe` learns to read a named
-  folder; today it only knows `.rockbox`.
-- `FirmwarePackage`: opens and checks a zip.
-- `FirmwareInstaller`: the only type that writes. `FirmwareInstallPlan`: pure,
-  what it will do. `FirmwareInstallRecord`: the steps done, on the Mac.
+- `FirmwareSource`: id, name, homepage, `RockboxFlavour`, where releases are
+  (GitHub repository, rolling or tagged), asset name patterns per `Target`, how
+  its build is read (a date, or a version compared with the tag), theme
+  repository, and the sentence about its music library. `FirmwareCatalogue` is a
+  Swift array of these: PodBox, RockPod, RockWheel. **(my call)**
+- `FirmwareRelease`: title, date of the file itself, notes as plain text, asset
+  URL, size, SHA-256.
+- `FirmwareInstall`: the existing `DeviceFirmware` plus folder name, receipt and
+  source. `DeviceFirmwareProbe` learns to read a named folder. A valid receipt
+  sets the flavour, so the whole app gets one answer to "is this PodBox?"
+- `FirmwarePackage` opens and checks a zip; `FirmwareInstallPlan` is a pure
+  value; `FirmwareInstaller` is the only type that writes, on `DeviceFileIO`.
 
 ### Checking for updates
 
-By button, or once a day when an iPod is connected if the owner turns on "Look
-for new firmware when an iPod is connected". **(my call)** It starts off: today
-nothing is fetched for a device unless asked.
+Once a day while an iPod with a known source is connected, and by button. On,
+with a switch. Requests carry nothing about the owner or the iPod.
 
-One request to GitHub for the release. The answer is one of four, never two in
-one:
+An unknown build is not checked; its row says so.
 
 | Answer | When |
 |---|---|
-| Up to date | The receipt's SHA-256 equals the release's; or, with no receipt, the CRC-32 of the live `rockbox.ipod` equals the one in the zip's own list, read from the zip's last 64 KB |
-| Newer available | Neither matches and the release is of a later day than the build |
-| Can't tell | Neither matches and the days are the same or unknown: "There may be a newer build" |
-| Could not check | Anything failed, with the reason. GitHub allows 60 requests an hour per address, so a refusal says to try later |
+| Up to date | A valid receipt has the release's SHA-256. Without one: `rockbox.ipod` **and every decoder** equal the zip's by CRC |
+| Incomplete | `rockbox.ipod` equals, a decoder does not. Update is offered |
+| Newer available | The release's file is at least one day newer than the build, in UTC, or its version is higher |
+| Can't tell | Anything else: "There may be a newer build" |
+| Could not check | It failed, with the reason. Never shown as up to date |
 
-Notes: the current release's, always. PodBox replaces its notes each time, so
-for older ones we show those we can find, under "Notes we could find since your
-build". Notes are other people's text: shown as plain text, links not live.
+The release comes from GitHub's API, 60 requests an hour per address without an
+account, so a refusal says to try later and the daily check is not repeated.
+CRCs come from the end of the zip with an explicit from-to range (GitHub refuses
+"the last N bytes"). Only the current release's notes are shown, as plain text;
+PodBox replaces them each time.
 
 ### The package
 
-Downloaded to the Mac with resume, over HTTPS, from the source's own hosts. Its
-SHA-256 is read from the release *before* the download; if it does not match
-afterwards the release is read again once (it may have been replaced meanwhile),
-then refused. Then all of this, or nothing is installed:
+Downloaded whole to a file over HTTPS, redirects over HTTPS only, with Try
+Again. SHA-256 is read before the download; on a mismatch the release is read
+again once, since it may have been replaced meanwhile, then refused. Then:
 
-- every entry's CRC; no links; no absolute or `..` paths; no names FAT cannot
-  hold or that differ only in letter case; a cap on unpacked size and count
-- only entries under `.rockbox/` are taken. Anything beside it is listed. A
-  bootloader file beside it means "needs its own bootloader": refused
-- `rockbox-info.txt` says the iPod's own `Target`
-- `rockbox.ipod` has that model's letters and sum
-- the decoders in `.rockbox/codecs` are all there and agree with each other
-  (PodBox's `tools/codecs` holds Windows files and is not looked at)
+- Our own small reader: the zip's central directory, stored and deflate only,
+  through the system's zlib. No new dependency, and no `unzip` that writes
+  before we look. Encrypted, ZIP64 and multi-part zips are refused.
+- At most 150 MB zipped, 500 MB unpacked, 10,000 entries. CRC of each.
+- No links, absolute or `..` paths, names FAT cannot hold, or two names that
+  differ only by case. Only entries under `.rockbox/` are taken. A bootloader
+  beside it means "needs its own bootloader" and is refused.
+- `rockbox-info.txt` has the iPod's own `Target`.
+- `rockbox.ipod` has the model's letters (`ipvd`), and its first four bytes,
+  big-endian, equal the model number (5) plus every byte after the eighth.
+- `.rockbox/codecs` holds at least mpa, aac, alac, flac and vorbis, and all its
+  decoders have one target, one version and **one load address**.
 
-PodBox's `-no-tools` zip is preferred: the rest is Windows programs. Every
-installed package is kept on the Mac, since old ones cannot be fetched again.
-
-A zip the owner picks passes the same checks, minus the published SHA-256, and
-the sheet says who made it is not known. That is how official Rockbox gets on
-at first: its servers ask automated visitors to stay away, so the app opens its
-download page instead of fetching. **(my call)**
+PodBox's `-no-tools` zip is preferred. The Mac keeps the packages of the
+installs it can still go back to. A zip the owner picks passes the same checks
+except the published SHA-256, and the sheet says its maker is not known. That is
+also the way for official Rockbox: its download servers ask automated visitors
+to stay away, so the app opens the page instead. **(my call)**
 
 ### Folders on the iPod
 
-All are direct children of the root; a folder moved up from inside another one
-leaves a fault on FAT.
+All directly in the root; a folder moved up from inside another leaves a fault.
 
 | Name | What |
 |---|---|
 | `/.rockbox` | live |
-| `/.rockbox-cd-new` | being built; never live |
+| `/.rockbox-cd-new` | being built. Never offered, only removed |
+| `/.rockbox-cd-ready` | built and checked |
 | `/.rockbox-cd-<source>-<build>[-n]` | parked by CrateDigger |
-| `/.rockbox_backup`, `/.rockbox-old-*`, … | someone else's. Listed; never renamed, changed or deleted unless the owner presses Switch To or Remove on it |
+| `/.rockbox-cd-trash` | being removed. Never offered |
+| `/.rockbox_backup`, `/.rockbox-old-*`, … | not ours. Listed; touched only by a button on that row |
 
-`DeviceWritePolicy` refuses the whole `.rockbox*` family, by prefix, to every
-other writer, and the `._` cleanup and the music scans skip it.
+`DeviceWritePolicy` refuses every root name that begins with `.rockbox` to all
+other writers. The `._` sweep, the dry run and the capability check follow the
+same rule.
 
 ### Update, step by step
 
-0. **Look.** The iPod is matched by volume ID, nothing else is running, the
-   charge or power state is not known so the sheet says to leave it plugged in,
-   there is room on both sides for the unpacked size plus a margin, and there
-   is no unfinished install.
-1. **Back up** the whole live folder to
-   `Application Support/CrateDigger/Firmware/<profile>/backups/…`, with dates,
-   the `.new` files included, and `._` files left out. Every file is hashed on
-   both sides. A file that cannot be read stops the update.
-2. **Prepare** `/.rockbox-cd-new`, `database.ignore` first: everything from the
-   backup, with the package laid over it, `codecs` and `langs` taken from the
-   package alone. That is PodBox's documented result, built elsewhere. Kept from
-   the old folder although the package has them: a theme's `.preferences` (the
-   owner's Theme Options). Dates of the owner's files are kept; `rockbox.ipod`
-   gets a new one so PodBox notices.
-   The active theme, when it is not in the package but in the source's theme
-   collection, is brought up to date the same way. When it is in neither, the
-   sheet says it may look wrong and that Scrim is there to fall back on.
-3. **Check.** Flush, unmount, mount again, read the new folder back and compare
-   every hash. A mismatch deletes the new folder and stops.
-4. **Swap.** Record the step; check the parked name is free; rename the live
-   folder to it; flush; record; rename the new one to `/.rockbox`; flush;
-   record. Then probe again.
-5. **Say what to do next**, and write the receipt with its list of files.
+0. **Look.** iPod matched by volume ID. Nothing else running; the app's quiet
+   device reads stopped, its own playback from the iPod stopped, and its
+   reaction to this iPod unmounting and mounting held until the end. No
+   unfinished install. The disk is checked once and an update does not start on
+   a faulty one. Room on the iPod: the live folder plus the package, in whole
+   clusters, plus 50 MB. On the Mac: the live folder plus the zip plus 500 MB.
+   Idle sleep is held off for the whole run.
+1. **Back up** the live folder to `Application Support/CrateDigger/Firmware/`,
+   without `._` files, dates kept, and compare every file by hash.
+2. **Prepare** `/.rockbox-cd-new`: `database.ignore` first, then the folder
+   described above, then the receipt, `rockbox.ipod` last with a new date.
+   Written through `DeviceFileIO.copyDataOnly`, and the `._` twins macOS adds in
+   a signed build are removed as elsewhere.
+3. **Check.** Flush, **unmount without eject and without force**
+   (DiskArbitration), mount again, find the volume by its ID. The list of files
+   must be exactly the planned one and every hash equal. Then it becomes
+   `/.rockbox-cd-ready`.
+4. **Swap.** First everything that can fail: the live folder is listed again,
+   and if any name, size or date differs from the backup the run starts over
+   from step 1; volume ID; both names free; the record written on the Mac. Then
+   only: rename, flush, rename, flush. **If the second rename fails, the first
+   is undone at once.** The record is closed after that.
+5. **After.** Probe again, one full refresh, and the end message. The Mac copies
+   the receipt. `finishDeviceSession` is not called.
 
-### Going back and switching
+Quitting before SWITCHING cancels and quits. During SWITCHING it waits, seconds.
 
-Both are step 4 alone, on a folder that already exists, after that folder has
-passed the package's own checks on `rockbox.ipod`, `Target` and codecs, and has
-its `database.ignore`. A folder with a receipt is also compared with it, apart
-from the files its firmware writes.
+### Going back, switching, trying
 
-Going back uses the old folder with its own library. Never the new library
-under the old firmware: an older build does not step a library back.
+**Go Back** and **Switch To** are steps 0, 1 and 4 on a folder that is already
+there: what is live is always copied to the Mac first. The incoming folder
+passes the checks for `rockbox.ipod`, `Target` and decoders, and every file in it
+must be readable. With a receipt, its package files are compared by hash. If CrateDigger parked
+it, it is also compared with the copy made then. A folder without either says
+"Not made by CrateDigger. It looks complete, but that cannot be proven." A
+missing `database.ignore` is added; the owner asked for that very folder.
 
-A **new firmware** is steps 0 to 5 with nothing brought over. A second firmware
-never sees the first one's folder, because installing one over another converts
-or removes files the first one needs.
+Going back never puts the new library under the old firmware.
 
-**Another firmware is only switched to in Apple's disk mode. (my call)** With
-PodBox running, PodBox would still write its settings into the other firmware's
-folder and might start it in a way nobody has tried. The sheet shows the
-buttons, watches the USB name and goes on by itself when the iPod is back. An
-update of the same firmware, and going back to an earlier build of it, is
-allowed with the firmware running; that is what PodBox supports.
+**Trying a new firmware** is steps 0 to 5 with the package alone.
 
-CrateDigger keeps the previous version and asks before removing anything older.
-Removing a parked install is a separate button with its own confirmation, only
-after the Mac has a checked copy of it. Parked installs can also be moved to the
-Mac and back.
+**Another firmware is only switched to in Apple's disk mode**, and that comes
+first, before step 0, so nothing on the iPod changes in between. Otherwise
+PodBox could write its settings into the other firmware's folder. The sheet:
+
+1. CrateDigger ejects the iPod. Wait until it shows its menu.
+2. Hold Menu + Select until the logo shows, then hold Select + Play.
+3. The iPod shows "Do not disconnect". Press Continue.
+
+Continue only works when the iPod left the USB bus after step 1 and came back,
+and does not give the name of a running firmware. Closing the sheet forgets it;
+nothing goes on by itself later. Afterwards: "Press Eject, then hold Menu +
+Select until the logo shows." PodBox to PodBox may be done while it runs.
+
+**Keeping and removing.** The iPod keeps the previous install of each firmware;
+after a good update the end screen offers to remove older ones made by
+CrateDigger. Remove copies the folder to the Mac, compares it, renames it to
+`-trash` and then deletes it, so a half-removed folder never looks like an
+install. The Mac keeps, per iPod, the very first copy and the two newest; an
+older one goes only after a new one is proven. **(my call)**
 
 ### When it is cut off
 
-Each step is written to the Mac before it is done, with the volume ID, so the
-state after a pulled cable is known. On the next connect the app only looks:
+The app only looks when an iPod is connected. The state comes from the folders;
+the record adds what was meant.
 
 | Found | Offered |
 |---|---|
-| `/.rockbox`, and a new folder that was never finished | Remove the unfinished copy, or start again |
-| No `/.rockbox`, parked and checked new folder there | Finish, or Put Back |
-| No `/.rockbox`, no record (another Mac, or done by hand) | The installs found, to choose from |
-| A `/rockbox.ipod` in the root | A note: it starts when `/.rockbox` cannot, and hides a fault |
+| Live, and `-new` or `-ready` | Remove the unfinished copy; Start Again. **Never Finish**: the iPod may have been used since |
+| No live, `-ready` or the folder being switched to, and a parked one | Finish; Put Back |
+| No live, only installs without a record | Choose one, after the same checks |
+| No live, nothing that passes | **Put Back a Copy from this Mac**: steps 2 to 4 from the backup |
+| Live is already the new one | Nothing; the record is closed |
+| `-trash` | Finish removing |
+| `/rockbox.ipod` in the root | A note: it can start when `/.rockbox` cannot, and hides a fault |
 
-Before Finish or Put Back the disk is checked (`diskutil verifyVolume`), since a
-pulled cable can leave FAT inconsistent. A fault stops here and names Disk
-Utility; CrateDigger does not repair a disk by itself.
+Before Finish or Put Back the disk is checked. Lost clusters and a wrong `..`
+entry, which a pulled cable leaves, do not block it; Disk Utility is named
+afterwards. Any other fault stops here. A disk in use is reported as that. After
+the Mac slept, the run counts as cut off.
 
-### What CrateDigger itself must notice
+### When it cannot go on
 
-- `isDeviceBusy` and the quit wait include an install. No transfer, SYNC or
-  cleanup runs beside it, and it does not start beside one.
-- After a swap the firmware is probed again, and pictures, playlists, plays and
-  video follow the new one's abilities. Under a plain Rockbox the PodBox
-  features go quiet rather than write.
-- Checks the owner passed (M5, M7, M15) are remembered per firmware family, so
-  a pass on PodBox does not count for another.
-- Plays are read from the live install. Before a switch or Go Back the app
-  offers to import them. A parked install's log is not read.
-- Music, its catalogue, the journal and the ticks do not change: the music is
-  outside the firmware folders. The other firmware needs one database update to
-  see it, and the end screen says so.
-- A folder's family is read from its receipt first. `library/format.dat` alone
-  no longer means PodBox once a fork can carry that file.
+Every message says what happened, what state the iPod is in and what to do. Up
+to SWITCHING the state is always "The firmware on IPOD has not changed."
+
+| | |
+|---|---|
+| Room | "IPOD needs 40 MB more for a second copy of the firmware." |
+| Download differs | "The download is damaged or was replaced. Try again." |
+| Wrong model | "This firmware is for the iPod Classic. IPOD is an iPod Video." |
+| Own bootloader | "This firmware needs its own bootloader, which CrateDigger does not install." |
+| Unreadable file | Names it. "CrateDigger only updates after a complete copy." |
+| Unmount refused | "Another app is using IPOD. Close it and try again." |
+| No mount after | "Unplug the iPod and connect it again." |
+| Check fails | "What was written does not match. Try another cable or port." |
+| iPod gone | "Connect it again. CrateDigger will show what is left to do." |
+
+### What the rest of the app must notice
+
+- `isDeviceBusy`, the quit wait and the busy stamp include an install. No
+  transfer, SYNC or cleanup beside it.
+- After a swap everything follows the new firmware's abilities. Under a plain
+  Rockbox, PodBox features go quiet. `passedChecks` keeps its shape and means
+  PodBox; another firmware unlocks nothing by it.
+- Plays are read from the live install only, so a switch or Go Back offers to
+  import first.
+- Music, catalogue, journal and ticks do not change. The end screen of another
+  firmware says how it finds the music.
 
 ## Safety rules
 
-- **F1. One installer.** Only `FirmwareInstaller` writes or renames `.rockbox*`,
-  through its own file with its own entry in the write-door lint. The ordinary
-  policy still refuses it.
-- **F2. The owner starts it.** Nothing is installed, swapped, finished or
-  removed because of a mount, a check or a timer.
-- **F3. A checked copy first.** No live folder is parked before the Mac holds a
-  copy with equal hashes.
-- **F4. Never write into the live folder.** Not one file, not even a fix.
-- **F5. Nothing unchecked goes live.** Read back after a new mount, all of it.
-- **F6. The right iPod.** Volume ID, checked again before each rename.
-- **F7. Never onto a name in use.** Checked right before each rename, empty
-  folders included.
-- **F8. Unknown is not up to date**, and unknown is not compatible.
-- **F9. What CrateDigger did not make stays** until the owner acts on that very
-  item.
-- **F10. Music is outside.** The installer cannot name a path that is not under
-  `/.rockbox*`.
+- **F1. One installer** writes or renames `.rockbox*`, in one file with its own
+  entry in the write-door lint and its folder among the guarded ones.
+- **F2. The owner starts it.** Nothing is installed, swapped or removed because
+  of a mount, a check or a timer.
+- **F3. A proven copy on the Mac first**, before any live folder is parked.
+- **F4. The installer never writes into the live folder.**
+- **F5. A folder CrateDigger built goes live only after all of it was read back
+  after a new mount.** Others only after their checks and a plain warning.
+- **F6. The right iPod**, by volume ID, before every phase and the swap.
+- **F7. Never onto a name in use**, empty folders included.
+- **F8. Between the two renames nothing happens but a flush.**
+- **F9. The owner's files win.** No update drops or replaces one from the table
+  above.
+- **F10. Unknown is not up to date**, and unknown is not proven.
+- **F11. What CrateDigger did not make** is touched only by its own button.
+- **F12. Everything else is outside.** The installer cannot name a path that
+  is not under a root `.rockbox*`.
 
 ## Order of work
 
-1. **Ground.** The catalogue and types, the zip reader and package checks, the
-   probe on any folder, the prefix rule in the policy, receipts. No device is
-   written to.
-2. **Update check** and the Firmware section, read only. Lists parked installs.
-   Can be released by itself.
-3. **Update and Go Back** for PodBox, behind check M16.
-4. **Switch and Try Another**: the owner's `.rockbox_backup`, a picked zip, then
-   RockPod and RockWheel, behind M17.
-5. Themes, then games: each its own design, on the same sources, packages and
-   checks. A theme goes *into* a firmware folder, so F4 needs a careful, narrow
-   exception there; that is why it is not slipped in here.
+0. **M16a by hand** (below). If it fails, the design changes first.
+1. **Ground.** Catalogue, zip reader and checks, the probe on any folder,
+   receipts, the prefix rule. No device is written to.
+2. **Update check** and the Firmware section, reading only.
+3. **Update, Go Back, Put Back a Copy** for PodBox, shown after "Verified on
+   this iPod" is ticked for M16a.
+4. **Switch and Try Another**: the parked August build, a picked zip, RockPod,
+   RockWheel.
+5. Themes, then games: each its own design, on the same sources and checks.
 
-ProkBox5g and ModernPodOS bring their own bootloader and are left out. Others
-are a catalogue entry each once their zip passes the checks.
+ProkBox5g and ModernPodOS bring their own bootloaders and are left out.
 
 ## Tests
 
-- Package checks against zips made in the test: each refusal once.
-- Planner as pure values: every table above, and generated folders proving that
-  no owner file is missing from the new folder and nothing outside `/.rockbox*`
-  is ever named.
-- Installer on `FakeIPod` and on the FAT image: **cut off after every single
-  step**, then Finish and Put Back each lead to a complete, startable folder.
-  No space, a file that changes meanwhile, a name taken, another volume at the
-  same path, damage that only shows after the new mount.
-- `assertPlayerStateUntouched()` stays for every other writer. The lint covers
-  the new folder.
-- A real download only by hand.
+- Package checks on zips made in the test: each refusal once.
+- The plan as a pure value: every table above; generated folders that prove no
+  owner file is lost and nothing outside a root `.rockbox*` is named.
+- **The owner's case**: a small folder of the same shape as theirs. After an
+  update settings, theme options, themes, plays and saves are byte for byte the
+  same.
+- Installer on `FakeIPod` and the FAT image: **cut off after every single
+  step**, then each offered button leads to a complete folder. Second rename
+  fails, record cannot be written, live folder changed meanwhile, no room, name
+  taken, other volume at the path, two Macs, interrupted removal, sleep.
+- `assertPlayerStateUntouched()` stays for every other writer.
+- `._` twins only show in a signed build: one run by hand.
 
-## Hand checks
+## Hand checks, on the owner's iPod
 
-Order matters. A spare iPod Video with the Rockbox bootloader is better for M16
-than the daily one, if the owner has one.
+Each starts with a fresh proven copy on the Mac and a word to the owner.
 
-- **M16a. The way back works at all.** With a checked copy on the Mac: park the
-  live folder, restart, see what the iPod shows, connect, Put Back. This
-  proves the one moment the design cannot avoid.
-- **M16b. Update PodBox** and use it a day: settings, plays, ratings, theme,
-  playing, video. Then Go Back, then forward again.
-- **M17. Another firmware**: switch to the August build in disk mode, play a
-  song, switch back; PodBox has its plays and settings.
+- **M16a. The way back works.** (1) Unmount and mount without eject: PodBox
+  stays on its USB screen. (2) Rename `/.rockbox`, eject, restart: what does the
+  iPod show? (3) Connect: does the disk come up, and under what USB name?
+  (4) Rename back, restart, PodBox is as before. If the disk does not come up:
+  hold Menu + Select, then Select + Play.
+- **M16b. Before release.** Update, use it a day: settings, sound, Jive, menus,
+  playlists, plays, playing, video. Go Back, then forward.
+- **M17. Before release of step 4.** The August build in disk mode, play a song,
+  switch back: PodBox has its plays and settings.
 
-## Questions for the owner
+## Left to the builder
 
-1. Is there a spare iPod Video for M16a, or is it the daily one?
-2. Should the app look for new firmware by itself once a day when an iPod is
-   connected (off at first), or only when asked?
+Names of helpers, sheet layout within Carbon's parts, the wording of notes and
+progress, the order of the catalogue.
