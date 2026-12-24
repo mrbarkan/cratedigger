@@ -36,6 +36,7 @@ final class DeviceWriteDoorLintTests: XCTestCase {
         ("Sources/CrateDiggerCore/Services/DeviceTransfer", excluding: []),
         ("Sources/CrateDiggerCore/Services/DeviceKeep", excluding: []),
         ("Sources/CrateDiggerCore/Services/Video", excluding: []),
+        ("Sources/CrateDiggerCore/Services/Firmware", excluding: []),
         ("Sources/CrateDiggerCore/Services/FolderCoverArtWriter.swift", excluding: []),
         ("Sources/CrateDiggerApp/UI/ExternalDevices", excluding: []),
         // The convert-to-device path and the view model's own device wiring

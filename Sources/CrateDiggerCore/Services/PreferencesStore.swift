@@ -78,6 +78,7 @@ public final class PreferencesStore {
         static let gaplessPlayback = "cratedigger.transport.gapless"
         static let secureRip = "cratedigger.cd.secureRip"
         static let artistLookups = "cratedigger.artists.lookups"
+        static let checksForFirmware = "cratedigger.firmware.checks"
         static let widgetIdleMode = "cratedigger.widget.idleMode"
         static let widgetPlayingMode = "cratedigger.widget.playingMode"
         static let miniPlayerArtMode = "cratedigger.miniplayer.artMode"
@@ -363,6 +364,33 @@ public final class PreferencesStore {
     /// Sources sidebar (which only lists volumes matching a saved profile) can
     /// re-filter without waiting for a mount event.
     public static let deviceProfilesDidChange = Notification.Name("CrateDiggerDeviceProfilesChanged")
+
+    // MARK: - Firmware
+
+    /// Look for new firmware once a day while an iPod is connected.
+    public var checksForFirmware: Bool {
+        get { defaults.object(forKey: Key.checksForFirmware) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.checksForFirmware) }
+    }
+
+    /// The last check for this iPod. nil too for one a newer build wrote that
+    /// this one cannot read, so it is simply checked again.
+    public func firmwareCheck(profileID: UUID) -> FirmwareCheckRecord? {
+        defaults.data(forKey: Self.firmwareCheckKey(profileID))
+            .flatMap { try? decoder.decode(FirmwareCheckRecord.self, from: $0) }
+    }
+
+    public func setFirmwareCheck(_ record: FirmwareCheckRecord?, profileID: UUID) {
+        if let record, let data = try? encoder.encode(record) {
+            defaults.set(data, forKey: Self.firmwareCheckKey(profileID))
+        } else {
+            defaults.removeObject(forKey: Self.firmwareCheckKey(profileID))
+        }
+    }
+
+    private static func firmwareCheckKey(_ profileID: UUID) -> String {
+        "cratedigger.firmware.check.\(profileID.uuidString)"
+    }
 
     // MARK: - Theming
 

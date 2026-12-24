@@ -1,0 +1,30 @@
+{
+ "tag_name": "latest",
+ "name": "Latest build",
+ "draft": false,
+ "prerelease": false,
+ "body": "Built from `2a37f32eaa73ab80430e29338a2fe678f342cbd4` on `master`.\n\n| file | player |\n| --- | --- |\n| `rockbox-ipod6g.zip` | iPod Classic 6G/7G |\n| `rockbox-ipodvideo-5g.zip` | iPod Video 5G/5.5G |\n| `rockbox-ipod4g.zip` | iPod 4G (greyscale) |\n",
+ "assets": [
+  {
+   "name": "rockbox-ipod6g.zip",
+   "size": 26822116,
+   "digest": "sha256:a8ecaf4f9704c601df049645c2e68f76ea5939edca5c5d4db24965285921f49e",
+   "updated_at": "2026-12-23T18:26:24Z",
+   "browser_download_url": "https://github.com/anthonyfletcher/podbox/releases/download/latest/rockbox-ipod6g.zip"
+  },
+  {
+   "name": "rockbox-ipodvideo-5g-no-tools.zip",
+   "size": 24767527,
+   "digest": "sha256:e25bc6e4be7be2adc6ef849427826c4cbd7fbf975dbb8a134920563cdfbadfd3",
+   "updated_at": "2026-12-23T18:26:49Z",
+   "browser_download_url": "https://github.com/anthonyfletcher/podbox/releases/download/latest/rockbox-ipodvideo-5g-no-tools.zip"
+  },
+  {
+   "name": "rockbox-ipodvideo-5g.zip",
+   "size": 26797341,
+   "digest": "sha256:ff3130cdd2461d4e1131ed50ac99e0c5666d2cebfba5045827399b06638acc9a",
+   "updated_at": "2026-12-23T18:26:15Z",
+   "browser_download_url": "https://github.com/anthonyfletcher/podbox/releases/download/latest/rockbox-ipodvideo-5g.zip"
+  }
+ ]
+}

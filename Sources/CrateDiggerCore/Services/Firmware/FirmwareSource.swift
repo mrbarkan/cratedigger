@@ -1,0 +1,61 @@
+import Foundation
+
+/// A project that publishes Rockbox builds, and what CrateDigger needs to know
+/// to find the newest one. Adding a firmware is a new entry here.
+public struct FirmwareSource: Identifiable, Sendable {
+    public enum Tag: Sendable {
+        /// One release that is replaced by each build.
+        case fixed(String)
+        /// The repository's latest release.
+        case newest
+    }
+
+    /// How a release and a build on the iPod are compared.
+    public enum BuildMark: Sendable { case day, version }
+
+    public let id, name: String
+    /// "owner/name" on GitHub.
+    public let repository: String
+    public let tag: Tag
+    public let flavour: RockboxFlavour
+    public let buildMark: BuildMark
+    /// `rockbox-info.txt` target to the release's file names, best first.
+    public let assetNames: [String: [String]]
+    public let homepage: URL
+    /// How this firmware finds the music on the iPod.
+    public let musicNote: String
+
+    init(id: String, name: String, repository: String, tag: Tag, flavour: RockboxFlavour,
+         buildMark: BuildMark, assetNames: [String: [String]], musicNote: String) {
+        self.id = id
+        self.name = name
+        self.repository = repository
+        self.tag = tag
+        self.flavour = flavour
+        self.buildMark = buildMark
+        self.assetNames = assetNames
+        homepage = URL(string: "https://github.com/\(repository)")!
+        self.musicNote = musicNote
+    }
+}
+
+/// The firmwares CrateDigger knows. The iPod Video only, for now.
+public enum FirmwareCatalogue {
+    public static let sources: [FirmwareSource] = [
+        FirmwareSource(id: "podbox", name: "PodBox", repository: "anthonyfletcher/podbox",
+                       tag: .fixed("latest"), flavour: .podBox, buildMark: .day,
+                       // Without the Windows tools first: the same firmware, smaller.
+                       assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g-no-tools.zip", "rockbox-ipodvideo-5g.zip"]],
+                       musicNote: "PodBox builds its own library from the files on the iPod."),
+        FirmwareSource(id: "rockpod", name: "RockPod", repository: "nuxcodes/rockpod",
+                       tag: .newest, flavour: .stockRockbox, buildMark: .day,
+                       assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g.zip", "rockbox-5g.zip"]],
+                       musicNote: "RockPod keeps a music library of its own, apart from PodBox's."),
+        FirmwareSource(id: "rockwheel", name: "RockWheel", repository: "ssarkisy/RockWheel",
+                       tag: .newest, flavour: .stockRockbox, buildMark: .version,
+                       assetNames: ["ipodvideo": ["rockbox.zip"]],
+                       musicNote: "RockWheel adds the songs to a library of its own when it first starts."),
+    ]
+
+    public static func source(id: String) -> FirmwareSource? { sources.first { $0.id == id } }
+}
