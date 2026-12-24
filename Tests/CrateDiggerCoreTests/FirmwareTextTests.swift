@@ -93,4 +93,24 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertEqual(FirmwareText.notCheckedLine(install(flavour: .unknownRockbox)),
                        "CrateDigger does not know who made this build, so it cannot look for a newer one.")
     }
+
+    // MARK: Release notes
+
+    func testNotesReadAsPlainText() {
+        let notes = "## What's New\r\n\r\n- **Fixed** a crash in `iap_getc`,\r\n  see [#64](https://example.com/64).\r\n* Second.\r\n\r\n\r\n\r\nTested on\r\nan Oppo.\r\n"
+        XCTAssertEqual(FirmwareText.readableNotes(notes, sourceID: "rockpod"),
+                       "What's New\n\n• Fixed a crash in iap_getc, see #64.\n• Second.\n\nTested on an Oppo.")
+    }
+
+    func testNotesDropTheTableOfFiles() {
+        let notes = "Installing\n\n| File | Target |\n|---|---|\n| `a.zip` | iPod |\n\nEnd."
+        XCTAssertEqual(FirmwareText.readableNotes(notes, sourceID: "rockpod"), "Installing\n\nEnd.")
+    }
+
+    func testPodBoxNotesBeginAtWhatChanged() {
+        let notes = "Built from `2a37`.\n\nUnzip onto the root.\n\n### Before you update\n\n- New radio menu."
+        XCTAssertEqual(FirmwareText.readableNotes(notes, sourceID: "podbox"), "Before you update\n\n• New radio menu.")
+        // The heading is gone in some later release: all of it, never nothing.
+        XCTAssertEqual(FirmwareText.readableNotes("Unzip onto the root.", sourceID: "podbox"), "Unzip onto the root.")
+    }
 }

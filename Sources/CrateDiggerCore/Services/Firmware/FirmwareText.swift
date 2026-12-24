@@ -55,6 +55,38 @@ public enum FirmwareText {
         return "\(source.name) \(releaseName(release, dayFormat: "d MMM")) available".uppercased()
     }
 
+    /// A release's notes as plain text to read: no Markdown signs, link
+    /// addresses or tables (they list files to download), and one line per
+    /// paragraph, so that the text wraps to the window.
+    public static func readableNotes(_ notes: String, sourceID: String) -> String {
+        var text = notes.replacingOccurrences(of: "\r\n", with: "\n")
+        if let start = FirmwareCatalogue.source(id: sourceID)?.notesStart, let range = text.range(of: start) {
+            text = String(text[range.lowerBound...])
+        }
+        text = text.replacingOccurrences(of: #"\[([^\]\n]*)\]\([^)\n]*\)"#, with: "$1", options: .regularExpression)
+        for sign in ["**", "`"] { text = text.replacingOccurrences(of: sign, with: "") }
+
+        var paragraphs: [String] = [], joinsNext = false
+        for line in text.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if line.isEmpty || line.hasPrefix("|") {
+                if let last = paragraphs.last, !last.isEmpty { paragraphs.append("") }
+                joinsNext = false
+            } else if line.hasPrefix("#") {
+                paragraphs.append(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
+                joinsNext = false
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                paragraphs.append("• " + line.dropFirst(2))
+                joinsNext = true
+            } else if joinsNext {
+                paragraphs[paragraphs.count - 1] += " " + line
+            } else {
+                paragraphs.append(line)
+                joinsNext = true
+            }
+        }
+        return paragraphs.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// What tells releases apart: the version for a firmware that has one,
     /// else the day of the file.
     private static func releaseName(_ release: FirmwareRelease, dayFormat: String) -> String {

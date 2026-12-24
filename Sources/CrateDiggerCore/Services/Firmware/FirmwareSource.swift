@@ -24,9 +24,13 @@ public struct FirmwareSource: Identifiable, Sendable {
     public let homepage: URL
     /// How this firmware finds the music on the iPod.
     public let musicNote: String
+    /// The heading in the release notes where what changed begins, for a
+    /// project that puts how to install first.
+    let notesStart: String?
 
     init(id: String, name: String, repository: String, tag: Tag, flavour: RockboxFlavour,
-         buildMark: BuildMark, assetNames: [String: [String]], musicNote: String) {
+         buildMark: BuildMark, assetNames: [String: [String]], musicNote: String,
+         notesStart: String? = nil) {
         self.id = id
         self.name = name
         self.repository = repository
@@ -36,6 +40,7 @@ public struct FirmwareSource: Identifiable, Sendable {
         self.assetNames = assetNames
         homepage = URL(string: "https://github.com/\(repository)")!
         self.musicNote = musicNote
+        self.notesStart = notesStart
     }
 }
 
@@ -46,7 +51,8 @@ public enum FirmwareCatalogue {
                        tag: .fixed("latest"), flavour: .podBox, buildMark: .day,
                        // Without the Windows tools first: the same firmware, smaller.
                        assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g-no-tools.zip", "rockbox-ipodvideo-5g.zip"]],
-                       musicNote: "PodBox builds its own library from the files on the iPod."),
+                       musicNote: "PodBox builds its own library from the files on the iPod.",
+                       notesStart: "### Before you update"),
         FirmwareSource(id: "rockpod", name: "RockPod", repository: "nuxcodes/rockpod",
                        tag: .newest, flavour: .stockRockbox, buildMark: .day,
                        assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g.zip", "rockbox-5g.zip"]],

@@ -61,7 +61,8 @@ struct FirmwareSection: View {
         } else if let source = live.updateSource, let record = state.currentRecord {
             Text(FirmwareText.answerLine(record.answer, sourceName: source.name, release: record.release))
             if record.answer == .newer || record.answer == .cannotTell {
-                whatsNew(source: source, notes: record.release?.notes ?? "")
+                whatsNew(source: source,
+                         notes: FirmwareText.readableNotes(record.release?.notes ?? "", sourceID: source.id))
             }
         }
     }
@@ -79,6 +80,7 @@ struct FirmwareSection: View {
                 }
                 .frame(height: 140)
                 caption("These notes cover only the newest release.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         // The catalogue's address, never one from the answer.
