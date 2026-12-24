@@ -14,13 +14,31 @@ public struct DeviceSyncWork: Equatable, Sendable {
     public var newPlays = 0
     /// SYNC imports them (`PodBoxPreferences.importsPlaysOnSync`).
     public var bringsPlaysBack = false
-    /// Something is ticked for it and its files have never been read, so there
-    /// is no telling yet: SYNC reads them first.
+    /// Something is ticked for it and its files have never been read, or are
+    /// not the ones that were, so there is no telling yet: SYNC reads them first.
     public var isUnread = false
     /// Nothing to copy or remove, but the ticks changed since the last sync.
     public var hasUnnotedTicks = false
+    /// Why SYNC would remove nothing.
+    public var stops: [DeviceKeepRemovalStop] = []
+    /// The ticks all this was worked out for. nil: not compared yet.
+    public var comparedRules: DeviceKeepRules?
 
     public init() {}
+
+    /// What `look` found for `rules`.
+    public init(_ plan: DeviceKeepPlan, _ summary: DeviceKeepSummary, rules: DeviceKeepRules) {
+        comparedRules = rules
+        // Worked out against files the device no longer has, or has besides.
+        isUnread = plan.stops.contains(.catalogOutOfDate)
+        guard !isUnread else { return }
+        toAdd = summary.tracksToAdd
+        toRemove = summary.tracksToRemove
+        bytesToAdd = summary.bytesToAdd
+        bytesToRemove = summary.bytesToRemove
+        hasUnnotedTicks = plan.changesMemory
+        stops = plan.stops
+    }
 
     /// The SYNC key has something to do.
     public var isLive: Bool { queued > 0 || hasMoreThanQueue }

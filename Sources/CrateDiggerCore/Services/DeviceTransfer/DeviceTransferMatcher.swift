@@ -43,6 +43,8 @@ public struct DeviceAlbumComparison: Identifiable, Sendable {
     public let same: [LoadedTrack]
     /// Sent tracks whose counterpart is there in another form (audio or art).
     public let changed: [(sent: LoadedTrack, device: LoadedTrack)]
+    /// Every sent track that has a counterpart, `same` and `changed` alike.
+    let paired: [(sent: LoadedTrack, device: LoadedTrack)]
     /// Every track of the compared device copy, matched or not.
     public let deviceTracks: [LoadedTrack]
     /// Folder of the compared device copy (a disc subfolder resolves to the
@@ -75,6 +77,30 @@ public struct DeviceAlbumComparison: Identifiable, Sendable {
         deviceArtPixels: Int?,
         isLeftAlone: Bool
     ) {
+        self.init(identity: identity, displayArtist: displayArtist, displayAlbum: displayAlbum, status: status,
+                  differences: differences, sent: sent, missing: missing, same: same, changed: changed, paired: changed,
+                  deviceTracks: deviceTracks, deviceFolder: deviceFolder, deviceCopyCount: deviceCopyCount,
+                  sentArtPixels: sentArtPixels, deviceArtPixels: deviceArtPixels, isLeftAlone: isLeftAlone)
+    }
+
+    init(
+        identity: DeviceAlbumIdentity,
+        displayArtist: String,
+        displayAlbum: String,
+        status: DeviceAlbumStatus,
+        differences: Set<DeviceAlbumDifference>,
+        sent: [LoadedTrack],
+        missing: [LoadedTrack],
+        same: [LoadedTrack],
+        changed: [(sent: LoadedTrack, device: LoadedTrack)],
+        paired: [(sent: LoadedTrack, device: LoadedTrack)],
+        deviceTracks: [LoadedTrack],
+        deviceFolder: URL?,
+        deviceCopyCount: Int,
+        sentArtPixels: Int?,
+        deviceArtPixels: Int?,
+        isLeftAlone: Bool
+    ) {
         self.identity = identity
         self.displayArtist = displayArtist
         self.displayAlbum = displayAlbum
@@ -84,6 +110,7 @@ public struct DeviceAlbumComparison: Identifiable, Sendable {
         self.missing = missing
         self.same = same
         self.changed = changed
+        self.paired = paired
         self.deviceTracks = deviceTracks
         self.deviceFolder = deviceFolder
         self.deviceCopyCount = deviceCopyCount
@@ -186,6 +213,7 @@ public struct DeviceTransferMatcher {
             missing: best?.missing ?? sent,
             same: best?.same ?? [],
             changed: best?.changed ?? [],
+            paired: best?.paired ?? [],
             deviceTracks: best?.copy.tracks ?? [],
             deviceFolder: best.flatMap { $0.copy.folder.isEmpty ? nil : URL(fileURLWithPath: $0.copy.folder, isDirectory: true) },
             deviceCopyCount: copies.count,
@@ -227,6 +255,7 @@ public struct DeviceTransferMatcher {
         var missing: [LoadedTrack] = []
         var same: [LoadedTrack] = []
         var changed: [(sent: LoadedTrack, device: LoadedTrack)] = []
+        var paired: [(sent: LoadedTrack, device: LoadedTrack)] = []
         var differences: Set<DeviceAlbumDifference> = []
 
         for (offset, track) in sent.enumerated() {
@@ -235,6 +264,7 @@ public struct DeviceTransferMatcher {
                 continue
             }
             let device = copy.tracks[pair.index]
+            paired.append((sent: track, device: device))
 
             if pair.bySlot, Self.isDifferentRelease(track, device) {
                 differences.insert(.differentRelease)
@@ -267,7 +297,7 @@ public struct DeviceTransferMatcher {
         }
         return Candidate(
             copy: copy, status: status, differences: differences,
-            missing: missing, same: same, changed: changed, deviceArt: deviceArt
+            missing: missing, same: same, changed: changed, paired: paired, deviceArt: deviceArt
         )
     }
 
@@ -438,9 +468,10 @@ private struct Candidate {
     let missing: [LoadedTrack]
     let same: [LoadedTrack]
     let changed: [(sent: LoadedTrack, device: LoadedTrack)]
+    let paired: [(sent: LoadedTrack, device: LoadedTrack)]
     let deviceArt: Int?
 
-    var matchedCount: Int { same.count + changed.count }
+    var matchedCount: Int { paired.count }
 }
 
 /// What "the same form" means on a copy-mode device. Lossless files ignore

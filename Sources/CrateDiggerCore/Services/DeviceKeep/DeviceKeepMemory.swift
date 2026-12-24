@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the ticks of one device have covered so far. Only a file listed here
+/// What syncs have copied to one device for its ticks. Only a file listed here
 /// may ever be removed by a sync, so everything that can go wrong with this
 /// (lost, damaged, out of date) means fewer removals, never more.
 public struct DeviceKeepMemory: Codable, Equatable, Sendable {
@@ -37,6 +37,14 @@ public struct DeviceKeepMemory: Codable, Equatable, Sendable {
             changed = true
         }
         return changed
+    }
+
+    /// Lets go of files the owner has sent by hand: by the library track
+    /// they were copied for, or by the file itself.
+    mutating func release(libraryPaths: Set<String>, keys: Set<String>) -> Bool {
+        let kept = covered.filter { !keys.contains($0.key) && !libraryPaths.contains($0.value.libraryPath) }
+        defer { covered = kept }
+        return kept.count != covered.count
     }
 
     /// Follows a list the library renamed, so one that is emptied afterwards
@@ -120,6 +128,25 @@ public struct DeviceKeepMemoryStore {
     /// Follows a renamed list on the devices of one profile.
     public func follow(_ old: DeviceKeepSource, renamedTo new: DeviceKeepSource, profileID: UUID) {
         update(in: [folder(profileID)]) { $0.follow(old, renamedTo: new) }
+    }
+
+    /// The owner sent these tracks by hand, or asked to and they were already
+    /// there: no sync removes them from that profile's devices any more.
+    /// `keys` are device keys of the files that stand for them there.
+    public func release(libraryPaths: Set<String>, keys: Set<String>, profileID: UUID) {
+        update(in: [folder(profileID)]) { $0.release(libraryPaths: libraryPaths, keys: keys) }
+    }
+
+    /// The same for tracks the owner is sending, from their review.
+    public func release(_ tracks: [LoadedTrack], comparedIn review: DeviceTransferReview, profileID: UUID) {
+        let paths = Set(tracks.map { ListeningStore.key(for: $0.track.fileURL) })
+        guard !paths.isEmpty else { return }
+        let there = review.albums.flatMap(\.paired).filter { paths.contains(ListeningStore.key(for: $0.sent.track.fileURL)) }
+        let keys = there.compactMap { pair in
+            review.mountedRoot.flatMap { DeviceMusicListing.relativePath(of: pair.device.track.fileURL, under: $0) }
+                .map(DeviceWritePolicy.key(forRelativePath:))
+        }
+        release(libraryPaths: paths, keys: Set(keys), profileID: profileID)
     }
 
     // MARK: - Private

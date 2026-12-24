@@ -423,6 +423,7 @@ extension LibraryViewModel {
         guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
         let volume = device.volumeURL
         Task { @MainActor in
+            await stopQuietDeviceReads()
             let failure = await Task.detached(priority: .userInitiated) { () -> String? in
                 do {
                     try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
@@ -433,6 +434,7 @@ extension LibraryViewModel {
             }.value
             if let failure {
                 appAlert = .error(title: "Couldn't eject \(device.name)", message: failure)
+                refreshDeviceKeep()   // still here, and its comparison was stopped
             } else {
                 showOLEDNotice("EJECTED")
             }

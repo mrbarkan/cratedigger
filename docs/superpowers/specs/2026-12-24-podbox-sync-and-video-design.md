@@ -117,13 +117,20 @@ uses the write door.
 - **Plan** (pure, Core): wanted is every track the ticked sources resolve to.
   *To add*: wanted, not on the device by the existing matcher. *To remove*: a
   device file that **all** of these hold for: the journal proves we sent it and
-  its size is unchanged; the rules covered it at an earlier sync; its library
-  track still exists, in the store and on disk; no ticked source wants it.
-  Music sent by hand is therefore never removed **(my call)**.
+  its size and date are unchanged; an earlier sync copied it for a tick; its
+  library track still exists, in the store and on disk; no ticked source wants
+  it. Music sent by hand is therefore never removed **(my call)**, even when it
+  was ticked for a while, and a synced track sent again by hand is the owner's
+  from then on.
+- An album the device has another release of is added whole or not at all: the
+  review's Replace takes the whole of the device's album away.
 - **When removal is off for the whole run**, with the reason shown: the library
   is disconnected; a ticked source cannot be found or read; any ticked source
-  that had tracks last time now resolves to none; the device catalog does not
-  match the disk.
+  that had tracks last time now resolves to none; a ticked list names files
+  that are neither in the library nor on the Mac; the device catalog does not
+  match the disk, also after SYNC has read the device again. With nothing
+  ticked the feature is off, so unticking the last thing removes nothing, and
+  Preferences says so.
 - Plugging in only reads. DEVICES then shows one line: "12 TO ADD · 3 TO REMOVE
   · 48 NEW PLAYS".
 - **SYNC** does the queue, then additions through the normal review, then
@@ -155,7 +162,7 @@ The whole list is there and scrolls. A part of an album says "3 of 12 tracks".
 The remove button is destructive and **no key presses it**: Return does nothing,
 Escape cancels. Every file is proven again at the moment of deletion. Removed
 files are not backed up, since the library copy was just proved to exist; the
-journal records them. A cover of ours goes with the last track of its folder.
+journal records them. A cover of ours goes once nothing else is left in its folder.
 
 ### Space
 

@@ -143,11 +143,16 @@ extension LibraryViewModel {
     /// once a send is going ahead (or turned out to need nothing). A Leave it
     /// for a name taken by an unknown file is not remembered (see
     /// `DeviceLeftAloneStore.record`), hence the review.
+    ///
+    /// `sentByHand`: the tracks the owner picked for this device, which no
+    /// SYNC removes from then on, whatever is ticked or unticked.
     func rememberDeviceAnswers(
         _ answers: [DeviceAlbumIdentity: DeviceAlbumDecision],
         of review: DeviceTransferReview,
+        sentByHand: [LoadedTrack],
         profileID: UUID
     ) {
+        DeviceKeepMemoryStore().release(sentByHand, comparedIn: review, profileID: profileID)
         DeviceLeftAloneStore().record(answers, kinds: review.differenceKinds, profileID: profileID)
     }
 }

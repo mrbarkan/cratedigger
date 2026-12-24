@@ -1,10 +1,9 @@
-import Darwin
 import Foundation
 
 /// Deletes what a `DeviceKeepPlan` removes, through the write door, which
 /// proves each file again at that moment (`DeviceFileOperation.deleteSentAudio`).
 /// One that no longer holds up is kept and named. Our own unchanged
-/// `cover.jpg` leaves with the last audio file of its folder; nothing else in
+/// `cover.jpg` leaves with the last file of its folder; nothing else in
 /// the folder goes, and neither does the folder.
 ///
 /// Synchronous: call it off the main actor. Patch the catalog with
@@ -76,19 +75,14 @@ public struct DeviceKeepRemover {
         return outcome
     }
 
-    /// The `cover.jpg` in `folder` when nothing there can still show it: no
-    /// audio or video, and no folder below (the discs of an album share the
-    /// cover above them). A folder that cannot be listed keeps its cover.
+    /// The `cover.jpg` in `folder` when it is all that is left there, besides
+    /// what macOS leaves behind. Whatever else the owner keeps in it may still
+    /// show it. A folder that cannot be listed keeps its cover.
     private func coverLeftAlone(in folder: String) -> String? {
         let url = folder.isEmpty ? door.volumeRoot : door.volumeRoot.appendingPathComponent(folder)
         guard let names = AppleDoubleSweeper.entryNames(inFolder: url.path) else { return nil }
-        let playable = LibraryScanService.knownAudioExtensions.union(["m4v", "mp4", "mov", "mkv"])
-        for name in names where !name.hasPrefix("._") {
-            var info = stat()
-            guard lstat(url.appendingPathComponent(name).path, &info) == 0, (info.st_mode & S_IFMT) != S_IFDIR,
-                  !playable.contains((name as NSString).pathExtension.lowercased())
-            else { return nil }
-        }
-        return names.first { $0.lowercased() == "cover.jpg" }.map { folder.isEmpty ? $0 : folder + "/" + $0 }
+        let left = names.filter { !$0.hasPrefix("._") && $0 != ".DS_Store" }
+        guard left.count == 1, left[0].lowercased() == "cover.jpg" else { return nil }
+        return folder.isEmpty ? left[0] : folder + "/" + left[0]
     }
 }

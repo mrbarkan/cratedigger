@@ -10,10 +10,13 @@ public struct DeviceMusicListing: Equatable, Sendable {
         public let relativePath: String
         /// nil for anything but a regular file.
         public let size: Int64?
+        /// nil when it was not read.
+        public let modified: Date?
 
-        public init(relativePath: String, size: Int64?) {
+        public init(relativePath: String, size: Int64?, modified: Date? = nil) {
             self.relativePath = relativePath
             self.size = size
+            self.modified = modified
         }
     }
 
@@ -35,8 +38,10 @@ public struct DeviceMusicListing: Equatable, Sendable {
 
     /// Lists what the catalog's own scan would read (`LibraryScanService`:
     /// nothing hidden) inside `musicFolder`. nil when any of it could not be
-    /// listed; a music folder that is not there yet holds nothing.
-    public static func read(musicFolder: URL, volumeRoot: URL, fileManager: FileManager = .default) -> DeviceMusicListing? {
+    /// listed, or `isCancelled` said to let go of the device; a music folder
+    /// that is not there yet holds nothing.
+    public static func read(musicFolder: URL, volumeRoot: URL, fileManager: FileManager = .default,
+                            isCancelled: () -> Bool = { false }) -> DeviceMusicListing? {
         var isFolder: ObjCBool = false
         guard fileManager.fileExists(atPath: volumeRoot.path, isDirectory: &isFolder), isFolder.boolValue else { return nil }
         guard fileManager.fileExists(atPath: musicFolder.path) else { return DeviceMusicListing(files: []) }
@@ -47,13 +52,15 @@ public struct DeviceMusicListing: Equatable, Sendable {
                                                       errorHandler: { _, _ in failed = true; return false })
         else { return nil }
         var files: [File] = []
-        for case let url as URL in enumerator
-        where LibraryScanService.defaultSupportedExtensions.contains(url.pathExtension.lowercased())
-            && DeviceTransferResolver.isMusic(url, in: musicFolder, mountedAt: volumeRoot) {
+        for case let url as URL in enumerator {
+            guard !isCancelled() else { return nil }
+            guard LibraryScanService.defaultSupportedExtensions.contains(url.pathExtension.lowercased()),
+                  DeviceTransferResolver.isMusic(url, in: musicFolder, mountedAt: volumeRoot) else { continue }
             var info = stat()
             guard let path = relativePath(of: url, under: volumeRoot), lstat(url.path, &info) == 0 else { return nil }
             let isRegular = (info.st_mode & S_IFMT) == S_IFREG
-            files.append(File(relativePath: path, size: isRegular ? Int64(info.st_size) : nil))
+            files.append(File(relativePath: path, size: isRegular ? Int64(info.st_size) : nil,
+                              modified: Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))))
         }
         return failed ? nil : DeviceMusicListing(files: files)
     }

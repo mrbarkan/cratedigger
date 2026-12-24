@@ -101,8 +101,8 @@ final class DevicePlaylistPlannerTests: XCTestCase {
     }
 
     private func plan(_ kept: [KeptPlaylist], _ tracks: [KeptPlaylist: [LoadedTrack]],
-                      firmware: DeviceFirmware? = nil) -> DevicePlaylistPlan {
-        DevicePlaylistPlanner.plan(kept: kept, tracks: tracks, catalog: catalog, library: [zebra, norway, gone],
+                      firmware: DeviceFirmware? = nil, keptIsIncomplete: Bool = false) -> DevicePlaylistPlan {
+        DevicePlaylistPlanner.plan(kept: kept, keptIsIncomplete: keptIsIncomplete, tracks: tracks, catalog: catalog, library: [zebra, norway, gone],
                                    volumeRoot: iPod.root, firmware: firmware ?? self.firmware(),
                                    journal: journal, volumeUUID: volume)
     }
@@ -194,6 +194,16 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         apply(plan([road], [road: [zebra]]))
         apply(plan([], [:]))
         XCTAssertEqual(playlists, ["Pl.m3u8"])
+    }
+
+    /// Lost is not unticked, and a lost list keeps its name too.
+    func testNothingGoesWhileSomeTicksAreLost() throws {
+        apply(plan([road], [road: [zebra]]))
+        XCTAssertTrue(plan([], [:], keptIsIncomplete: true).operations.isEmpty)
+        let crate = KeptPlaylist(kind: .crate, name: "Road")
+        apply(plan([crate], [crate: [norway]], keptIsIncomplete: true))
+        XCTAssertEqual(playlists, ["Pl.m3u8", "Road (CrateDigger).m3u8", "Road.m3u8"])
+        XCTAssertEqual(try text("Road.m3u8"), zebraLine)
     }
 
     func testARenameThatWasFollowedMovesTheFile() {

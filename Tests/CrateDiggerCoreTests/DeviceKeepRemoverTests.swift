@@ -107,6 +107,13 @@ final class DeviceKeepRemoverTests: XCTestCase {
         assertKept(removal)
     }
 
+    func testAFileWrittenToSinceStaysThoughItsSizeIsTheSame() throws {
+        let removal = try send(libraryTrack("Myth"))
+        let url = iPod.root.appendingPathComponent(removal.relativePath)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(2 * 86_400)], ofItemAtPath: url.path)
+        assertKept(removal)
+    }
+
     func testAFileTheJournalDoesNotKnowStays() throws {
         let track = try libraryTrack("Myth")
         try iPod.addFile("Music/Mine/Myth.m4a", Data("mine".utf8))
@@ -214,6 +221,7 @@ final class DeviceKeepRemoverTests: XCTestCase {
         try writeCover()
         XCTAssertEqual(DeviceKeepRemover(door: door()).run([removals[0]]).coversRemoved, [])
         XCTAssertTrue(exists(coverPath))
+        try iPod.addFile("Music/Beach House/Bloom/.DS_Store", Data("x".utf8))
         let session = UUID()
         let outcome = DeviceKeepRemover(door: door(session: session)).run([removals[1]])
         XCTAssertEqual(outcome.coversRemoved, [coverPath])
@@ -239,6 +247,7 @@ final class DeviceKeepRemoverTests: XCTestCase {
 
     func testACoverSomethingElseStillUsesStays() throws {
         for other in ["Music/Beach House/Bloom/Mine.mp3", "Music/Beach House/Bloom/Video.m4v",
+                      "Music/Beach House/Bloom/Mine.ape", "Music/Beach House/Bloom/booklet.pdf",
                       "Music/Beach House/Bloom/CD2/Mine.mp3"] {
             let removal = try send(libraryTrack("Myth"))
             if !exists(coverPath) { try writeCover() }
@@ -279,10 +288,11 @@ final class DeviceKeepRemoverTests: XCTestCase {
         let store = DeviceKeepMemoryStore(directory: mac.appendingPathComponent("keep"))
         let profile = UUID()
 
-        func plan(_ ticked: [LoadedTrack]) throws -> DeviceKeepPlan {
+        func plan(_ ticked: [LoadedTrack], copied: Set<String> = []) throws -> DeviceKeepPlan {
             let music = iPod.root.appendingPathComponent("Music")
             var input = DeviceKeepPlanner.Input(volumeRoot: iPod.root, musicFolder: music)
             input.rules = DeviceKeepRules(lists: [crate])
+            input.copiedForTicks = copied
             input.tracks = [.list(crate): ticked]
             input.library = bloom + dream
             input.volumeUUID = volumeUUID
@@ -293,7 +303,9 @@ final class DeviceKeepRemoverTests: XCTestCase {
             return DeviceKeepPlanner.plan(input)
         }
 
-        let first = try plan(bloom + dream)
+        let first = try plan(bloom + dream, copied: Set(["Bloom/Myth", "Bloom/Wild", "Teen Dream/Zebra"].map {
+            DeviceWritePolicy.key(forRelativePath: "Music/Beach House/\($0).m4a")
+        }))
         XCTAssertEqual(first.stops, [])
         XCTAssertEqual(first.toRemove, [])
         XCTAssertEqual(first.toAdd.count, 0)
@@ -334,6 +346,13 @@ final class DeviceKeepRemoverTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
         XCTAssertNil(DeviceMusicListing.read(musicFolder: iPod.root.appendingPathComponent("Music"), volumeRoot: iPod.root))
+    }
+
+    func testAStoppedReadingGivesNothing() throws {
+        try iPod.addAlbum(category: nil, artist: "A", folder: "B", tracks: ["1.mp3"])
+        let music = iPod.root.appendingPathComponent("Music")
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root, isCancelled: { true }))
+        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: [], isCancelled: { true }))
     }
 
     func testNoMusicFolderIsEmptyAndNoVolumeIsNoListing() {

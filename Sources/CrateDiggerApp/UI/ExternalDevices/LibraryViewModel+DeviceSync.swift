@@ -84,7 +84,8 @@ extension LibraryViewModel {
                 kinds: review.differenceKinds,
                 queued: current
             )
-            rememberDeviceAnswers(answers, of: review, profileID: profile.id)
+            // They wait in the queue, which keeps them, until SYNC sends them.
+            rememberDeviceAnswers(answers, of: review, sentByHand: [], profileID: profile.id)
             if !newEntries.isEmpty {
                 syncQueueStore.save(current + newEntries, profileID: profile.id)
                 refreshSyncQueueCounts()
@@ -306,11 +307,12 @@ extension LibraryViewModel {
             guard let mountedRoot = await resolveMountedRoot(for: &profile, presentingFrom: host) else { return }
             // The catalog reviewed and patched must be the volume written to.
             guard let device = mountedDevice(for: profile, at: mountedRoot) else { return }
-            guard let catalog = await currentDeviceCatalog(for: device) else {
-                appAlert = .error(
-                    title: "Couldn't read \(profile.name)",
-                    message: "CrateDigger could not see what is already on the device, so nothing was synced. Check that it is still connected and press SYNC again."
-                )
+            func couldNotRead() -> AppAlert {
+                .error(title: "Couldn't read \(profile.name)",
+                       message: "CrateDigger could not see what is already on the device, so nothing was synced. Check that it is still connected and press SYNC again.")
+            }
+            guard var catalog = await currentDeviceCatalog(for: device) else {
+                appAlert = couldNotRead()
                 return
             }
 
@@ -321,9 +323,22 @@ extension LibraryViewModel {
                 appAlert = .error(title: title, message: ([message] + [plays].compactMap { $0 }).joined(separator: " "))
             }
 
-            refreshCrateCounts()   // the library the ticks are read against is today's
-            let look = await lookAtDevice(device, profile: profile, catalog: catalog)
-            let entries = queued + look.plan.toAdd.map(Self.entry(forTicked:))
+            // The library the ticks are read against is today's.
+            let hasTicks = !profile.podBoxPreferences.keepRules.isEmpty
+            if hasTicks { refreshCrateCounts() }
+            var look = await lookAtDevice(device, profile: profile, catalog: catalog)
+            if look.canBeReadAgain {
+                // Its files changed behind the catalog's back. Copying what
+                // the old one lacks would put a second copy beside some.
+                invalidateDeviceCatalog(for: device)
+                guard let fresh = await currentDeviceCatalog(for: device) else {
+                    appAlert = couldNotRead()
+                    return
+                }
+                catalog = fresh
+                look = await lookAtDevice(device, profile: profile, catalog: catalog)
+            }
+            let entries = queued + (look.plan.toAdd + look.plan.toCompare).map(Self.entry(forTicked:))
 
             var plan = DeviceTransferFilePlan(copies: [], deletionsByAlbum: [:], coverFolders: [:], skippedPresent: 0,
                                               leftAlone: 0, replacedAlbums: 0, keptBothAlbums: 0, gapAlbums: 0)
@@ -370,7 +385,7 @@ extension LibraryViewModel {
             guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty
                     || !look.plan.toRemove.isEmpty else {
                 // Nothing to write is a finished sync: its answers stand.
-                rememberDeviceAnswers(answers, of: review, profileID: profileID)
+                rememberDeviceAnswers(answers, of: review, sentByHand: queued.map(\.track), profileID: profileID)
                 dropSettledEntries(settled, profileID: profileID)
                 let closing = await finishSessionWithNothingSent(device: device, profile: profile)
                 let unnoted = await noteWhatTicksCover(device: device, profile: profile)
@@ -410,7 +425,8 @@ extension LibraryViewModel {
             let noSpace = "Not enough space on \(profile.name)"
             var syncOrder = order(removing: look.summary.bytesToRemove)
             if case .doesNotFit(let short) = syncOrder {
-                return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: false))
+                return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: false,
+                                                                hasTicks: hasTicks))
             }
 
             // Every time, with the whole list. No answer but this window's
@@ -426,7 +442,8 @@ extension LibraryViewModel {
                     declined = DeviceKeepText.leftThere(look.plan.toRemove.count, deviceName: profile.name)
                     syncOrder = order(removing: 0)
                     if case .doesNotFit(let short) = syncOrder {
-                        return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: true))
+                        return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: true,
+                                                                        hasTicks: hasTicks))
                     }
                 case .removeAndSync:
                     confirmed = look.plan.toRemove
@@ -453,7 +470,7 @@ extension LibraryViewModel {
                 deviceSyncCancellation = nil
                 isDeviceTransferRunning = false
             }
-            rememberDeviceAnswers(answers, of: review, profileID: profileID)
+            rememberDeviceAnswers(answers, of: review, sentByHand: queued.map(\.track), profileID: profileID)
 
             // SYNC reads as running from here until the session is over,
             // deletions and covers included: that is what keeps its busy job
@@ -462,12 +479,19 @@ extension LibraryViewModel {
             let total = copyCount + confirmed.count
             let removesFirst = syncOrder == .removalsFirst
             let profileName = profile.name
+            let queuedPaths = Set(queued.map { ListeningStore.key(for: $0.track.track.fileURL) })
+            let isQueueOnly = confirmed.isEmpty
+                && (plan.copies.map(\.source) + plan.unplanned).allSatisfy {
+                    queuedPaths.contains(ListeningStore.key(for: $0.track.fileURL))
+                }
             oledView = .devices
             deviceSyncProgress = DeviceSyncProgressSnapshot(
                 profileName: profileName,
                 currentRelativePath: removesFirst ? confirmed.first?.relativePath
                     : plan.copies.first.map { Self.devicePath($0.destinationURL, under: mountedRoot) },
-                completed: 0, total: total, failed: 0, isRunning: true, isRemoving: removesFirst || copyCount == 0
+                completed: 0, total: total, failed: 0, isRunning: true,
+                isRemoving: !confirmed.isEmpty && (removesFirst || copyCount == 0),
+                isQueueOnly: isQueueOnly
             )
             let busyJob = beginBusyJob(.transfer, on: .devices)
             /// A late hop must not revive a finished sync.
@@ -574,7 +598,12 @@ extension LibraryViewModel {
                 deleted: outcome.deleted + removals.outcome.removed.map { mountedRoot.appendingPathComponent($0.relativePath) },
                 changes: outcome.changes(coversWritten: covers).union(removals.outcome.changes)
             )
-            let unnoted = await noteWhatTicksCover(device: device, profile: profile)
+            // Not what the owner queued, nor what replaced a copy of theirs.
+            let copied = outcome.written.filter {
+                let path = ListeningStore.key(for: $0.source.track.fileURL)
+                return !queuedPaths.contains(path) && !look.plan.sentByHand.contains(path)
+            }.map { DeviceWritePolicy.key(forRelativePath: Self.devicePath($0.destinationURL, under: mountedRoot)) }
+            let unnoted = await noteWhatTicksCover(device: device, profile: profile, copied: Set(copied))
 
             // The busy job spans the covers, the patch and the cleanup too.
             let wasCancelled = outcome.wasCancelled || removals.outcome.wasCancelled
@@ -585,7 +614,7 @@ extension LibraryViewModel {
             deviceSyncProgress = DeviceSyncProgressSnapshot(
                 profileName: profileName, currentRelativePath: nil,
                 completed: wasCancelled ? done : total, total: total, failed: failed, isRunning: false,
-                wasCancelled: wasCancelled
+                wasCancelled: wasCancelled, isQueueOnly: isQueueOnly
             )
             refreshSyncQueueCounts()
 

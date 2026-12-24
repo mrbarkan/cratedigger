@@ -51,7 +51,15 @@ public final class ListeningStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return   // nothing saved yet
+        } catch {
+            isUnreadable = true
+            return
+        }
         let decoder = JSONDecoder()
         // Must match `save()`. A default decoder reads dates as numeric
         // intervals and would fail on every ISO string this store writes.

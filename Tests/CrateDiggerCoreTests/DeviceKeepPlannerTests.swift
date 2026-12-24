@@ -6,11 +6,12 @@ private let volume = "KEEP-VOLUME"
 
 func keepSong(_ path: String, _ title: String, artist: String = "Beach House", album: String = "Bloom",
               number: Int? = 1, seconds: Double = 240, albumArtist: String? = nil, genre: String? = nil,
-              tags: [MetadataTagPair] = []) -> LoadedTrack {
+              tags: [MetadataTagPair] = [], total: Int? = nil) -> LoadedTrack {
     var metadata = ConversionMetadata(title: title, artist: artist, album: album, trackNumber: number)
     metadata.albumArtist = albumArtist
     metadata.genre = genre
     metadata.customTagPairs = tags
+    metadata.trackTotal = total
     return LoadedTrack(
         track: AudioTrack(fileURL: URL(fileURLWithPath: path), title: title, artist: artist, album: album,
                           durationSeconds: seconds, trackNumber: number),
@@ -43,7 +44,7 @@ private struct World {
         let path = path ?? Self.relative(track)
         device.append(keepSong(iPod.appendingPathComponent(path).path, track.track.title, artist: track.track.artist,
                                album: track.track.album, number: track.track.trackNumber,
-                               seconds: track.track.durationSeconds))
+                               seconds: track.track.durationSeconds, total: track.metadata.trackTotal))
         files.append(.init(relativePath: path, size: size))
         sent.append(DeviceFileRecord(relativePath: path, kind: .created, role: "audio", size: size,
                                      libraryPath: track.track.fileURL.path, volumeUUID: volume, sessionID: session))
@@ -253,6 +254,16 @@ final class DeviceKeepPlannerTests: XCTestCase {
         assertKept(world, .changedOnDevice)
     }
 
+    /// The size says nothing when a tag was edited in place.
+    func testAFileWrittenToSinceStays() {
+        var world = unticked()
+        world.files[0] = .init(relativePath: World.relative(myth), size: 1000, modified: Date().addingTimeInterval(3 * 86_400))
+        assertKept(world, .changedOnDevice)
+        // FAT keeps local time: the same date can read hours off.
+        world.files[0] = .init(relativePath: World.relative(myth), size: 1000, modified: Date().addingTimeInterval(12 * 3600))
+        XCTAssertEqual(removed(world.input), ["Myth", "Wild"])
+    }
+
     func testTwoFilesUnderOneFATNameStay() {
         var world = unticked()
         world.files.append(.init(relativePath: World.relative(myth).uppercased(), size: 1000))
@@ -338,6 +349,23 @@ final class DeviceKeepPlannerTests: XCTestCase {
                        "the one that can be sent")
     }
 
+    /// Nothing is sent for a ticked track the device's file already stands
+    /// for, so that file may not go either.
+    func testAFileThatCountsAsTheTickedTrackStays() {
+        var world = unticked()
+        let remaster = keepSong("/Lib/Remaster/01.flac", "Myth (2022 Remaster)", number: 1, seconds: 258)
+        world.library.append(remaster)
+        world.crates["Jazz"] = [zebra, remaster]
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toRemove.map(\.track.track.title), ["Wild"])
+        XCTAssertEqual(plan.toAdd.count, 0)
+
+        world.crates["Jazz"] = [zebra]
+        var input = world.input
+        input.queued = [remaster]
+        XCTAssertEqual(removed(input), ["Wild"], "the same for one waiting in the queue")
+    }
+
     func testARetaggedTrackIsNeitherRemovedNorSentAgain() {
         var world = unticked()
         let retagged = keepSong(myth.track.fileURL.path, "Myth (Remastered)", artist: "B.H.", album: "Bloom Deluxe",
@@ -356,7 +384,9 @@ final class DeviceKeepPlannerTests: XCTestCase {
         let resent = UUID()
         world.sent[0] = DeviceFileRecord(relativePath: World.relative(myth), kind: .replaced, role: "audio", size: 1000,
                                          libraryPath: myth.track.fileURL.path, volumeUUID: volume, sessionID: resent)
-        let plan = DeviceKeepPlanner.plan(world.input)
+        var input = world.input
+        input.copiedForTicks = [DeviceWritePolicy.key(forRelativePath: World.relative(myth))]
+        let plan = DeviceKeepPlanner.plan(input)
         XCTAssertEqual(plan.toRemove.map(\.track.track.title), ["Wild"])
         world.memory = plan.memory
         world.crates["Jazz"] = [zebra]
@@ -442,6 +472,16 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(removed(input), ["Myth", "Wild"])
     }
 
+    func testAListWithLostEntriesStopsRemoval() {
+        var world = unticked()
+        world.crates["Jazz"] = [zebra, keepSong("/Old Place/Bloom/01.flac", "01", album: "", number: nil, seconds: 0)]
+        XCTAssertEqual(removed(world.input), ["Myth", "Wild"], "a file that is there and not in the library is no loss")
+        world.notOnMac = ["/Old Place/Bloom/01.flac"]
+        assertStops(world.input, .sourceIncomplete(World.source("Jazz")))
+        world.notOnMac = [zebra.track.fileURL.path]
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).stops, [], "the library knows this one is missing")
+    }
+
     func testRemovalIsOffWhenTheCatalogIsNotTheDisk() {
         var extra = unticked()
         extra.files.append(.init(relativePath: "Music/New.mp3", size: 5))
@@ -490,6 +530,72 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(plan.copyProtected.map(\.track.title), ["Zebra"])
     }
 
+    /// Ten tracks on the device of an album the library now has twelve of.
+    private func grown(_ title: (Int) -> String = { "Song \($0)" }, totals: (Int) -> Int = { _ in 12 }) -> (World, [LoadedTrack]) {
+        var world = World()
+        let tracks = (1...12).map {
+            keepSong("/Lib/Bloom/\($0).flac", title($0), number: $0, seconds: 100 + Double($0), total: totals($0))
+        }
+        world.library = tracks
+        world.ticked = ["Jazz"]
+        world.crates = ["Jazz": tracks]
+        for number in 1...10 {
+            world.send(keepSong("/Lib/Bloom/\(number).flac", "Song \(number)", number: number, seconds: 100 + Double(number), total: 10))
+        }
+        return (world, tracks)
+    }
+
+    /// The review's Replace takes the whole of the device's album away, so
+    /// the whole of it has to be there to take its place.
+    func testAnotherReleaseIsSentWhole() {
+        let (world, tracks) = grown()
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toAdd.map(\.track.fileURL), tracks.map(\.track.fileURL))
+        let review = DeviceTransferMatcher().compare(sending: plan.toAdd + plan.toCompare, catalog: world.device,
+                                                     settings: world.input.settings, leftAlone: [])
+        XCTAssertEqual(review.map(\.sent.count), [12])
+        XCTAssertTrue(review[0].differences.contains(.differentRelease))
+        XCTAssertEqual(plan.toRemove, [])
+    }
+
+    func testAnotherReleaseThatCannotBeSentWholeWaits() {
+        for isProtected in [false, true] {
+            var (world, tracks) = grown()
+            if isProtected { world.protected = [tracks[0].track.fileURL.path] } else { world.notOnMac = [tracks[0].track.fileURL.path] }
+            let plan = DeviceKeepPlanner.plan(world.input)
+            XCTAssertEqual(plan.toAdd.count, 0)
+            XCTAssertEqual(plan.waiting.map(\.track.title), ["Song 11", "Song 12"])
+            XCTAssertEqual(DeviceKeepText.notes(plan, deviceName: "IPOD").count, 1)
+        }
+    }
+
+    /// Only the two new tracks carry the new total: with the others they fill
+    /// a gap, and alone they would read as another release.
+    func testNewTracksThatAloneReadAsAnotherReleaseAreComparedWithTheRest() {
+        let (world, _) = grown(totals: { $0 > 10 ? 12 : 10 })
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toAdd.map(\.track.title), ["Song 11", "Song 12"])
+        XCTAssertEqual(plan.toCompare.count, 10)
+        let review = DeviceTransferMatcher().compare(sending: plan.toAdd + plan.toCompare, catalog: world.device,
+                                                     settings: world.input.settings, leftAlone: [])
+        XCTAssertEqual(review.map(\.status), [.gaps])
+        XCTAssertEqual(review[0].missing.map(\.track.title), ["Song 11", "Song 12"])
+    }
+
+    func testAnotherReleaseWithNothingMissingSendsNothing() {
+        var (world, tracks) = grown()
+        world.crates["Jazz"] = Array(tracks.prefix(10))
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toAdd.count + plan.toCompare.count, 0)
+    }
+
+    func testAPlainGapIsFilledWithTheMissingTracksOnly() {
+        let (world, _) = grown(totals: { _ in 10 })
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toAdd.map(\.track.title), ["Song 11", "Song 12"])
+        XCTAssertEqual(plan.toCompare.count, 0)
+    }
+
     func testATrackInTwoTickedListsIsAddedOnce() {
         var world = World()
         world.library = [myth]
@@ -510,7 +616,21 @@ final class DeviceKeepPlannerTests: XCTestCase {
         for track in world.library { world.send(track, covered: false) }
         world.sent.removeAll { $0.relativePath == World.relative(wild) } // the owner's own file
         world.files[2] = .init(relativePath: World.relative(zebra), size: 7) // changed since
-        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).memory.covered.map(\.value.libraryPath), [myth.track.fileURL.path])
+        var input = world.input
+        XCTAssertEqual(DeviceKeepPlanner.plan(input).memory.covered, [:], "sent by hand, whatever is ticked since")
+        input.copiedForTicks = Set(world.library.map { DeviceWritePolicy.key(forRelativePath: World.relative($0)) })
+        XCTAssertEqual(DeviceKeepPlanner.plan(input).memory.covered.map(\.value.libraryPath), [myth.track.fileURL.path])
+    }
+
+    func testMusicSentByHandIsNeverRemovedThoughItWasTicked() {
+        var world = unticked()
+        world.memory.covered[DeviceWritePolicy.key(forRelativePath: World.relative(myth))] = nil
+        world.crates["Jazz"] = [zebra, myth, wild]
+        let ticked = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(ticked.sentByHand, [myth.track.fileURL.path])
+        world.memory = ticked.memory
+        world.crates["Jazz"] = [zebra]
+        XCTAssertEqual(removed(world.input), ["Wild"])
     }
 
     func testAFileThatWentIsForgotten() {
@@ -579,6 +699,10 @@ final class DeviceKeepPlannerTests: XCTestCase {
                         volumeUUID: volume, sessionID: UUID())
                     ok = false
                 case 4: world.notOnMac.insert(original.track.fileURL.path); ok = false
+                case 6:
+                    world.files[world.files.count - 1] = .init(relativePath: path, size: 1000,
+                                                               modified: Date().addingTimeInterval(2 * 86_400))
+                    ok = false
                 case 5: world.library.removeAll { $0.track.fileURL == original.track.fileURL }; ok = false
                 default: break
                 }

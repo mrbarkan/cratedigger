@@ -118,6 +118,15 @@ final class PodBoxPreferencesTests: XCTestCase {
         XCTAssertFalse(PodBoxPreferences().keepRules.isIncomplete)
     }
 
+    /// A version from before the ticks drops their key and keeps the checks.
+    func testTicksAnOlderVersionDroppedAreNoted() throws {
+        func read(_ json: String) throws -> PodBoxPreferences { try JSONDecoder().decode(PodBoxPreferences.self, from: Data(json.utf8)) }
+        XCTAssertTrue(try read(#"{"passedChecks":["M5","M7"]}"#).keptListsAreIncomplete)
+        XCTAssertTrue(try read(#"{"passedChecks":["M15"]}"#).keptListsAreIncomplete)
+        XCTAssertFalse(try read(#"{"passedChecks":["M5"]}"#).keptListsAreIncomplete)
+        XCTAssertFalse(try read(#"{"passedChecks":["M7"],"keptPlaylists":[]}"#).keptListsAreIncomplete, "unticked by the owner")
+    }
+
     func testPreferencesThatCannotBeReadAtAllCountAsIncomplete() throws {
         var profile = ExternalDeviceProfile(name: "iPod", kind: .rockboxIPod)
         profile.podBox = PodBoxPreferences()

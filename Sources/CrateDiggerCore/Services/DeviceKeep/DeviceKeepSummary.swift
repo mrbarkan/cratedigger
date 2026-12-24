@@ -178,7 +178,7 @@ public enum DeviceKeepText {
                 + "Check the ticks in Preferences ▸ Devices."
         case .memoryDamaged:
             return nothing + "the list of what was synced before could not be read. "
-                + "This sync starts a new one, and what it covers can be removed from the next sync on."
+                + "SYNC starts a new one: what it copies from now on can be removed again, and what is there already stays."
         case .memoryFromNewerVersion:
             return nothing + "a newer version of CrateDigger has synced it. Update CrateDigger to go on."
         case .catalogOutOfDate:
@@ -188,6 +188,9 @@ public enum DeviceKeepText {
                 + "If it is gone or has a new name, change the ticks for this device."
         case .sourceEmptied(let source):
             return nothing + "“\(source.name)” is ticked and has no tracks now. Untick it if that is right."
+        case .sourceIncomplete(let source):
+            return nothing + "“\(source.name)” is ticked and lists files that are neither in your library nor on this Mac now, "
+                + "so its music may have moved. Take them out of it or add them again, then sync again."
         }
     }
 
@@ -211,6 +214,11 @@ public enum DeviceKeepText {
             notes.append("\(DevicePlayText.amount(plan.copyProtected.count, "ticked track")) could not be sent: "
                 + "copy-protected files play only in Apple’s own apps.")
         }
+        if !plan.waiting.isEmpty {
+            notes.append("\(DevicePlayText.amount(plan.waiting.count, "ticked track")) could not be sent: "
+                + "\(deviceName) holds another release of the album, and not every ticked track of it is on this Mac to take its place. "
+                + "Find the missing files in CLEANUP, or untick the album, then sync again.")
+        }
         return notes + plan.stops.map { message($0, deviceName: deviceName) }
     }
 
@@ -224,10 +232,12 @@ public enum DeviceKeepText {
         "\(DevicePlayText.amount(count, "track")) stayed on \(deviceName) after all: something ticked, or the files themselves, changed during the sync."
     }
 
-    /// Why a sync did not start: `short` more bytes are needed.
-    public static func doesNotFit(short: Int64, deviceName: String, canRemove: Bool) -> String {
+    /// Why a sync did not start: `short` more bytes are needed. `hasTicks`:
+    /// something is ticked for the device, so it is not the queue alone.
+    public static func doesNotFit(short: Int64, deviceName: String, canRemove: Bool, hasTicks: Bool) -> String {
         "Nothing was changed. \(DeviceSyncQueueSummary.byteLabel(short)) more is needed on \(deviceName). "
-            + (canRemove ? "Sync again and let it remove what is no longer ticked, or untick something for this device in Preferences ▸ Devices."
+            + (!hasTicks ? "Take tracks out of its queue, or make room on it."
+                : canRemove ? "Sync again and let it remove what is no longer ticked, or untick something for this device in Preferences ▸ Devices."
                 : "Untick something for this device in Preferences ▸ Devices, take tracks out of its queue, or make room on it.")
     }
 
@@ -248,9 +258,14 @@ public enum DeviceKeepText {
             + outcome.failed.map { "[FAILED] could not remove \($0.removal.relativePath)\n    \($0.reason)" }
     }
 
-    /// What the saved ticks would have a sync do, for Preferences.
-    public static func preview(_ work: DeviceSyncWork) -> String {
-        if work.isUnread { return "What is on it has not been read yet. SYNC reads it first." }
+    /// What the saved ticks (`rules`) would have a sync do, for Preferences.
+    public static func preview(_ work: DeviceSyncWork, rules: DeviceKeepRules, deviceName: String) -> String {
+        if rules.isEmpty {
+            return "Nothing is ticked, so SYNC copies only the queue and removes nothing. "
+                + "What it copied before stays; once something is ticked again, it offers to remove the rest."
+        }
+        guard work.comparedRules == rules else { return "\(deviceName) has not been compared with these ticks yet." }
+        if work.isUnread { return "What is on it now has not been read yet. SYNC reads it first." }
         var parts: [String] = []
         if work.toAdd > 0 {
             parts.append("add \(DevicePlayText.amount(work.toAdd, "track")) (about \(DeviceSyncQueueSummary.byteLabel(work.bytesToAdd)))")
@@ -258,7 +273,8 @@ public enum DeviceKeepText {
         if work.toRemove > 0 {
             parts.append("offer to remove \(DevicePlayText.amount(work.toRemove, "track")) (\(DeviceSyncQueueSummary.byteLabel(work.bytesToRemove)))")
         }
-        return parts.isEmpty ? "Nothing ticked is missing, and nothing would be removed."
-            : "SYNC would \(parts.joined(separator: " and "))."
+        let what = !parts.isEmpty ? "SYNC would \(parts.joined(separator: " and "))."
+            : work.stops.isEmpty ? "Nothing ticked is missing, and nothing would be removed." : "Nothing ticked is missing."
+        return ([what] + work.stops.map { message($0, deviceName: deviceName) }).joined(separator: " ")
     }
 }

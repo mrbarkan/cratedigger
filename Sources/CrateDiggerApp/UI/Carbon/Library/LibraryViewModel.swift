@@ -92,6 +92,14 @@ struct DeviceSyncProgressSnapshot: Equatable, Sendable {
     /// Taking files away rather than copying them.
     var isRemoving = false
     var wasCancelled = false
+    /// Copies the queue and nothing else: nothing for the ticks, no removal.
+    var isQueueOnly = true
+
+    /// What a finished run did to the tracks it counts.
+    var doneWord: String { isQueueOnly ? "Synced" : "Done" }
+    /// Where a track that failed is now. One that is ticked is in no queue:
+    /// the next SYNC works it out again.
+    var failedNote: String { isQueueOnly ? "Kept in queue" : "At next SYNC" }
 }
 
 enum LibrarySource: Hashable, Sendable {
@@ -1405,6 +1413,8 @@ final class LibraryViewModel: ObservableObject {
     var deviceKeepGeneration = 0
     /// Each device's file list as last read, until something is written to it.
     var deviceKeepListings: [MountedDevice.ID: DeviceMusicListing] = [:]
+    /// Stops one read of a device made for the app's own sake (`quietDeviceRead`).
+    var quietDeviceReads: [UUID: @MainActor () async -> Void] = [:]
     var deviceKeepCancellables = Set<AnyCancellable>()
     /// The question before a SYNC removes anything. One-shot, and always
     /// answered: `LibraryPresentations` presents it and clears it.
@@ -2908,6 +2918,7 @@ final class LibraryViewModel: ObservableObject {
         if case .device(let current) = currentSource, current == volumePath {
             adoptDeviceIndex(built)
         }
+        refreshDeviceKeep(readingDevices: true)
         return scanned
     }
 
@@ -3046,6 +3057,7 @@ final class LibraryViewModel: ObservableObject {
                 self.deviceIndexCache[volumePath] = (saved || newer != nil) ? built : nil
                 self.scanProgress = .idle
                 self.endBusyJob(busyJob, .completed)
+                self.refreshDeviceKeep(readingDevices: true)
                 // Only adopt the result if the user is still on this device.
                 guard case .device(let current) = self.currentSource, current == volumePath else { return }
                 self.adoptDeviceIndex(built)

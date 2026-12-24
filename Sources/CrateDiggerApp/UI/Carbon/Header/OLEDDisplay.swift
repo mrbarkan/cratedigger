@@ -2537,11 +2537,12 @@ private struct DevicesPane: View {
             // the glass so panes never resize as state flips (the old OLED
             // size-jump bug). Never put anything else in this slot.
             OLEDCells([
-                OLEDCellData(key: "Queue", value: "\(sync.total)", sub: "Tracks", valueColor: theme.cyan),
-                OLEDCellData(key: "Synced", value: "\(sync.completed)", sub: sync.isRunning ? (sync.isRemoving ? "Removing" : "Copying") : "Done",
+                OLEDCellData(key: sync.isQueueOnly ? "Queue" : "Sync", value: "\(sync.total)", sub: "Tracks", valueColor: theme.cyan),
+                OLEDCellData(key: sync.doneWord, value: "\(sync.completed)",
+                             sub: sync.isRunning ? (sync.isRemoving ? "Removing" : "Copying") : sync.isQueueOnly ? "Done" : "Tracks",
                              valueColor: theme.orange),
                 OLEDCellData(key: "Failed", value: sync.failed > 0 ? "\(sync.failed)" : "—",
-                             sub: sync.failed > 0 ? "Kept in queue" : "None"),
+                             sub: sync.failed > 0 ? sync.failedNote : "None"),
                 OLEDCellData(key: "Device", value: sync.profileName.uppercased(), sub: "Target")
             ])
         }
@@ -2588,7 +2589,9 @@ private struct DevicesPane: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isDeviceBusy)
-                .carbonTip("Bring \(device.name) in step with what is ticked for it. You see what would be removed first.")
+                .carbonTip(work.hasKeepWork
+                    ? "Bring \(device.name) in step with what is ticked for it. You see what would be removed first."
+                    : "Bring the plays on \(device.name) into your library, and copy what is queued for it.")
             } else if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
                 Button(action: { model.importDevicePlays(profileID: profile.id) }) {
                     DSPTicker(prefix: step.first ?? "ON IPOD",
@@ -2744,7 +2747,7 @@ private struct DevicesPane: View {
             return OLEDCellData(
                 key: "Last Sync",
                 value: "\(sync.completed)",
-                sub: sync.failed > 0 ? "\(sync.failed) failed" : "Synced",
+                sub: sync.failed > 0 ? "\(sync.failed) failed" : sync.doneWord,
                 valueColor: sync.failed > 0 ? theme.orange : theme.cyan
             )
         }

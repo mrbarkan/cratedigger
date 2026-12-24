@@ -27,28 +27,33 @@ public struct DeviceSpaceUse: Equatable, Sendable {
         other = max(0, capacity - free - music - spokenWord - videoBytes)
     }
 
-    /// nil when the volume does not say how big it is, or is gone. Off the
-    /// main actor: it asks the size of every file in the catalog.
-    public static func measure(volumeRoot: URL, catalog: [LoadedTrack]) -> DeviceSpaceUse? {
+    /// nil when the volume does not say how big it is, is gone, or
+    /// `isCancelled` said to let go of it. Off the main actor: it asks the
+    /// size of every file in the catalog.
+    public static func measure(volumeRoot: URL, catalog: [LoadedTrack],
+                               isCancelled: () -> Bool = { false }) -> DeviceSpaceUse? {
         var root = URL(fileURLWithPath: volumeRoot.path, isDirectory: true)
         root.removeAllCachedResourceValues()
         guard let capacity = (try? root.resourceValues(forKeys: [.volumeTotalCapacityKey]))?.volumeTotalCapacity,
               let free = root.volumeFreeBytes else { return nil }
-        let measured = measuredFiles(volumeRoot: root, catalog: catalog)
+        let measured = measuredFiles(volumeRoot: root, catalog: catalog, isCancelled: isCancelled)
+        guard !isCancelled() else { return nil }
         return DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, capacity: Int64(capacity), free: free)
     }
 
-    static func measuredFiles(volumeRoot: URL, catalog: [LoadedTrack]) -> (files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64) {
+    static func measuredFiles(volumeRoot: URL, catalog: [LoadedTrack],
+                              isCancelled: () -> Bool = { false }) -> (files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64) {
         var counted = Set<String>()
         func key(_ url: URL) -> String { DevicePlayResolver.plainPath(url).precomposedStringWithCanonicalMapping.lowercased() }
         let files = catalog.compactMap { track -> (track: LoadedTrack, bytes: Int64)? in
-            guard counted.insert(key(track.track.fileURL)).inserted, case .file(let bytes) = entry(track.track.fileURL)
+            guard !isCancelled(), counted.insert(key(track.track.fileURL)).inserted, case .file(let bytes) = entry(track.track.fileURL)
             else { return nil }
             return (track, bytes)
         }
         /// Everything on the video shelves, posters included, that is not a track.
         func bytes(in folder: URL) -> Int64 {
             (AppleDoubleSweeper.entryNames(inFolder: folder.path) ?? []).reduce(0) { sum, name in
+                guard !isCancelled() else { return sum }
                 let child = folder.appendingPathComponent(name)
                 switch entry(child) {
                 case .file(let size): return counted.contains(key(child)) ? sum : sum + size

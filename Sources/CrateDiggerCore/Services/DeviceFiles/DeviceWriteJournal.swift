@@ -49,6 +49,15 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
         self.date = date
         self.subject = subject
     }
+
+    /// The file has a later date than this write could have left on it, so
+    /// something else wrote to it since. FAT keeps local time, which reads
+    /// shifted after a change of time zone or clock, so only a difference no
+    /// such shift explains counts.
+    func isOlder(than modified: Date?) -> Bool {
+        guard let modified else { return false }
+        return modified.timeIntervalSince(date) > 15 * 3600
+    }
 }
 
 /// What CrateDigger wrote to one device, kept on the Mac: the proof of

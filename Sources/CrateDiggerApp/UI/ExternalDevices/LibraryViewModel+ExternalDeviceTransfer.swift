@@ -341,7 +341,7 @@ extension LibraryViewModel {
 
             guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty else {
                 // Nothing to write is a finished send: its answers stand.
-                rememberDeviceAnswers(answers, of: review, profileID: resolved.id)
+                rememberDeviceAnswers(answers, of: review, sentByHand: sourceTracks, profileID: resolved.id)
                 let closing = await finishSessionWithNothingSent(device: device, profile: resolved)
                 appAlert = .info(
                     title: "Nothing to transfer",
@@ -378,7 +378,7 @@ extension LibraryViewModel {
             // progress ends before the deletions, covers and patch do.
             isDeviceTransferRunning = true
             defer { isDeviceTransferRunning = false }
-            rememberDeviceAnswers(answers, of: review, profileID: resolved.id)
+            rememberDeviceAnswers(answers, of: review, sentByHand: sourceTracks, profileID: resolved.id)
 
             let (report, outcome, endJob) = await runCopyTransferQueue(plan: plan, deviceName: resolved.name, door: door)
 

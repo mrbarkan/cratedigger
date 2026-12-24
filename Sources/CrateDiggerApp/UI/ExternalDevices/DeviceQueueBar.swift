@@ -94,7 +94,7 @@ struct DeviceQueueBar: View {
             let queued = summary.isEmpty ? "" : " · \(summary.totalCount) also queued"
             return "Waiting in CNVRT — set the format there, then press SEND\(queued)"
         }
-        if work.hasMoreThanQueue {
+        if work.hasKeepWork {
             return "SYNC brings \(profile.name) in step with what is ticked for it in Preferences ▸ Devices. You see what would be removed first."
         }
         if let detail = summary.detail {
@@ -102,6 +102,7 @@ struct DeviceQueueBar: View {
                 ? "\(detail) at \(profile.transferSettings.summary) — Settings opens Conversion to pre-convert or change it"
                 : detail
         }
+        if work.hasMoreThanQueue { return "SYNC brings the plays on \(profile.name) into your library." }
         return "Send tracks here with Transfer to Device; they wait until you press SYNC."
     }
 
@@ -146,7 +147,7 @@ struct DeviceQueueBar: View {
             .frame(width: 88, height: 22)
             .carbonTip("Open Conversion: format, folder layout, and PRE-CONVERT for this queue")
 
-            syncKey(tip: work.hasMoreThanQueue ? "Copy the queue and bring \(profile.name) in step with its ticks"
+            syncKey(tip: work.hasKeepWork ? "Copy the queue and bring \(profile.name) in step with its ticks"
                 : "Copy the queue to \(profile.name)")
 
             let isSyncing = model.syncingQueueProfileID == profile.id
@@ -158,7 +159,8 @@ struct DeviceQueueBar: View {
             .disabled(isSyncing)
             .carbonTip("Empty the queue and delete anything staged for it")
         } else if work.hasMoreThanQueue {
-            syncKey(tip: "Bring \(profile.name) in step with its ticks")
+            syncKey(tip: work.hasKeepWork ? "Bring \(profile.name) in step with its ticks"
+                : "Bring the plays on \(profile.name) into your library")
         }
     }
 

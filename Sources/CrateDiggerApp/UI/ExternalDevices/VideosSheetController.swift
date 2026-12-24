@@ -691,6 +691,13 @@ struct VideosSheetView: View {
                 Button("Done") { onDecision(.close) }
                     .keyboardShortcut(.defaultAction)
                     .tint(theme.orange)
+                    // A button takes one shortcut, and Escape closes this too.
+                    .background {
+                        Button("") { onDecision(.close) }
+                            .keyboardShortcut(.cancelAction)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
             }
         }
     }

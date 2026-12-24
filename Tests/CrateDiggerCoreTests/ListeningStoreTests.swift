@@ -378,5 +378,21 @@ final class ListeningStorePersistenceTests: XCTestCase {
         XCTAssertThrowsError(try store.save())
         XCTAssertEqual(try Data(contentsOf: fileURL), Data("this is not json".utf8))
     }
+
+    /// There, and not to be opened: that is not a listener with no history.
+    func testAFileThatCannotBeOpenedIsUnreadableAndAMissingOneIsNot() throws {
+        XCTAssertFalse(ListeningStore(fileURL: fileURL).isUnreadable)
+        let store = ListeningStore(fileURL: fileURL)
+        store.recordPlay(path: ListeningStore.key(for: trackA), at: now)
+        try store.save()
+        let saved = try Data(contentsOf: fileURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: fileURL.path)
+        let locked = ListeningStore(fileURL: fileURL)
+        XCTAssertTrue(locked.isUnreadable)
+        locked.backfill(paths: [ListeningStore.key(for: trackB)], dateAdded: now)
+        XCTAssertThrowsError(try locked.save())
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fileURL.path)
+        XCTAssertEqual(try Data(contentsOf: fileURL), saved)
+    }
 }
 #endif

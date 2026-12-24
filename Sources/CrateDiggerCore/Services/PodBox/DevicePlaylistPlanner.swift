@@ -121,10 +121,13 @@ public enum DevicePlaylistPlanner {
 
     /// - `tracks`: each kept list's tracks, in its order. A list with no entry
     ///   is one the library no longer has; an empty array is an empty list.
+    /// - `keptIsIncomplete`: some ticks were lost, so a file of a list that is
+    ///   not in `kept` may still be wanted, and stays.
     /// - `catalog`: the device's tracks. `library`: every track in the library.
     ///
     /// Call off the main actor.
-    public static func plan(kept: [KeptPlaylist], tracks: [KeptPlaylist: [LoadedTrack]],
+    public static func plan(kept: [KeptPlaylist], keptIsIncomplete: Bool = false,
+                            tracks: [KeptPlaylist: [LoadedTrack]],
                             catalog: [LoadedTrack], library: [LoadedTrack], volumeRoot: URL,
                             firmware: DeviceFirmware, journal: DeviceWriteJournal,
                             volumeUUID: String?) -> DevicePlaylistPlan {
@@ -184,7 +187,7 @@ public enum DevicePlaylistPlanner {
                 let fileKey = key(path(file))
                 if let owned = ours[fileKey] {
                     let owner = owned.record.subject ?? ""
-                    return owner != subject(list) && keptSubjects.contains(owner)
+                    return owner != subject(list) && (keptSubjects.contains(owner) || keptIsIncomplete)
                 }
                 return PodBoxPlaylistReader.contents(of: volumeRoot.appendingPathComponent(path(file))) != data
             }
@@ -207,7 +210,7 @@ public enum DevicePlaylistPlanner {
 
         let targets = Set(planned.map { key(path($0)) })
         for (fileKey, owned) in ours.sorted(by: { $0.key < $1.key }) where !targets.contains(fileKey) {
-            guard let owner = owned.record.subject else { continue }
+            guard let owner = owned.record.subject, keptSubjects.contains(owner) || !keptIsIncomplete else { continue }
             // An emptied list's file stays while any of it still plays.
             let entries = PodBoxPlaylistReader.paths(in: owned.data)
             let dead = emptied.contains(owner) && !entries.contains {

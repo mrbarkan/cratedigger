@@ -81,6 +81,23 @@ final class DeviceKeepMemoryTests: XCTestCase {
         XCTAssertEqual(store.read(profileID: other, volumeUUID: "V2"), .memory(expected))
     }
 
+    /// What the owner sends by hand is theirs from then on, by the library
+    /// track or by the file on the device it was found to be.
+    func testSendingByHandLetsGoOfTheFile() throws {
+        let root = URL(fileURLWithPath: "/Volumes/CDTEST")
+        let sent = keepSong("/Lib/mp3/myth.mp3", "Myth"), there = keepSong(root.path + "/Music/Bloom/Myth.m4a", "Myth")
+        let review = DeviceTransferReview(
+            albums: DeviceTransferMatcher().compare(sending: [sent], catalog: [there], settings: .init(), leftAlone: []),
+            mountedRoot: root, musicFolder: root.appendingPathComponent("Music"), settings: nil, reviewedAlbumFolders: [:])
+        let saved = memory(["music/bloom/myth.m4a": "/Lib/flac/myth.flac", "music/old/myth.m4a": "/Lib/mp3/myth.mp3",
+                            "music/b.m4a": "/Lib/b.flac"])
+        try store.save(saved, profileID: profile, volumeUUID: volume)
+        store.release([], comparedIn: review, profileID: profile)
+        XCTAssertEqual(read(), .memory(saved))
+        store.release([sent], comparedIn: review, profileID: profile)
+        XCTAssertEqual(read(), .memory(memory(["music/b.m4a": "/Lib/b.flac"])))
+    }
+
     func testARenamedListKeepsItsCountOnThatProfileOnly() throws {
         let old = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Jazz"))
         let new = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Blue"))

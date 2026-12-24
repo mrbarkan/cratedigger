@@ -404,7 +404,7 @@ public struct DeviceFileExecutor {
         case .userReplace:
             break // the user chose this; no proof and no backup (duplicates spec)
         case .sentAudio:
-            guard let sentIn, isSentAudio(path, size: size, sentIn: sentIn) else { return .refusedForeign }
+            guard let sentIn, isSentAudio(path, at: target, size: size, sentIn: sentIn) else { return .refusedForeign }
         case .staleTemp:
             guard earlierIntents(DeviceWritePolicy.key(forRelativePath: path)) else { return .refusedForeign }
         case .ownedByCrateDigger:
@@ -503,14 +503,17 @@ public struct DeviceFileExecutor {
 
     /// The audio file at `path` is what session `sentIn` wrote on this very
     /// volume. Stricter than `isOwned` about the volume, because audio has no
-    /// hash to go by: a record or a session with no UUID proves nothing.
-    private func isSentAudio(_ path: String, size: Int64, sentIn: UUID) -> Bool {
-        guard let expectedVolumeUUID,
+    /// hash to go by: a record or a session with no UUID proves nothing, and
+    /// neither does a file written to since.
+    private func isSentAudio(_ path: String, at url: URL, size: Int64, sentIn: UUID) -> Bool {
+        var info = stat()
+        guard let expectedVolumeUUID, lstat(url.path, &info) == 0,
               let record = journal.ownedRecord(forKey: DeviceWritePolicy.key(forRelativePath: path),
                                                volumeUUID: expectedVolumeUUID)
         else { return false }
+        let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
         return record.role == DeviceFileRole.audio.rawValue && record.volumeUUID == expectedVolumeUUID
-            && record.sessionID == sentIn && record.size == size
+            && record.sessionID == sentIn && record.size == size && !record.isOlder(than: modified)
     }
 
     static let noLibraryFileReason = "Its file in the library is not on this Mac now, so this copy was kept"

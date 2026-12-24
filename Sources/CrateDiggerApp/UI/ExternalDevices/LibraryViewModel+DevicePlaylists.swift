@@ -33,6 +33,7 @@ extension LibraryViewModel {
                             pressed: Bool) async -> PlaylistWriteResult {
         var result = PlaylistWriteResult()
         let kept = profile.podBoxPreferences.keptPlaylists
+        let keptIsIncomplete = profile.podBoxPreferences.keptListsAreIncomplete
         let passedM7 = profile.podBoxPreferences.passedChecks.contains(DevicePlaylistPlanner.m7Check)
         if let refusal = DevicePlaylistPlanner.refusal(
             capabilities: capabilities(for: device), trigger: .userAction,
@@ -56,7 +57,8 @@ extension LibraryViewModel {
         let uuid = device.volumeUUID
         let session = result.session
         let (plan, operations, heldBack, outcomes) = await Task.detached(priority: .userInitiated) {
-            let plan = DevicePlaylistPlanner.plan(kept: kept, tracks: tracks, catalog: catalog, library: library,
+            let plan = DevicePlaylistPlanner.plan(kept: kept, keptIsIncomplete: keptIsIncomplete, tracks: tracks,
+                                                  catalog: catalog, library: library,
                                                   volumeRoot: volume, firmware: firmware, journal: journal,
                                                   volumeUUID: uuid)
             let now = DevicePlaylistPlanner.operations(of: plan, passedM7: passedM7)

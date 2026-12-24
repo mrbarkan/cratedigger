@@ -37,8 +37,9 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     /// Artists whose music the owner wants on it, by `Artist.name`.
     public var keptArtists: [String]
     /// Some of what was ticked was written in a way this build cannot read,
-    /// and is not in the lists above. Nothing is removed from the device
-    /// until the owner has looked at the ticks again, which clears this.
+    /// or dropped by an older one, and is not in the lists above. No music or
+    /// playlist is removed from the device until the owner has looked at the
+    /// ticks again, which clears this.
     public var keptListsAreIncomplete: Bool
     /// Import plays as part of every SYNC, without the preview. Off, and
     /// offered only once the owner has seen one import by hand.
@@ -84,6 +85,11 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         keptArtists = artists.compactMap(\.value)
         keptListsAreIncomplete = try container.decodeIfPresent(Bool.self, forKey: .keptListsAreIncomplete) ?? false
             || keptPlaylists.count < lists.count || keptArtists.count < artists.count
+            // This build always writes the key. A version from before the ticks
+            // saved the profile and dropped them, but kept the checks that
+            // could only be passed with something ticked.
+            || (!container.contains(.keptPlaylists)
+                && !passedChecks.isDisjoint(with: [DevicePlaylistPlanner.m7Check, DeviceKeepPlanner.m15Check]))
         importsPlaysOnSync = try container.decodeIfPresent(Bool.self, forKey: .importsPlaysOnSync)
             ?? defaults.importsPlaysOnSync
     }

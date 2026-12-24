@@ -507,7 +507,7 @@ extension LibraryViewModel {
             // Nothing is missing: the send is done, so the cockpit stays on
             // the device without these tracks, as after a send, and its
             // answers stand.
-            rememberDeviceAnswers(answers, of: review, profileID: profile.id)
+            rememberDeviceAnswers(answers, of: review, sentByHand: pending.tracks, profileID: profile.id)
             persistSelectionToDevice(selection, profileID: profile.id)
             removeFromPendingDeviceQueue(taken, profileID: profile.id)
             let closing = await finishSessionWithNothingSent(device: device, profile: profile)
@@ -555,7 +555,7 @@ extension LibraryViewModel {
         // service holds the flag, so its queue never dispatches after it.
         activeConversionService = service
         defer { activeConversionService = nil }
-        rememberDeviceAnswers(answers, of: review, profileID: profile.id)
+        rememberDeviceAnswers(answers, of: review, sentByHand: pending.tracks, profileID: profile.id)
 
         // ffmpeg never writes onto the device: it converts into a staging
         // folder on this Mac, and the finished files go over through the

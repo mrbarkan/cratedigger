@@ -127,11 +127,46 @@ final class DeviceKeepSummaryTests: XCTestCase {
     func testEveryStopSaysWhatToDo() {
         let list = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Jazz"))
         let stops: [DeviceKeepRemovalStop] = [.libraryDisconnected, .notMatchedByVolumeID, .ticksIncomplete, .memoryDamaged,
-                                              .memoryFromNewerVersion, .catalogOutOfDate, .sourceNotFound(list), .sourceEmptied(list)]
+                                              .memoryFromNewerVersion, .catalogOutOfDate, .sourceNotFound(list), .sourceEmptied(list),
+                                              .sourceIncomplete(list)]
         let messages = stops.map { DeviceKeepText.message($0, deviceName: "IPOD") }
         XCTAssertEqual(Set(messages).count, stops.count)
         XCTAssertTrue(messages.allSatisfy { $0.hasPrefix("Nothing is removed from IPOD: ") })
         XCTAssertTrue(messages[6].contains("“Jazz”"))
+    }
+
+    func testThePreviewSaysWhatIsKnownAndWhyNothingGoes() {
+        let rules = DeviceKeepRules(artists: ["Can"])
+        func preview(_ work: DeviceSyncWork, _ rules: DeviceKeepRules) -> String {
+            DeviceKeepText.preview(work, rules: rules, deviceName: "IPOD")
+        }
+        var plan = DeviceKeepPlan()
+        let nothing = summary()
+        let clean = "Nothing ticked is missing, and nothing would be removed."
+        XCTAssertEqual(preview(DeviceSyncWork(plan, nothing, rules: rules), rules), clean)
+        XCTAssertTrue(preview(DeviceSyncWork(), rules).contains("not been compared"), "right after Save")
+        XCTAssertTrue(preview(DeviceSyncWork(plan, nothing, rules: DeviceKeepRules(artists: ["Neu!"])), rules)
+            .contains("not been compared"), "worked out for other ticks")
+        XCTAssertTrue(preview(DeviceSyncWork(), DeviceKeepRules()).hasPrefix("Nothing is ticked"))
+
+        plan.stops = [.libraryDisconnected]
+        let stopped = preview(DeviceSyncWork(plan, nothing, rules: rules), rules)
+        XCTAssertTrue(stopped.contains(DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD")))
+
+        plan.stops = [.catalogOutOfDate]
+        let stale = DeviceSyncWork(plan, summary(adding: album("Bloom", count: 2)), rules: rules)
+        XCTAssertEqual(stale.toAdd, 0, "counted against files that are not there")
+        XCTAssertTrue(stale.isUnread && stale.isLive)
+        XCTAssertTrue(preview(stale, rules).contains("SYNC reads it first"))
+    }
+
+    func testNoRoomForTheQueueAloneSaysNothingOfTicks() {
+        func text(canRemove: Bool, hasTicks: Bool) -> String {
+            DeviceKeepText.doesNotFit(short: 5_000_000, deviceName: "IPOD", canRemove: canRemove, hasTicks: hasTicks)
+        }
+        XCTAssertFalse(text(canRemove: false, hasTicks: false).lowercased().contains("tick"))
+        XCTAssertTrue(text(canRemove: false, hasTicks: true).contains("Untick"))
+        XCTAssertTrue(text(canRemove: true, hasTicks: true).contains("let it remove"))
     }
 
     func testSpokenWordIsToldByGenreMediaTypeOrFile() {

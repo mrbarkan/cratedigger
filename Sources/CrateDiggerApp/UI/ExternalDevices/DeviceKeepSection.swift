@@ -65,7 +65,7 @@ struct DeviceKeepSection: View {
     private var syncCaption: String {
         guard context.mountedDevice != nil else { return "Connect the \(noun) to see its space and what SYNC would do." }
         if context.hasUnsavedChanges { return "Press Save to see what these choices would add and remove." }
-        return DeviceKeepText.preview(work)
+        return DeviceKeepText.preview(work, rules: preferences.keepRules, deviceName: context.mountedDevice?.name ?? "It")
     }
 
     /// The space is measured again only when it has changed: it asks the size
@@ -99,14 +99,14 @@ struct DeviceKeepList: View {
         let groups = DeviceKeepChoices(playlists: playlists, crates: crates, smartCrates: smartCrates,
                                        artists: artists, rules: rules, filter: filter).groups
         VStack(alignment: .leading, spacing: 10) {
-            Text("SYNC copies the music of everything ticked here and offers to remove what it copied once nothing ticked wants it. It shows the list and asks each time. What you put on the \(noun) yourself always stays.")
+            Text("SYNC copies the music of everything ticked here and offers to remove what it copied for a tick once no tick wants it. It shows the list and asks each time. What you put on the \(noun) yourself, by hand or with a transfer, always stays. With nothing ticked at all, nothing is removed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if preferences.keptListsAreIncomplete {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Some ticks were saved by another version of CrateDigger and could not be read. Nothing is removed from the \(noun) until you have checked the list below.",
+                    Label("Some ticks were saved or dropped by another version of CrateDigger. Nothing is removed from the \(noun) until you have checked the list below.",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
@@ -198,7 +198,9 @@ struct DeviceSpaceBar: View {
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             .accessibilityHidden(true)
 
-            HStack(spacing: 14) {
+            // As many lines as the names and sizes need: five do not fit on one.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .leading)],
+                      alignment: .leading, spacing: 4) {
                 ForEach(parts) { part in
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 2).fill(part.color).frame(width: 9, height: 9)

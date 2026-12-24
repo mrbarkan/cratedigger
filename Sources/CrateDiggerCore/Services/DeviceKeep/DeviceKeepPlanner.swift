@@ -32,13 +32,17 @@ public enum DeviceKeepRemovalStop: Hashable, Sendable {
     case sourceNotFound(DeviceKeepSource)
     /// A ticked list with no tracks that was not empty at the last sync.
     case sourceEmptied(DeviceKeepSource)
+    /// A ticked list with entries that are neither in the library nor on the
+    /// Mac: its music may have moved without it.
+    case sourceIncomplete(DeviceKeepSource)
 }
 
 /// Why a file the ticks once covered stays on the device.
 public enum DeviceKeepReason: Hashable, Sendable {
     /// The journal does not prove CrateDigger wrote it on this volume.
     case notSentByCrateDigger
-    /// Its size is not the one CrateDigger wrote, or two files share its name.
+    /// Its size is not the one CrateDigger wrote, it was written to since, or
+    /// two files share its name.
     case changedOnDevice
     /// Sent again since the ticks covered it.
     case replacedSince
@@ -69,10 +73,20 @@ public struct DeviceKeepPlan: Sendable {
     public var wantedCount = 0
     /// For the normal transfer review. One copy of a track the library holds twice.
     public var toAdd: [LoadedTrack] = []
+    /// Already there, and compared again with what is added: alone, the new
+    /// tracks of an album could read as another release of it, and a Replace
+    /// would then take the rest of the album away.
+    public var toCompare: [LoadedTrack] = []
+    /// Library files whose copy on the device no sync made for a tick. A
+    /// Replace of one leaves the new copy the owner's, as the old one was.
+    public var sentByHand: Set<String> = []
     /// Asked for, not on the device, and not to be sent: the file is not on
     /// the Mac now, or is copy protected.
     public var missingOnMac: [LoadedTrack] = []
     public var copyProtected: [LoadedTrack] = []
+    /// Could be sent, but the device has another release of their album, and
+    /// not every ticked track of it could be sent to take its place.
+    public var waiting: [LoadedTrack] = []
     /// Empty whenever `stops` is not.
     public var toRemove: [DeviceKeepRemoval] = []
     /// How many more would go, held back until the owner has checked that one
@@ -101,7 +115,8 @@ public struct DeviceKeepPlan: Sendable {
 ///
 /// A file goes only when all of this holds, and stays when any of it is in
 /// doubt: the journal proves CrateDigger wrote it on this volume, and its size
-/// is unchanged; the ticks covered that very write at an earlier sync; the
+/// is unchanged; an earlier sync copied that very write for a tick, and the
+/// owner has not sent the track by hand since (`DeviceKeepMemoryStore.release`); the
 /// library track it is a copy of is still in the library and on the Mac; and
 /// no ticked source wants it, by file or by song. Decides only; reads nothing
 /// but what `Input.libraryFile` reads. Call off the main actor.
@@ -136,6 +151,9 @@ public enum DeviceKeepPlanner {
         public var memory: DeviceKeepMemoryStore.Reading = .memory(DeviceKeepMemory())
         /// The owner has passed `m15Check` on this device.
         public var passedM15 = false
+        /// Device keys of the files a sync has just copied for a tick, for
+        /// the plan made after it: only these become covered.
+        public var copiedForTicks: Set<String> = []
         public var libraryFile: @Sendable (String) -> DeviceKeepLibraryFile = DeviceKeepLibraryFile.read
 
         public init(volumeRoot: URL, musicFolder: URL) {
@@ -157,10 +175,11 @@ public enum DeviceKeepPlanner {
         let library = Library(input)
         let device = Device(input)
         plan.wantedCount = library.wanted.count
-        addTracks(to: &plan, input, library, device)
+        let comparison = Comparison(input, library, device)
+        addTracks(to: &plan, input, memory, comparison, library, device)
 
-        plan.stops = stops(input, memory: memory, device: device)
-        if plan.stops.isEmpty { removeTracks(in: &plan, input, memory, library, device) }
+        plan.stops = stops(input, memory: memory, library: library, device: device)
+        if plan.stops.isEmpty { removeTracks(in: &plan, input, memory, comparison, library, device) }
 
         plan.memory.covered = memory.covered.filter { key, file in
             input.listing == nil || device.sentFile(at: key)?.record.sessionID == file.sentIn
@@ -240,9 +259,37 @@ public enum DeviceKeepPlanner {
 
         /// The file at `key` when it is still the one CrateDigger wrote.
         func sentFile(at key: String) -> (file: DeviceMusicListing.File, record: DeviceFileRecord)? {
-            guard let record = records[key], let size = record.size, let file = listing?.file(at: key), file.size == size
+            guard let record = records[key], let size = record.size, let file = listing?.file(at: key), file.size == size,
+                  !record.isOlder(than: file.modified)
             else { return nil }
             return (file, record)
+        }
+    }
+
+    /// What is ticked or queued against the device, as the transfer review
+    /// will compare it.
+    private struct Comparison {
+        /// Ticked, in the library, and not a file on the device itself.
+        let ticked: Set<String>
+        let albums: [DeviceAlbumComparison]
+        let identities: [UUID: DeviceAlbumIdentity]
+        /// The files on the device that count as one of these tracks, by
+        /// device key. The review sends nothing in their place, so whatever
+        /// their tags say, they are wanted.
+        let counterparts: Set<String>
+
+        init(_ input: Input, _ library: Library, _ device: Device) {
+            // A playlist can name files the library does not have, and a library
+            // can list files on the device itself: neither is sent.
+            let wanted = library.wanted.compactMap { library.byPath[path(of: $0)] }
+                .filter { DeviceMusicListing.relativePath(of: $0.track.fileURL, under: input.volumeRoot) == nil }
+            ticked = Set(wanted.map(path))
+            let sending = DeviceTrackIdentity.uniqueByPath(wanted + input.queued)
+            identities = DeviceAlbumIdentity.identities(for: sending)
+            albums = DeviceTransferMatcher().compare(sending: sending, catalog: device.music.map(\.track),
+                                                     settings: input.settings, leftAlone: input.leftAlone)
+            let there = Set(albums.flatMap(\.paired).map(\.device.track.fileURL))
+            counterparts = Set(device.music.filter { there.contains($0.track.track.fileURL) }.map(\.key))
         }
     }
 
@@ -252,59 +299,90 @@ public enum DeviceKeepPlanner {
 
     // MARK: - To add
 
-    private static func addTracks(to plan: inout DeviceKeepPlan, _ input: Input, _ library: Library, _ device: Device) {
-        // A playlist can name files the library does not have, and a library
-        // can list files on the device itself: neither is sent.
-        let wanted = library.wanted.compactMap { library.byPath[path(of: $0)] }
-            .filter { DeviceMusicListing.relativePath(of: $0.track.fileURL, under: input.volumeRoot) == nil }
+    private static func addTracks(to plan: inout DeviceKeepPlan, _ input: Input, _ memory: DeviceKeepMemory,
+                                  _ comparison: Comparison, _ library: Library, _ device: Device) {
         // Sent from this very file and still there: on the device, whatever
         // either side's tags have become since. Sending it again would leave two.
         let sentPaths = Set(origins(library, device).values)
-
-        let albums = DeviceTransferMatcher().compare(sending: wanted, catalog: device.music.map(\.track),
-                                                     settings: input.settings, leftAlone: input.leftAlone)
-        var missing: [(track: LoadedTrack, album: DeviceAlbumIdentity)] = []
-        var present: [Song: [LoadedTrack]] = [:]
-        let identities = DeviceAlbumIdentity.identities(for: wanted)
-        for album in albums where !(album.isLeftAlone && album.status == .differs) {
-            let missingPaths = Set(album.missing.map(path)).subtracting(sentPaths)
-            for track in album.sent {
-                if missingPaths.contains(path(of: track)) {
-                    missing.append((track, album.identity))
-                } else {
-                    present[Song(track, in: identities), default: []].append(track)
-                }
-            }
-        }
-
-        // One of two library copies is enough: the one already there, else
-        // the best that can be sent.
         var files: [String: DeviceKeepLibraryFile] = [:]
-        for item in missing { files[path(of: item.track)] = input.libraryFile(path(of: item.track)) }
-        func rank(_ item: (track: LoadedTrack, album: DeviceAlbumIdentity)) -> Int {
-            guard case .readable? = files[path(of: item.track)] else { return .max }
-            return AudioQuality.of(item.track.track).rank
+        func file(_ track: LoadedTrack) -> DeviceKeepLibraryFile {
+            let path = path(of: track)
+            if let known = files[path] { return known }
+            let file = input.libraryFile(path)
+            files[path] = file
+            return file
         }
-        let best = missing.indices.sorted { (rank(missing[$0]), $0) < (rank(missing[$1]), $1) }
-        var chosen = Set<Int>()
-        for index in best {
-            let (track, album) = missing[index]
-            let song = Song(track, in: identities)
-            let isThere = (present[song] ?? []).contains { other in
-                isSameTrack(track, other, isLoose: album.isUnknownAlbum) && identities[other.track.id] == album
+        func isReadable(_ track: LoadedTrack) -> Bool {
+            if case .readable = file(track) { return true }
+            return false
+        }
+
+        let covered = Set(device.music.filter { memory.covered[$0.key] != nil }.map(\.track.track.fileURL))
+        plan.sentByHand = Set(comparison.albums.flatMap(\.paired)
+            .filter { !covered.contains($0.device.track.fileURL) }.map { path(of: $0.sent) })
+
+        // What fills a gap, and what the device already has of each such album.
+        var filling: [LoadedTrack] = []
+        var alreadyThere: [String: [LoadedTrack]] = [:]
+        for album in comparison.albums where !(album.isLeftAlone && album.status == .differs) {
+            let unpaired = Set(album.missing.map(path))
+            let missingPaths = unpaired.subtracting(sentPaths)
+            let ticked = album.sent.filter { comparison.ticked.contains(path(of: $0)) }
+            let queued = album.sent.filter { !comparison.ticked.contains(path(of: $0)) }
+
+            /// One of two library copies is enough: one of `others`, else the
+            /// best that can be sent.
+            func oneOfEach(_ tracks: [LoadedTrack], besides others: [LoadedTrack]) -> [LoadedTrack] {
+                func song(_ track: LoadedTrack) -> Song { Song(track, in: comparison.identities) }
+                let ranks = tracks.map { isReadable($0) ? AudioQuality.of($0.track).rank : Int.max }
+                var copies = Dictionary(grouping: others, by: song)
+                var chosen = Set<Int>()
+                for index in tracks.indices.sorted(by: { (ranks[$0], $0) < (ranks[$1], $1) }) {
+                    let track = tracks[index]
+                    let isThere = (copies[song(track)] ?? []).contains {
+                        isSameTrack(track, $0, isLoose: album.identity.isUnknownAlbum)
+                    }
+                    guard !isThere else { continue }
+                    copies[song(track), default: []].append(track)
+                    chosen.insert(index)
+                }
+                return tracks.indices.filter(chosen.contains).map { tracks[$0] }
             }
-            guard !isThere else { continue }
-            present[song, default: []].append(track)
-            chosen.insert(index)
-        }
-        for index in missing.indices where chosen.contains(index) {
-            let track = missing[index].track
-            switch files[path(of: track)] ?? .missing {
-            case .readable: plan.toAdd.append(track)
-            case .copyProtected: plan.copyProtected.append(track)
-            case .missing: plan.missingOnMac.append(track)
+
+            let isThere = { (track: LoadedTrack) in !missingPaths.contains(path(of: track)) }
+            let present = ticked.filter(isThere)
+            let new = oneOfEach(ticked.filter { !isThere($0) }, besides: present + queued)
+            let ready = new.filter(isReadable)
+            plan.missingOnMac += new.filter { file($0) == .missing }
+            plan.copyProtected += new.filter { file($0) == .copyProtected }
+            guard !ready.isEmpty else { continue }
+
+            if album.differences.contains(.differentRelease) {
+                // The review offers to replace the whole of the device's
+                // album, so the whole of what is ticked has to be there to
+                // take its place, or nothing is sent.
+                let whole = oneOfEach(ticked, besides: queued)
+                if whole.allSatisfy(isReadable) {
+                    plan.toAdd += whole
+                } else {
+                    plan.waiting += ready
+                }
+                continue
             }
+            plan.toAdd += ready
+            let paired = present.filter { !unpaired.contains(path(of: $0)) }
+            guard !paired.isEmpty else { continue }
+            filling += ready + queued
+            for track in ready { alreadyThere[path(of: track)] = paired }
         }
+
+        guard !filling.isEmpty else { return }
+        let alone = DeviceTransferMatcher().compare(sending: filling, catalog: device.music.map(\.track),
+                                                    settings: input.settings, leftAlone: input.leftAlone)
+        for album in alone where album.differences.contains(.differentRelease) {
+            plan.toCompare += album.sent.flatMap { alreadyThere[path(of: $0)] ?? [] }
+        }
+        plan.toCompare = DeviceTrackIdentity.uniqueByPath(plan.toCompare)
     }
 
     /// Two library copies of one track, the album and title already agreeing.
@@ -316,7 +394,8 @@ public enum DeviceKeepPlanner {
 
     // MARK: - To remove
 
-    private static func stops(_ input: Input, memory: DeviceKeepMemory, device: Device) -> [DeviceKeepRemovalStop] {
+    private static func stops(_ input: Input, memory: DeviceKeepMemory, library: Library,
+                              device: Device) -> [DeviceKeepRemovalStop] {
         var stops: [DeviceKeepRemovalStop] = []
         if !input.isLibraryConnected { stops.append(.libraryDisconnected) }
         if input.volumeUUID == nil { stops.append(.notMatchedByVolumeID) }
@@ -335,13 +414,19 @@ public enum DeviceKeepPlanner {
             // One never seen before counts too: it may be an old one under a
             // name the app did not see it get.
             if tracks.isEmpty, memory.sources[source.memoryKey] != 0 { stops.append(.sourceEmptied(source)) }
+            let hasLostEntries = input.isLibraryConnected && tracks.contains { track in
+                library.byPath[path(of: track)] == nil
+                    && DeviceMusicListing.relativePath(of: track.track.fileURL, under: input.volumeRoot) == nil
+                    && input.libraryFile(path(of: track)) == .missing
+            }
+            if hasLostEntries { stops.append(.sourceIncomplete(source)) }
         }
         return stops
     }
 
     private static func removeTracks(in plan: inout DeviceKeepPlan, _ input: Input, _ memory: DeviceKeepMemory,
-                                     _ library: Library, _ device: Device) {
-        for (key, track) in device.music {
+                                     _ comparison: Comparison, _ library: Library, _ device: Device) {
+        for (key, track) in device.music where !comparison.counterparts.contains(key) {
             guard let covered = memory.covered[key], !isWanted(track, key: key, covered, library, device) else { continue }
             let claims = Set([covered.libraryPath, device.record(at: key)?.libraryPath].compactMap { $0 })
             if let reason = reasonToKeep(track, key: key, covered, claims, input, library, device) {
@@ -412,24 +497,16 @@ public enum DeviceKeepPlanner {
 
     // MARK: - What to remember
 
-    /// The files on the device now that the ticks ask for and CrateDigger wrote.
+    /// What the sync that just ran copied for a tick, as it is on the device
+    /// now. Nothing else is ever covered: a file sent by hand is the owner's
+    /// to remove, whatever has been ticked since.
     private static func coverage(_ input: Input, _ library: Library,
                                  _ device: Device) -> [String: DeviceKeepMemory.Covered] {
-        let hints = origins(library, device)
-        let keysByOrigin = Dictionary(grouping: hints.keys) { hints[$0]! }
-        let locator = DeviceTrackLocator(catalog: device.music.map(\.track), library: input.library + library.wanted,
-                                         mountRoot: input.volumeRoot, hints: hints)
         var covered: [String: DeviceKeepMemory.Covered] = [:]
-        for track in library.wanted {
-            let path = path(of: track)
-            guard library.byPath[path] != nil else { continue }
-            let located = locator.path(for: track).map { DeviceWritePolicy.key(forRelativePath: $0) }
-            for key in (keysByOrigin[path] ?? []) + [located].compactMap({ $0 }) {
-                guard let sent = device.sentFile(at: key) else { continue }
-                // Two copies can point at one file: the one it was sent from names it.
-                if covered[key] != nil, sent.record.libraryPath != path { continue }
-                covered[key] = DeviceKeepMemory.Covered(libraryPath: path, sentIn: sent.record.sessionID)
-            }
+        for key in input.copiedForTicks {
+            guard let record = device.sentFile(at: key)?.record, let origin = record.libraryPath,
+                  library.byPath[origin] != nil else { continue }
+            covered[key] = DeviceKeepMemory.Covered(libraryPath: origin, sentIn: record.sessionID)
         }
         return covered
     }

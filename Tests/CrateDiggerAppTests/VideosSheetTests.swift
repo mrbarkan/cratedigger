@@ -41,6 +41,27 @@ final class VideosSheetTests: XCTestCase {
         XCTAssertNotNil(sheet.footer)
     }
 
+    func testEscapeClosesTheFinishedReportAndOnlyHidesARunningOne() throws {
+        for (state, expected) in [("finished", VideosSheetController.Decision.close), ("running", .hide)] {
+            var decisions: [VideosSheetController.Decision] = []
+            let host = NSHostingView(rootView: VideosSheetView(sheet: .debugSample(state), maxListHeight: 420) { decisions.append($0) }
+                .environment(\.carbon, CarbonTheme.linen))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            for _ in 0 ..< 3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            let escape = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53))
+            XCTAssertTrue(window.performKeyEquivalent(with: escape), state)
+            for _ in 0 ..< 3 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            XCTAssertEqual(decisions, [expected], state)
+        }
+    }
+
     func testEveryStateLaysOutWithinItsWidth() throws {
         for state in ["choosing", "running", "finished"] {
             for (name, theme) in [("light", CarbonTheme.linen), ("dark", CarbonTheme.carbon)] {

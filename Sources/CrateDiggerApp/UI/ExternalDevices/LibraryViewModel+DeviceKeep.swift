@@ -13,6 +13,9 @@ extension LibraryViewModel {
         let plan: DeviceKeepPlan
         let summary: DeviceKeepSummary
         fileprivate let listing: DeviceMusicListing?
+
+        /// The catalog is not what is on the device, which could be listed.
+        var canBeReadAgain: Bool { listing != nil && plan.stops.contains(.catalogOutOfDate) }
     }
 
     // MARK: - What SYNC would do
@@ -79,16 +82,13 @@ extension LibraryViewModel {
                 var work = DeviceSyncWork()
                 if let catalog = await knownDeviceCatalog(for: device) {
                     let look = await lookAtDevice(device, profile: profile, catalog: catalog,
-                                                  listing: deviceKeepListings[device.id])
+                                                  listing: deviceKeepListings[device.id], yieldsToEject: true)
                     guard generation == deviceKeepGeneration else { return }
                     deviceKeepListings[device.id] = look.listing
-                    work.toAdd = look.summary.tracksToAdd
-                    work.toRemove = look.summary.tracksToRemove
-                    work.bytesToAdd = look.summary.bytesToAdd
-                    work.bytesToRemove = look.summary.bytesToRemove
-                    work.hasUnnotedTicks = look.plan.changesMemory
+                    work = DeviceSyncWork(look.plan, look.summary, rules: profile.podBoxPreferences.keepRules)
                 } else {
                     work.isUnread = true
+                    work.comparedRules = profile.podBoxPreferences.keepRules
                 }
                 next[profile.id] = work
             }
@@ -97,17 +97,47 @@ extension LibraryViewModel {
         }
     }
 
+    /// Reads a device for the app's own sake, off the main actor, so nobody
+    /// is told to wait for it: `ejectDevice` stops it and goes on. `read` asks
+    /// `Task.isCancelled`.
+    private func quietDeviceRead<Result: Sendable>(_ read: @escaping @Sendable () -> Result) async -> Result {
+        let id = UUID()
+        let task = Task.detached(priority: .utility) { read() }
+        quietDeviceReads[id] = {
+            task.cancel()
+            _ = await task.value
+        }
+        defer { quietDeviceReads[id] = nil }
+        return await task.value
+    }
+
+    /// Lets go of every device being read quietly. An open folder keeps a
+    /// volume from unmounting.
+    func stopQuietDeviceReads() async {
+        deviceKeepGeneration += 1   // the comparison under way starts no other read
+        for stop in Array(quietDeviceReads.values) { await stop() }
+    }
+
     /// Gathers what the planner needs and asks it. `listing` nil reads the
-    /// device's file list now. Writes nothing.
+    /// device's file list now. `copied`: device keys of what the sync that is
+    /// ending copied for a tick. Writes nothing.
     func lookAtDevice(_ device: MountedDevice, profile: ExternalDeviceProfile, catalog: [LoadedTrack],
-                      listing known: DeviceMusicListing? = nil) async -> DeviceKeepLook {
+                      listing known: DeviceMusicListing? = nil, copied: Set<String> = [],
+                      yieldsToEject: Bool = false) async -> DeviceKeepLook {
         let preferences = profile.podBoxPreferences
         let rules = preferences.keepRules
         let subpath = musicSubpath(for: profile)
         let music = subpath.isEmpty ? device.volumeURL
             : device.volumeURL.appendingPathComponent(subpath, isDirectory: true)
         var input = DeviceKeepPlanner.Input(volumeRoot: device.volumeURL, musicFolder: music)
+        guard !rules.isEmpty else {
+            // Off: nothing on the device or in the library matters to it.
+            let plan = DeviceKeepPlanner.plan(input)
+            return DeviceKeepLook(plan: plan, summary: DeviceKeepSummary(plan: plan, catalog: [], library: [],
+                                                                         settings: input.settings), listing: nil)
+        }
         input.rules = rules
+        input.copiedForTicks = copied
         input.settings = profile.transferSettings
         input.passedM15 = preferences.passedChecks.contains(DeviceKeepPlanner.m15Check)
         input.volumeUUID = isMatchedByUUID(device, profile) ? device.volumeUUID : nil
@@ -122,10 +152,11 @@ extension LibraryViewModel {
 
         let gathered = input
         let profileID = profile.id
-        return await Task.detached(priority: .userInitiated) {
+        let look = { @Sendable () -> DeviceKeepLook in
             var input = gathered
             input.tracks.merge(rules.artistTracks(in: input.library)) { list, _ in list }
-            input.listing = known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot)
+            input.listing = known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot,
+                                                             isCancelled: { Task.isCancelled })
             if let uuid = input.volumeUUID {
                 input.sent = journal.ownedAudioRecords(volumeUUID: uuid)
                 input.memory = DeviceKeepMemoryStore().read(profileID: profileID, volumeUUID: uuid)
@@ -134,9 +165,11 @@ extension LibraryViewModel {
             // These go with the queue.
             let queued = Set(input.queued.map { ListeningStore.key(for: $0.track.fileURL) })
             plan.toAdd.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
+            plan.toCompare.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
             let summary = DeviceKeepSummary(plan: plan, catalog: input.catalog, library: input.library, settings: input.settings)
             return DeviceKeepLook(plan: plan, summary: summary, listing: input.listing)
-        }.value
+        }
+        return yieldsToEject ? await quietDeviceRead(look) : await Task.detached(priority: .userInitiated) { look() }.value
     }
 
     /// How the device's space is used, by kind. nil while it is not mounted,
@@ -145,9 +178,9 @@ extension LibraryViewModel {
         guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy,
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
         let volume = device.volumeURL
-        return await Task.detached(priority: .utility) {
-            DeviceSpaceUse.measure(volumeRoot: volume, catalog: catalog)
-        }.value
+        return await quietDeviceRead {
+            DeviceSpaceUse.measure(volumeRoot: volume, catalog: catalog, isCancelled: { Task.isCancelled })
+        }
     }
 
     /// Every artist in the library as the browser names them, for the ticks.
@@ -207,14 +240,16 @@ extension LibraryViewModel {
         return result
     }
 
-    /// The last step of a SYNC: notes which files the ticks cover now, from a
-    /// new look at the device. Returns what went wrong, if anything did.
-    func noteWhatTicksCover(device: MountedDevice, profile started: ExternalDeviceProfile) async -> String? {
+    /// The last step of a SYNC: notes which files the ticks cover now, those
+    /// it `copied` for them (device keys) included, from a new look at the
+    /// device. Returns what went wrong, if anything did.
+    func noteWhatTicksCover(device: MountedDevice, profile started: ExternalDeviceProfile,
+                            copied: Set<String> = []) async -> String? {
         // The ticks as they are now, not as they were when SYNC was pressed.
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == started.id }),
               !profile.podBoxPreferences.keepRules.isEmpty, isMatchedByUUID(device, profile), let uuid = device.volumeUUID,
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
-        let plan = await lookAtDevice(device, profile: profile, catalog: catalog).plan
+        let plan = await lookAtDevice(device, profile: profile, catalog: catalog, copied: copied).plan
         guard plan.changesMemory else { return nil }
         let profileID = profile.id
         return await Task.detached(priority: .userInitiated) { () -> String? in
