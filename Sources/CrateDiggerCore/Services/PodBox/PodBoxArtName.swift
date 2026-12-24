@@ -95,16 +95,15 @@ public enum PodBoxArtName {
     /// `AC-DC`) when that keeps the key and the whole path fits the player's
     /// 252 bytes, else the folded name on the same terms. A name of nothing
     /// but symbols has only the first form, so one FAT would change (`?`,
-    /// `+/-`, `...`) has none. nil when the key is
-    /// 0, when the name holds a code point above U+FFFF (a firmware built
-    /// without 32-bit Unicode decodes those differently, and this port cannot
-    /// tell which build the iPod runs), when `build` is too old to key a name
-    /// of symbols (nil: not known, taken as new enough), or when neither form
-    /// fits (the caller reports the artist as unnameable).
+    /// `+/-`, `...`) has none. nil when the key is 0, when `build` is too old
+    /// to key a name of symbols (nil: not known, taken as new enough), or
+    /// when neither form fits (the caller reports the artist as unnameable).
+    /// Code points above U+FFFF are no exception: every PodBox build decodes
+    /// them (`UNICODE32`) and reads FAT's surrogate pairs.
     public static func fileStem(for name: String, on build: RockboxBuildInfo? = nil) -> String? {
         if build?.keysSymbolNames == false, isOnlySymbols(name) { return nil }
         let target = key(name)
-        guard target != 0, !name.unicodeScalars.contains(where: { $0.value > 0xFFFF }) else { return nil }
+        guard target != 0 else { return nil }
         for candidate in [name, folded(name)] {
             if let stem = fatStem(candidate), key(stem) == target,
                FATName.fitsPlayerPath(peopleFolder + "/" + stem + jpgSuffix, prefix: nil) {

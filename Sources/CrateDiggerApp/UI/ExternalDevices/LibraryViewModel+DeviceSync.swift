@@ -99,19 +99,23 @@ extension LibraryViewModel {
     }
 
     /// What queuing did: how many tracks wait, and what was not queued
-    /// because the device already has it, its album was left alone, or no
-    /// place could be planned for it.
+    /// because the device already has it, its album was left alone, it is
+    /// copy protected, or no place could be planned for it.
     private func queuedAlert(newEntries n: Int, plan: DeviceTransferFilePlan, profile: ExternalDeviceProfile) -> AppAlert {
         var notQueued: [String] = []
         if plan.skippedPresent > 0 { notQueued.append("\(plan.skippedPresent) already on \(profile.name)") }
         if plan.leftAlone > 0 { notQueued.append("\(plan.leftAlone) album\(plan.leftAlone == 1 ? "" : "s") left alone") }
-        if !plan.unplanned.isEmpty { notQueued.append("\(plan.unplanned.count) with no place on the device") }
-        let notQueuedLine = notQueued.isEmpty ? "" : " Not queued: " + notQueued.joined(separator: " · ") + "."
+        let unplaced = plan.unplanned.filter { plan.heldBack[$0.track.fileURL] == nil }.count
+        if unplaced > 0 { notQueued.append("\(unplaced) with no place on the device") }
+        let notQueuedLine = (notQueued.isEmpty ? "" : " Not queued: " + notQueued.joined(separator: " · ") + ".")
+            + plan.queueRefusals.map { " " + $0 }.joined()
 
         guard n > 0 else {
             return .info(
                 title: "Nothing to queue",
-                message: "\(profile.name) needs nothing from this selection." + notQueuedLine
+                message: (plan.unplanned.isEmpty
+                    ? "\(profile.name) needs nothing from this selection."
+                    : "Nothing was queued for \(profile.name).") + notQueuedLine
             )
         }
         let noun = "\(n) track\(n == 1 ? "" : "s")"
@@ -676,11 +680,7 @@ extension LibraryViewModel {
                                                               stagingRoot: runRoot, service: service, preset: preset)
         }
 
-        for track in job.plan.unplanned {
-            outcome.lines.append(
-                "[FAILED] \(track.track.fileURL.lastPathComponent)\n    No place on the device could be planned for it"
-            )
-        }
+        DeviceTransferExecutor.listUnplanned(job.plan, in: &outcome)
         // Albums the policy refuses as a whole fail before anything of them is written.
         let refusedAlbums = executor.refusedAlbums(in: job.plan)
         for (index, copy) in job.plan.copies.enumerated() {

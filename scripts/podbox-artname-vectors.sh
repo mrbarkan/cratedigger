@@ -19,8 +19,8 @@
 # used. The download sends curl's default headers and nothing else. The
 # corpus holds made-up and well-known names only.
 #
-# The stub decodes into a 32-bit ucschar_t. Every corpus name is in the
-# Basic Multilingual Plane, where a 16-bit firmware build decodes the same.
+# The stub decodes into a 32-bit ucschar_t, as every PodBox build does
+# (UNICODE32 in firmware/export/config.h), so names above U+FFFF are in too.
 
 set -euo pipefail
 
@@ -152,6 +152,12 @@ corpus = [
 corpus += [
     "¥$", "¥ $", "The !!!", "!!!, The", "¥$, the", "the ¥$", "！！！", "♥", "+/-", "+--", "( )", "()",
     "@", "@, @", "†‡†", "×÷", "¥\u00a0$", "¥\u3000$", "♥\ufe0f", "\u0301", "! ! !",
+]
+
+# Above U+FFFF: an emoji beside letters and alone, CJK Extension B, and one
+# in each half of a reversed name.
+corpus += [
+    "Prince 💜", "💜", "💜, the", "𠀀", "𠮷野家", "DJ 🎸 Band", "Band, 🎸",
 ]
 
 # Dropped ranges, one each, between two kept letters.

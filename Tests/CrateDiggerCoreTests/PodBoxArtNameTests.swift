@@ -193,11 +193,18 @@ final class PodBoxArtNameTests: XCTestCase {
         XCTAssertNotNil(PodBoxArtName.fileStem(for: String(repeating: "a", count: 225)), "23 + 225 + 4 = 252")
     }
 
-    /// Above U+FFFF the firmware's decoder may differ from this port's.
-    func testFileStemRefusesCodePointsAboveTheBMP() {
-        XCTAssertNil(PodBoxArtName.fileStem(for: "Prince \u{1F49C}"))
-        XCTAssertNil(PodBoxArtName.fileStem(for: "\u{20000}"))
-        XCTAssertEqual(PodBoxArtName.fileStem(for: "椎名林檎"), "椎名林檎")
+    /// Every PodBox build decodes 32-bit code points, so these are names like any other.
+    func testFileStemAboveTheBMP() {
+        for name in ["Prince \u{1F49C}", "\u{20000}", "\u{1F49C}", "椎名林檎"] {
+            XCTAssertEqual(PodBoxArtName.fileStem(for: name), name)
+        }
+    }
+
+    /// FAT counts a long name in UTF-16 units and the player a path in UTF-8
+    /// bytes: one of these is two units and four bytes.
+    func testFileStemAboveTheBMPFitsThePlayerPath() {
+        XCTAssertNotNil(PodBoxArtName.fileStem(for: String(repeating: "\u{20000}", count: 56)), "23 + 224 + 4 = 251")
+        XCTAssertNil(PodBoxArtName.fileStem(for: String(repeating: "\u{20000}", count: 57)))
     }
 
     func testVectorsFromPodBoxSource() throws {

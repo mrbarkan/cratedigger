@@ -226,6 +226,10 @@ public struct DeviceTransferExecutor {
         if !item.overwrites, exists(item.destinationURL) {
             throw DeviceTransferDoorError.appeared
         }
+        // The plan holds these back already; this is for one made without
+        // the resolver. The library file, before anything is made from it.
+        let original = item.source.track.fileURL
+        if CopyProtection.isProtected(original) { throw CopyProtectedFileError(url: original) }
         let file = try source(item)
         try door.copyAudio(from: file, to: item.destinationURL, overwrites: item.overwrites, libraryPath: item.libraryPath)
     }
@@ -237,10 +241,10 @@ public struct DeviceTransferExecutor {
         (try? fileManager.attributesOfItem(atPath: url.path)) != nil
     }
 
-    static func listUnplanned(_ plan: DeviceTransferFilePlan, in outcome: inout Outcome) {
+    public static func listUnplanned(_ plan: DeviceTransferFilePlan, in outcome: inout Outcome) {
         for track in plan.unplanned {
             outcome.lines.append(
-                "[FAILED] \(track.track.fileURL.lastPathComponent)\n    No place on the device could be planned for it"
+                "[FAILED] \(track.track.fileURL.lastPathComponent)\n    \(plan.unplannedReason(for: track))"
             )
         }
     }

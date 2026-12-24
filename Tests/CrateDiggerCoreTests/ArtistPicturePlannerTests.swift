@@ -129,14 +129,14 @@ final class ArtistPicturePlannerTests: XCTestCase {
     /// Review Focus 1.
     func testUnwritableNameIsUnnameable() throws {
         try album("???", folder: "Myth Takes", artistFolder: "Chk Chk Chk")
-        try album("Hot \u{1F3B8} Band", folder: "Riffs", artistFolder: "Hot Band")
+        try album("...", folder: "Riffs", artistFolder: "Dots")
         let found = artists()
-        XCTAssertEqual(Set(found.map(\.name)), ["???", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(Set(found.map(\.name)), ["???", "..."])
         let plan = plan([:], artists: found) // unnameable is reported before "no picture yet"
         XCTAssertEqual(plan.operations.count, 0)
-        XCTAssertEqual(Set(plan.unnameable), ["???", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(Set(plan.unnameable), ["???", "..."])
         XCTAssertEqual(plan.reasons["???"], "cannot be named on this player")
-        XCTAssertEqual(plan.reasons["Hot \u{1F3B8} Band"], "cannot be named on this player")
+        XCTAssertEqual(plan.reasons["..."], "cannot be named on this player")
     }
 
     func testSymbolNamesAreWrittenApart() throws {

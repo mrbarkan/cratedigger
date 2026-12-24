@@ -128,9 +128,43 @@ public struct DeviceTransferFilePlan: Sendable {
     public let replacedAlbums: Int
     public let keptBothAlbums: Int
     public let gapAlbums: Int
-    /// Tracks that should have been written but could not be given a path.
-    /// Never expected; callers count them as failed so none vanishes quietly.
+    /// Tracks that should have been written but are not in `copies`: copy
+    /// protected (`heldBack` says so), or, never expected, with no path to
+    /// give them. Callers count them as failed so none vanishes quietly.
     public let unplanned: [LoadedTrack]
+    /// Why, for the `unplanned` tracks copy protection held back, by file.
+    public let heldBack: [URL: HeldBack]
+
+    public enum HeldBack: Hashable, Sendable {
+        case copyProtected
+        /// Its album was to replace another release, and `by` in it is copy
+        /// protected, so the whole album was left as it was.
+        case withItsAlbum(by: URL)
+    }
+
+    /// Why one of `unplanned` was not written.
+    public func unplannedReason(for track: LoadedTrack) -> String {
+        let url = track.track.fileURL
+        switch heldBack[url] {
+        case .copyProtected?: return CopyProtection.sendRefusal(url)
+        case .withItsAlbum(let locked)?: return CopyProtection.albumRefusal(locked)
+        case nil: return "No place on the device could be planned for it"
+        }
+    }
+
+    /// What queuing says about the tracks copy protection held back: one
+    /// line for the protected files, one per album left as it was.
+    public var queueRefusals: [String] {
+        let urls = unplanned.map(\.track.fileURL)
+        let locked = urls.filter { heldBack[$0] == .copyProtected }
+        var albums: [String] = []
+        for url in urls {
+            guard case .withItsAlbum(let by)? = heldBack[url] else { continue }
+            let line = CopyProtection.albumRefusal(by)
+            if !albums.contains(line) { albums.append(line) }
+        }
+        return (locked.isEmpty ? [] : [CopyProtection.queueRefusal(locked)]) + albums
+    }
 
     public init(
         copies: [Copy],
@@ -141,7 +175,8 @@ public struct DeviceTransferFilePlan: Sendable {
         replacedAlbums: Int,
         keptBothAlbums: Int,
         gapAlbums: Int,
-        unplanned: [LoadedTrack] = []
+        unplanned: [LoadedTrack] = [],
+        heldBack: [URL: HeldBack] = [:]
     ) {
         self.copies = copies
         self.deletionsByAlbum = deletionsByAlbum
@@ -157,6 +192,7 @@ public struct DeviceTransferFilePlan: Sendable {
         self.keptBothAlbums = keptBothAlbums
         self.gapAlbums = gapAlbums
         self.unplanned = unplanned
+        self.heldBack = heldBack
     }
 
     /// The folders to write a `cover.jpg` into once the copies have run:
@@ -207,6 +243,9 @@ public struct DeviceTransferFilePlan: Sendable {
 /// - Deletions are only audio files of the device's copy of a replaced album,
 ///   inside the music folder, and never a path the plan writes or reads.
 /// - Paths compare folded (case and Unicode form), as FAT and exFAT do.
+/// - A copy-protected track is never written, and the device's copy of it is
+///   never deleted. Where Replace would remove the whole album (another
+///   release), one protected track leaves that album as it is.
 public struct DeviceTransferResolver {
     /// Why `resolve` refused a review.
     public enum ResolveError: Error, Equatable, LocalizedError {
@@ -308,6 +347,8 @@ public struct DeviceTransferResolver {
     /// Throws, and plans nothing, when `review` was not checked against this
     /// volume, music folder and transfer settings: its path checks would not
     /// hold for this plan.
+    ///
+    /// Reads the header of each file it would write, for copy protection.
     public func resolve(
         _ review: DeviceTransferReview,
         decisions: [DeviceAlbumIdentity: DeviceAlbumDecision],
@@ -327,8 +368,19 @@ public struct DeviceTransferResolver {
 
         var builder = PlanBuilder(fileManager: fileManager)
         var unplanned: [LoadedTrack] = []
+        var heldBack: [URL: DeviceTransferFilePlan.HeldBack] = [:]
         var later: [Deferred] = []
         var counts = (skippedPresent: 0, leftAlone: 0, replaced: 0, keptBoth: 0, gaps: 0)
+
+        // `writes` without the copy-protected files, which are held back.
+        func writable(_ writes: [Write]) -> [Write] {
+            writes.filter { write in
+                guard CopyProtection.isProtected(write.source.track.fileURL) else { return true }
+                unplanned.append(write.source)
+                heldBack[write.source.track.fileURL] = .copyProtected
+                return false
+            }
+        }
 
         // Pass 1: every write with a fixed destination, in album order, the
         // same writes `review` reserved. Suffixed names wait for pass 2, so
@@ -341,7 +393,9 @@ public struct DeviceTransferResolver {
             }
             guard album.status == .differs else {
                 let kind: DeviceTransferFilePlan.Copy.Kind = nature == .gaps ? .gap : .new
-                for write in layout.writes(for: album) {
+                let writes = layout.writes(for: album)
+                let open = writable(writes)
+                for write in open {
                     // Review left this album alone, so no earlier write holds
                     // the path; a clash means review and resolve disagree.
                     guard builder.isFree(write.url) else {
@@ -351,7 +405,8 @@ public struct DeviceTransferResolver {
                     builder.add(write, kind: kind, album: album.identity, overwrites: false)
                 }
                 if nature == .gaps {
-                    counts.gaps += 1
+                    // A track held back leaves the album unfinished.
+                    if open.count == writes.count { counts.gaps += 1 }
                     counts.skippedPresent += album.same.count
                 }
                 continue
@@ -361,9 +416,20 @@ public struct DeviceTransferResolver {
             case nil, .leave?:
                 counts.leftAlone += 1
             case .replace?:
-                counts.replaced += 1
+                // Another release: the whole old album would go, the held
+                // back track's old copy with it, so nothing of it changes.
+                let locked = nature == .differentRelease
+                    ? album.sent.map(\.track.fileURL).filter(CopyProtection.isProtected) : []
+                if let first = locked.first {
+                    unplanned += album.sent
+                    for url in album.sent.map(\.track.fileURL) {
+                        heldBack[url] = locked.contains(url) ? .copyProtected : .withItsAlbum(by: first)
+                    }
+                    continue
+                }
                 if nature != .differentRelease { counts.skippedPresent += album.same.count }
-                let writes = layout.writes(for: album)
+                let writes = writable(layout.writes(for: album))
+                if !writes.isEmpty { counts.replaced += 1 }
                 for write in writes {
                     if builder.isFree(write.url) {
                         // Overwrite only what review saw: the file this write
@@ -381,7 +447,6 @@ public struct DeviceTransferResolver {
                 }
                 builder.planDeletions(for: album, nature: nature, writes: writes)
             case .keepBoth?:
-                counts.keptBoth += 1
                 later.append(.keepBoth(album))
             }
         }
@@ -392,7 +457,9 @@ public struct DeviceTransferResolver {
             case let .suffixed(write, kind, album):
                 builder.addSuffixed(write, kind: kind, album: album)
             case let .keepBoth(album):
-                for write in layout.keepBothWrites(for: album, isFolderTaken: builder.holdsWrites(under:)) {
+                let writes = writable(layout.keepBothWrites(for: album, isFolderTaken: builder.holdsWrites(under:)))
+                if !writes.isEmpty { counts.keptBoth += 1 }
+                for write in writes {
                     builder.addSuffixed(write, kind: .keptBoth, album: album.identity)
                 }
             }
@@ -407,7 +474,8 @@ public struct DeviceTransferResolver {
             replacedAlbums: counts.replaced,
             keptBothAlbums: counts.keptBoth,
             gapAlbums: counts.gaps,
-            unplanned: unplanned
+            unplanned: unplanned,
+            heldBack: heldBack
         )
     }
 

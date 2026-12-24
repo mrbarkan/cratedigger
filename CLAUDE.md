@@ -246,6 +246,15 @@ Every way of sending music to an external device (copy-mode, the convert hand-of
 
 **Checking it.** DEBUG `CRATEDIGGER_DEVICE_REVIEW=1` (or `answered`) opens the review sheet with fabricated rows for every kind of difference, so it can be captured without a device; nothing is written whatever the answer. Never test a transfer against a real device: tests use temp directories.
 
+**A copy-protected MP4 is listed and played, never converted or sent**:
+`CopyProtection` reads its sample entry, off the main actor.
+`DeviceTransferResolver.resolve` keeps it out of every device plan (`unplanned`,
+with the reason in `heldBack`), so a send, SYNC and queuing agree: the old copy
+of that track stays, and a Replace with another release leaves the whole album
+as it is. `ConversionService` refuses it too, and `DeviceTransferExecutor.write`
+is the backstop; a new way of converting, or of copying to a device without a
+plan, needs the same.
+
 ### PodBox and the device write door
 
 PodBox is a Rockbox firmware for iPods that keeps its own library from the files on the disk. Two things follow for CrateDigger: a stray macOS `._` file on the FAT volume is scanned as music, and the player finds artist pictures by *name*, so the file CrateDigger writes must be named the way the player will look. Everything here is Core (`Services/DeviceFiles/`, `Services/PodBox/`, `Models/DeviceFirmware.swift`, `Models/PodBoxPreferences.swift`) plus `LibraryViewModel+PodBox` and `+ArtistPictures`. Design: `docs/superpowers/specs/2026-11-11-podbox-integration-design.md` (its Status section says what is built); the owner's checks on the real iPod: `docs/PODBOX_CHECKS.md`.

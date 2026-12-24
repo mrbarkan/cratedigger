@@ -72,12 +72,12 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testUnnameableArtistsListed() throws {
         let catalog = [track("Music/Que/Myth Takes/01.mp3", artist: "???"),
-                       track("Music/Hot Band/Riffs/01.mp3", artist: "Hot \u{1F3B8} Band"),
+                       track("Music/Hot Band/Riffs/01.mp3", artist: "..."),
                        track("Music/Chk/Myth Takes/01.mp3", artist: "!!!"),
                        track("Music/Air/Moon Safari/01.mp3", artist: "Air")]
         let found = try XCTUnwrap(note(.unnameableArtists, in: notes(firmware(), catalog: catalog)))
         XCTAssertEqual(found.text, "PodBox cannot match a picture to 2 artist names.")
-        XCTAssertEqual(Set(found.items), ["???", "Hot \u{1F3B8} Band"])
+        XCTAssertEqual(Set(found.items), ["???", "..."])
     }
 
     /// PodBox keys a name of symbols since 24 Nov 2026.
