@@ -1,6 +1,6 @@
-import CrateDiggerCore
 import XCTest
 @testable import CrateDiggerApp
+@testable import CrateDiggerCore
 
 /// Which page of which device the browser panel shows, and which source stays
 /// chosen while devices come and go.
@@ -10,6 +10,7 @@ final class DevicePagesModelTests: XCTestCase {
     private let other = ExternalDeviceProfile.rockboxIPod(name: "IPOD")
     private var pages: DevicePagesModel!
     private var folder: URL!
+    private let pathOfTwo = "/Volumes/TWO"
 
     override func setUp() async throws {
         let folder = FileManager.default.temporaryDirectory
@@ -104,7 +105,7 @@ final class DevicePagesModelTests: XCTestCase {
     func testARemovedDeviceLeavesNothing() {
         let store = DeviceLastSeenStore(directory: folder)
         store.update(profileID: iPod.id, volumeUUID: "A") {
-            $0.music = .init(.init(songs: 1, videos: 0, lists: 0), at: Date(), volumeUUID: "A")
+            $0.music = .init(.init(songs: 1, lists: 0), at: Date(), volumeUUID: "A")
         }
         var saved = iPod
         saved.volumeUUID = "A"
@@ -121,13 +122,177 @@ final class DevicePagesModelTests: XCTestCase {
     /// Another disk in the same profile is another device.
     func testNotesOfAnotherDiskAreNotShown() {
         DeviceLastSeenStore(directory: folder).update(profileID: iPod.id, volumeUUID: "A") {
-            $0.music = .init(.init(songs: 1, videos: 0, lists: 0), at: Date(), volumeUUID: "A")
+            $0.music = .init(.init(songs: 1, lists: 0), at: Date(), volumeUUID: "A")
         }
         var saved = iPod
         saved.volumeUUID = "A"
         XCTAssertNotNil(pages.lastSeen(of: saved).music)
         saved.volumeUUID = "B"
         XCTAssertNil(pages.lastSeen(of: saved).music)
+    }
+
+    // MARK: What is gathered of a device
+
+    /// Two iPods of one name, of which everything is known and nothing is alike.
+    private func twoIPods() -> (one: ExternalDeviceProfile, two: ExternalDeviceProfile, known: KnownDevices) {
+        var one = iPod, two = other
+        one.volumeUUID = "A"
+        two.volumeUUID = "B"
+        two.podBox = keeping("X")
+        let first = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/ONE"), volumeUUID: "A")
+        let second = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/TWO"), volumeUUID: "B")
+        func firmware(_ version: String, target: String) -> DeviceFirmware {
+            DeviceFirmware(flavour: .podBox, layout: 5, build: RockboxBuildInfo(target: target, version: version),
+                           config: PodBoxConfig(defaultConfig: nil, config: "volume limit: \(target)"))
+        }
+        let calm = FirmwareSituation.decide(.init(hasLive: true), record: nil)
+        let cutOff = FirmwareSituation.decide(.init(hasLive: true, hasNew: true), record: nil)
+        let old = firmware("-261113", target: "ipodvideo"), new = firmware("-261223", target: "ipod6g")
+        var work = DeviceSyncWork()
+        work.newPlays = 7
+        work.toAdd = 5
+        work.comparedRules = two.podBoxPreferences.keepRules
+        var known = KnownDevices(mounted: [one.id: first, two.id: second])
+        known.firmware = [first.id: old, second.id: new]
+        known.firmwareStates = [
+            one.id: FirmwareState(installs: [FirmwareInstall(folderName: ".rockbox", firmware: old, receipt: nil)], situation: calm),
+            two.id: FirmwareState(installs: [FirmwareInstall(folderName: ".rockbox", firmware: new, receipt: nil)], situation: cutOff),
+        ]
+        known.firmwareLooks = [one.id: .init(situation: calm), two.id: .init(situation: cutOff)]
+        known.notes = [first.id: [], second.id: [PodBoxNote(kind: .playLogOff, text: "The play log is off.")]]
+        known.songs = [first.id: 10, second.id: 20]
+        known.work = [two.id: work]
+        known.queuedBytes = [two.id: 1_000_000]
+        known.nextSteps = [two.id: "UPDATE ART CACHE"]
+        return (one, two, known)
+    }
+
+    private func keeping(_ artist: String) -> PodBoxPreferences {
+        var preferences = PodBoxPreferences()
+        preferences.keptArtists = [artist]
+        return preferences
+    }
+
+    private func rows(_ values: DeviceOverviewValues) -> [String] { values.glance.rows.map(\.value) }
+
+    func testEachOfTwoDevicesShowsItsOwnFacts() {
+        let (one, two, known) = twoIPods()
+        let first = known.values(of: one, lastSeen: DeviceLastSeen())
+        XCTAssertEqual(first.glance.model, "iPod Video")
+        XCTAssertEqual(rows(first), ["PodBox, 13 Nov 2026", "10", "Not counted yet", "0"])
+        XCTAssertEqual(first.overview.cards, [])
+        XCTAssertEqual(first.nextSync?.figures, [])
+
+        let second = known.values(of: two, lastSeen: DeviceLastSeen())
+        XCTAssertEqual(second.glance.model, "iPod Classic")
+        XCTAssertEqual(rows(second), ["PodBox, 23 Dec 2026", "20", "Not counted yet", "1"])
+        XCTAssertEqual(second.overview.cards.map(\.level),
+                       [.cutOffFirmware, .featureStopped, .playsWaiting, .firstTry, .stepOnIPod])
+        XCTAssertEqual(second.nextSync?.figures.first?.amount, "+5")
+    }
+
+    /// The one that is held is the other one.
+    func testAHeldIPodGivesItsLineAndNoLiveKey() {
+        var (one, two, known) = twoIPods()
+        known.held = (pathOfTwo, "Keep it plugged in")
+        let held = known.values(of: two, lastSeen: DeviceLastSeen())
+        XCTAssertEqual(held.overview.line, "Keep it plugged in")
+        XCTAssertFalse(held.canUseDevice)
+        XCTAssertFalse(held.overview.cards.isEmpty)
+        XCTAssertFalse(held.overview.cards.contains(where: held.isLive))
+        XCTAssertNil(held.nextSync)
+
+        one.podBox = keeping("X")
+        let free = known.values(of: one, lastSeen: DeviceLastSeen())
+        XCTAssertNotEqual(free.overview.line, "Keep it plugged in")
+        XCTAssertTrue(free.canUseDevice)
+        XCTAssertTrue(free.overview.cards.contains(where: free.isLive))
+    }
+
+    func testAnUnpluggedIPodShowsItsNotesWithTheirDates() throws {
+        var (one, two, known) = twoIPods()
+        /// 24 Dec 2026 at noon UTC, and four days before.
+        let day = Date(timeIntervalSince1970: 1_798_113_600), before = day.addingTimeInterval(-4 * 86_400)
+        var seen = DeviceLastSeen(), others = DeviceLastSeen()
+        try XCTUnwrap(known.musicNote(of: two, at: before))(&seen)
+        try XCTUnwrap(known.connectionNote(of: two, at: day))(&seen)
+        try XCTUnwrap(known.connectionNote(of: one, at: day))(&others)
+        XCTAssertEqual(others.connected?.value.notes, [])
+        XCTAssertEqual(others.settings?.value, ["volume limit": "ipodvideo"])
+        XCTAssertEqual(others.settings?.volumeUUID, "A")
+
+        known.mounted[two.id] = nil
+        let away = known.values(of: two, lastSeen: seen)
+        XCTAssertFalse(away.isConnected)
+        XCTAssertEqual(away.overview.line, "Your iPod is not connected. Last seen 24 Dec.")
+        XCTAssertEqual(away.glance.status, "Last seen 24 Dec")
+        XCTAssertEqual(rows(away), ["PodBox, 23 Dec 2026", "20 · 20 Dec", "1 · 20 Dec"])
+        XCTAssertNil(away.nextSync)
+        // A page can be opened; what needs the iPod waits.
+        XCTAssertEqual(away.overview.cards.filter(away.isLive).map(\.level), [.featureStopped, .firstTry])
+    }
+
+    func testAnIPodNeverSeenSaysToConnectIt() {
+        let never = KnownDevices().values(of: iPod, lastSeen: DeviceLastSeen())
+        XCTAssertEqual(never.overview.line, "Your iPod is not connected. Connect it to see this.")
+        XCTAssertEqual(never.glance.rows, [])
+        XCTAssertFalse(never.canUseDevice)
+    }
+
+    // MARK: What is noted
+
+    /// Known only by its name, it could be another iPod.
+    func testNothingIsNotedOfADeviceKnownOnlyByItsName() {
+        var (one, _, known) = twoIPods()
+        one.volumeUUID = nil
+        XCTAssertNil(known.connectionNote(of: one, at: Date()))
+        XCTAssertNil(known.musicNote(of: one, at: Date()))
+        one.volumeUUID = "C"
+        XCTAssertNil(known.connectionNote(of: one, at: Date()))
+        one.volumeUUID = "A"
+        XCTAssertNotNil(known.connectionNote(of: one, at: Date()))
+        known.firmwareLooks[one.id] = .init(situation: nil)
+        XCTAssertNil(known.connectionNote(of: one, at: Date()), "it could not be looked at")
+    }
+
+    /// They come a moment after the firmware, so the old ones stay till then.
+    func testNotesNotWorkedOutYetKeepTheEarlierOnes() throws {
+        var (_, two, known) = twoIPods()
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.connectionNote(of: two, at: Date()))(&seen)
+        known.notes = [:]
+        try XCTUnwrap(known.connectionNote(of: two, at: Date()))(&seen)
+        XCTAssertEqual(seen.connected?.value.notes.map(\.kind), [.playLogOff])
+        known.notes = [pathOfTwo: []]
+        try XCTUnwrap(known.connectionNote(of: two, at: Date()))(&seen)
+        XCTAssertEqual(seen.connected?.value.notes, [])
+    }
+
+    func testANoteIsKeptAndToldOf() async {
+        var saved = iPod
+        saved.volumeUUID = "A"
+        XCTAssertNil(pages.lastSeen(of: saved).music)
+        var told = 0
+        let listening = pages.noted.sink { told += 1 }
+        pages.note(saved) { $0.music = .init(.init(songs: 1, lists: 0), at: Date(), volumeUUID: "A") }
+        pages.note(saved) { $0.lastSync = .init(.init(outcome: .finished, added: 1, removed: 0), at: Date(), volumeUUID: "A") }
+        await pages.notesWritten()
+        XCTAssertEqual(told, 2)
+        XCTAssertEqual(pages.lastSeen(of: saved).music?.value.songs, 1)
+        let stored = DeviceLastSeenStore(directory: folder).load(profileID: saved.id, volumeUUID: "A")
+        XCTAssertEqual(stored, pages.lastSeen(of: saved))
+        XCTAssertNotNil(stored.lastSync)
+        listening.cancel()
+    }
+
+    /// A note that was on its way does not bring its file back.
+    func testALateNoteOfARemovedDeviceLeavesNothing() async {
+        var saved = iPod
+        saved.volumeUUID = "A"
+        pages.note(saved) { $0.music = .init(.init(songs: 1, lists: 0), at: Date(), volumeUUID: "A") }
+        pages.forget(profileID: saved.id)
+        await pages.notesWritten()
+        XCTAssertEqual(DeviceLastSeenStore(directory: folder).load(profileID: saved.id, volumeUUID: "A"), DeviceLastSeen())
     }
 
     // MARK: Which source stays chosen

@@ -133,11 +133,8 @@ extension LibraryViewModel {
         return [rootOnVolume, subpath].filter { !$0.isEmpty }.joined(separator: "/")
     }
 
-    /// True only when both the profile and the volume carry a UUID and they
-    /// agree: a profile matched by name or mount path could be another iPod.
     func isMatchedByUUID(_ device: MountedDevice, _ profile: ExternalDeviceProfile) -> Bool {
-        guard let deviceUUID = device.volumeUUID, let profileUUID = profile.volumeUUID else { return false }
-        return deviceUUID == profileUUID
+        profile.isMatchedByUUID(device)
     }
 
     // MARK: - The write door

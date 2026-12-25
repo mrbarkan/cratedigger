@@ -69,6 +69,7 @@ extension LibraryViewModel {
 
     /// Called once from `init`: the pages follow whatever the app finds out.
     func wireDevicePages() {
+        devicePages.press = { [weak self] in self?.press($0) }
         let known = [
             $mountedDevices.map { _ in }.eraseToAnyPublisher(),
             $deviceFirmware.map { _ in }.eraseToAnyPublisher(),
@@ -82,6 +83,8 @@ extension LibraryViewModel {
             $deviceKeepWork.map { _ in }.eraseToAnyPublisher(),
             $devicePlays.map { _ in }.eraseToAnyPublisher(),
             $pendingIPodStep.map { _ in }.eraseToAnyPublisher(),
+            $syncQueueSummaries.map { _ in }.eraseToAnyPublisher(),
+            devicePages.noted.eraseToAnyPublisher(),
             NotificationCenter.default.publisher(for: PreferencesStore.deviceProfilesDidChange)
                 .map { _ in }.eraseToAnyPublisher(),
         ]
@@ -101,42 +104,80 @@ extension LibraryViewModel {
     }
 
     private func deviceOverviewValues(_ profile: ExternalDeviceProfile) -> DeviceOverviewValues {
-        let device = mountedDevice(forProfileID: profile.id)
-        let firmware = device.flatMap(firmware(for:))
-        let capabilities = device.map(capabilities(for:)) ?? []
-        let held = iPodHeldByFirmware
-        var facts = DeviceOverviewFacts(kind: profile.kind, deviceName: profile.name, isConnected: device != nil,
-                                        isMatchedByUUID: device.map { isMatchedByUUID($0, profile) } ?? false)
-        facts.lastSeen = devicePages.lastSeen(of: profile)
-        facts.firmwareActions = device.flatMap { firmwareActions(for: profile, on: $0) }
-        facts.firmwareRecord = firmwareStates[profile.id]?.currentRecord
-        facts.notes = device.flatMap { deviceNotes[$0.id] } ?? []
-        facts.stops = syncWork(for: profile).stops
-        facts.newPlays = devicePlays[profile.id]?.newPlays ?? 0
-        facts.preferences = profile.podBoxPreferences
-        facts.writesCoverJPG = profile.usesFolderCoverArt
-        facts.takesPlaylists = capabilities.contains(.playlistCatalog)
-        facts.takesArtistPictures = capabilities.contains(.centralPeopleArtwork)
-        facts.nextStep = pendingIPodStep[profile.id] == nil ? nil : PodBoxNextSteps.artCacheMenuPath
-        if let held, held.id == device?.id {
-            facts.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: isIPodSilent,
-                                                                isRestarting: firmwareRestart != nil)
-        }
-        let state = device == nil ? nil : firmwareStates[profile.id]
-        let found = DevicePageFacts(kind: profile.kind,
-                                    hasRockboxFolder: firmware != nil || state?.installs.isEmpty == false,
-                                    hasFirmwareCopy: state?.copies.isEmpty == false,
-                                    hasUnfinishedFirmware: state?.situation?.isUnfinished == true)
-        return DeviceOverviewValues(
-            profile: profile, facts: facts,
-            pageFacts: found.adding(facts.lastSeen, isLookedAt: facts.firmwareActions?.wasLookedAt == true))
+        knownDevices.values(of: profile, lastSeen: devicePages.lastSeen(of: profile))
     }
 
-    /// nil only until the firmware of a connected device was looked at.
-    private func firmwareActions(for profile: ExternalDeviceProfile, on device: MountedDevice) -> FirmwareActions? {
-        guard let look = firmwareLooks[profile.id] else { return nil }
-        return (firmwareStates[profile.id] ?? FirmwareState(installs: [], situation: look.situation))
-            .actions(passed: profile.podBoxPreferences.passedChecks, isMatchedByUUID: isMatchedByUUID(device, profile),
-                     isIPod: profile.kind == .rockboxIPod)
+    private var knownDevices: KnownDevices {
+        var known = KnownDevices()
+        for device in mountedDevices {
+            guard let profile = deviceProfile(for: device), known.mounted[profile.id] == nil else { continue }
+            known.mounted[profile.id] = device
+            known.capabilities[device.id] = capabilities(for: device)
+            known.songs[device.id] = deviceSongCount(device)
+            known.work[profile.id] = syncWork(for: profile)
+            known.queuedBytes[profile.id] = syncQueueSummaries[profile.id]?.transferBytes
+        }
+        known.firmware = deviceFirmware
+        known.firmwareStates = firmwareStates
+        known.firmwareLooks = firmwareLooks
+        known.notes = deviceNotes
+        known.nextSteps = pendingIPodStep
+        known.held = iPodHeldByFirmware.map {
+            ($0.id, FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
+        }
+        return known
+    }
+
+    // MARK: - What is noted for when it is away
+
+    /// After the look at its firmware, and again with PodBox's notes.
+    func noteConnection(profileID: UUID) {
+        note(profileID) { $0.connectionNote(of: $1, at: Date()) }
+    }
+
+    /// After its music was read or changed.
+    func noteMusic(on device: MountedDevice) {
+        refreshDevicePages()
+        guard let profileID = deviceProfile(for: device)?.id else { return }
+        note(profileID) { $0.musicNote(of: $1, at: Date()) }
+    }
+
+    func noteSpace(_ space: DeviceSpaceUse, profileID: UUID) {
+        note(profileID) { _, profile in
+            { $0.space = .init(space, at: Date(), volumeUUID: profile.volumeUUID) }
+        }
+    }
+
+    /// Also of a device that was unplugged during it.
+    func noteSyncEnd(_ end: DeviceLastSeen.SyncEnd, of device: MountedDevice) {
+        guard let profile = deviceProfile(for: device), profile.isMatchedByUUID(device) else { return }
+        devicePages.note(profile) { $0.lastSync = .init(end, at: Date(), volumeUUID: profile.volumeUUID) }
+    }
+
+    /// Never for a device that could be another one than the saved one.
+    private func note(_ profileID: UUID, _ make: (KnownDevices, ExternalDeviceProfile) -> KnownDevices.Note?) {
+        guard let device = mountedDevice(forProfileID: profileID), let profile = deviceProfile(for: device),
+              profile.isMatchedByUUID(device), let change = make(knownDevices, profile) else { return }
+        devicePages.note(profile, change)
+    }
+
+    // MARK: - What the keys of the Overview do
+
+    private func press(_ key: DeviceOverviewPress) {
+        guard let profileID = devicePages.overview?.profile.id else { return }
+        let device = mountedDevice(forProfileID: profileID)
+        switch key {
+        case .sendVideos: device.map(sendVideos(to:))
+        case .eject: if let device { ejectDevice(device) }
+        case .card(let action):
+            switch action {
+            case .openPage(let page): openDevicePage(page, profileID: profileID)
+            case .firmware(let action): openFirmwareSheet(action, profileID: profileID)
+            case .showFirmwareTry: openDevicePage(.firmware, profileID: profileID)
+            case .importPlays: importDevicePlays(profileID: profileID)
+            case .cleanUpMacFiles: if let device { cleanUpMacFiles(device: device, scope: nil) }
+            case .chooseRoot: chooseMountedRoot(profileID: profileID)
+            }
+        }
     }
 }

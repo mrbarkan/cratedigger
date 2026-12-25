@@ -253,7 +253,7 @@ public enum FirmwareText {
     }
 
     /// Of "2026-11-13".
-    private static func day(ofISO text: String) -> Date? {
+    static func day(ofISO text: String) -> Date? {
         ISO8601DateFormatter().date(from: text + "T00:00:00Z")
     }
 

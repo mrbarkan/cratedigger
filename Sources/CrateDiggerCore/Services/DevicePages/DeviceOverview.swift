@@ -62,15 +62,20 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     public var isConnected: Bool
     public var isMatchedByUUID: Bool
     public var lastSeen = DeviceLastSeen()
+    /// What the look at its firmware found. nil until then, and while it is away.
+    public var found: DeviceLastSeen.Connection?
+    /// On it now; nil until its music was read.
+    public var songs: Int?
     /// nil only until the firmware was looked at. A device without one, or
     /// that could not be listed, has `FirmwareActions` that say so.
     public var firmwareActions: FirmwareActions?
     /// The check of the firmware that is in use now.
     public var firmwareRecord: FirmwareCheckRecord?
     public var notes: [PodBoxNote] = []
-    /// Why a sync would remove nothing.
-    public var stops: [DeviceKeepRemovalStop] = []
-    public var newPlays = 0
+    /// What the next Sync would do.
+    public var work = DeviceSyncWork()
+    /// Of what was sent by hand and waits for it.
+    public var queuedBytes: Int64 = 0
     public var preferences = PodBoxPreferences()
     public var writesCoverJPG = false
     /// `DeviceCapabilities.playlistCatalog`.
@@ -89,7 +94,7 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
         self.isMatchedByUUID = isMatchedByUUID
     }
 
-    fileprivate var noun: String { kind == .rockboxIPod ? "iPod" : "device" }
+    var noun: String { kind == .rockboxIPod ? "iPod" : "device" }
 }
 
 /// The line on top of the Overview and the cards under it.
@@ -166,7 +171,7 @@ public struct DeviceOverview: Equatable, Sendable {
 
     private static func syncCannotRemove(_ facts: DeviceOverviewFacts) -> DeviceCard? {
         guard facts.isConnected else { return nil }
-        var stops = facts.stops
+        var stops = facts.work.stops
         // Also when no sync was compared, which is so with nothing ticked.
         if facts.preferences.keptListsAreIncomplete, !stops.contains(.ticksIncomplete) { stops.append(.ticksIncomplete) }
         // That has a card of its own.
@@ -232,9 +237,9 @@ public struct DeviceOverview: Equatable, Sendable {
     }
 
     private static func playsWaiting(_ facts: DeviceOverviewFacts) -> DeviceCard? {
-        guard facts.isConnected, facts.newPlays > 0 else { return nil }
+        guard facts.isConnected, facts.work.newPlays > 0 else { return nil }
         return DeviceCard(id: "playsWaiting", level: .playsWaiting, title: "Plays waiting",
-                          text: "\(DevicePlayText.amount(facts.newPlays, "new play")) waiting to be imported.",
+                          text: "\(DevicePlayText.amount(facts.work.newPlays, "new play")) waiting to be imported.",
                           key: "Import…", action: .importPlays, needsDevice: true)
     }
 

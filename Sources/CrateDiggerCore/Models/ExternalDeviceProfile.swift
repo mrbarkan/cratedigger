@@ -392,6 +392,13 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
+    /// True only when both the profile and the volume carry a UUID and they
+    /// agree: a profile matched by name or mount path could be another iPod.
+    public func isMatchedByUUID(_ device: MountedDevice) -> Bool {
+        guard let deviceUUID = device.volumeUUID, let volumeUUID else { return false }
+        return deviceUUID == volumeUUID
+    }
+
     /// The music directory a device profile points at, relative to the volume
     /// root. Shares `PathComponentSanitizer`'s rule with the conversion output
     /// path rather than carrying its own copy: two implementations of "clean a

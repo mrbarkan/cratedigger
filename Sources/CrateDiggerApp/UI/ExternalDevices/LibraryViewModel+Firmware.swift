@@ -103,6 +103,7 @@ extension LibraryViewModel {
             }
             if next != firmwareStates { firmwareStates = next }
             if outcomes != firmwareLooks { firmwareLooks = outcomes }
+            for profileID in outcomes.keys { noteConnection(profileID: profileID) }
             for (target, look) in zip(targets, looks) where next[target.profileID] != nil {
                 closeFirmwareRecord(device: target.device, profileID: target.profileID, look: look)
             }
@@ -201,8 +202,10 @@ extension LibraryViewModel {
         guard canGoOn() else { return }
         firmwareStates[profileID] = firmwareState(profileID: profileID, look: look)
         firmwareLooks[profileID] = FirmwareLookOutcome(situation: look.situation)
-        guard let live = look.installs.first(where: \.isLive) else { return }
-        if deviceFirmware[device.id] != live.firmware { deviceFirmware[device.id] = live.firmware }
+        let live = look.installs.first(where: \.isLive)
+        if let live, deviceFirmware[device.id] != live.firmware { deviceFirmware[device.id] = live.firmware }
+        noteConnection(profileID: profileID)
+        guard let live else { return }
         guard let source = live.updateSource, let target = live.firmware.build?.target else { return }
 
         let record: FirmwareCheckRecord?

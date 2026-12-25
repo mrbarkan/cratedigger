@@ -7,6 +7,8 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
     public let music: Int64
     public let spokenWord: Int64
     public let video: Int64
+    /// How many videos are on their shelves.
+    public let videos: Int
     /// Everything else in use: pictures, the player's own files, and what the
     /// file system loses to rounding.
     public let other: Int64
@@ -15,7 +17,8 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
     public var total: Int64 { music + spokenWord + video + other + free }
 
     /// `files`: the catalog's tracks with their sizes on the disk.
-    public init(files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64, capacity: Int64, free: Int64) {
+    public init(files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64, videos: Int,
+                capacity: Int64, free: Int64) {
         var music: Int64 = 0, spokenWord: Int64 = 0
         for file in files {
             if Self.isSpokenWord(file.track) { spokenWord += file.bytes } else { music += file.bytes }
@@ -23,6 +26,7 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
         self.music = music
         self.spokenWord = spokenWord
         video = videoBytes
+        self.videos = videos
         self.free = free
         other = max(0, capacity - free - music - spokenWord - videoBytes)
     }
@@ -38,11 +42,13 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
               let free = root.volumeFreeBytes else { return nil }
         let measured = measuredFiles(volumeRoot: root, catalog: catalog, isCancelled: isCancelled)
         guard !isCancelled() else { return nil }
-        return DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, capacity: Int64(capacity), free: free)
+        return DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, videos: measured.videos,
+                              capacity: Int64(capacity), free: free)
     }
 
     static func measuredFiles(volumeRoot: URL, catalog: [LoadedTrack],
-                              isCancelled: () -> Bool = { false }) -> (files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64) {
+                              isCancelled: () -> Bool = { false })
+        -> (files: [(track: LoadedTrack, bytes: Int64)], videoBytes: Int64, videos: Int) {
         var counted = Set<String>()
         func key(_ url: URL) -> String { DevicePlayResolver.plainPath(url).precomposedStringWithCanonicalMapping.lowercased() }
         let files = catalog.compactMap { track -> (track: LoadedTrack, bytes: Int64)? in
@@ -50,20 +56,25 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
             else { return nil }
             return (track, bytes)
         }
+        var videos = 0
         /// Everything on the video shelves, posters included, that is not a track.
         func bytes(in folder: URL) -> Int64 {
             (AppleDoubleSweeper.entryNames(inFolder: folder.path) ?? []).reduce(0) { sum, name in
                 guard !isCancelled() else { return sum }
                 let child = folder.appendingPathComponent(name)
                 switch entry(child) {
-                case .file(let size): return counted.contains(key(child)) ? sum : sum + size
+                case .file(let size):
+                    guard !counted.contains(key(child)) else { return sum }
+                    if VideoSourceInfo.fileExtensions.contains(child.pathExtension.lowercased()) { videos += 1 }
+                    return sum + size
                 case .folder: return sum + bytes(in: child)
                 case nil: return sum
                 }
             }
         }
         let shelves = [VideoDestination.moviesFolder, VideoDestination.tvFolder, VideoDestination.musicVideosFolder]
-        return (files, shelves.reduce(0) { $0 + bytes(in: volumeRoot.appendingPathComponent($1)) })
+        let videoBytes = shelves.reduce(0) { $0 + bytes(in: volumeRoot.appendingPathComponent($1)) }
+        return (files, videoBytes, videos)
     }
 
     private enum Entry {

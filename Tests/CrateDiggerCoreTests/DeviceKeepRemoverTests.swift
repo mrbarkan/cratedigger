@@ -381,7 +381,9 @@ final class DeviceKeepRemoverTests: XCTestCase {
                        keepSong(iPod.root.path + "/Music/Books/book.m4b", "Book"),
                        keepSong(iPod.root.path + "/Music/gone.mp3", "Gone")]
         let measured = DeviceSpaceUse.measuredFiles(volumeRoot: iPod.root, catalog: catalog)
-        let use = DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, capacity: 2000, free: 1000)
+        let use = DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, videos: measured.videos,
+                                 capacity: 2000, free: 1000)
+        XCTAssertEqual(use.videos, 2, "the poster is none")
         XCTAssertEqual([use.music, use.spokenWord, use.video, use.other, use.free], [100, 200, 440, 260, 1000])
         XCTAssertEqual(use.total, 2000)
         XCTAssertNotNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: catalog))

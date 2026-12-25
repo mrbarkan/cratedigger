@@ -1,3 +1,4 @@
+import Combine
 import CrateDiggerCore
 import Foundation
 
@@ -11,6 +12,17 @@ struct DeviceOverviewValues: Equatable {
     /// Which pages the device has, whether they are built or not.
     let pages: [DevicePage]
     let overview: DeviceOverview
+    let glance: DeviceGlance
+    /// nil while there is no telling: away, or held.
+    let nextSync: DeviceNextSync?
+
+    /// Send Videos… and Eject.
+    var canUseDevice: Bool { isConnected && !isHeld }
+
+    /// The card has a key and it can be pressed.
+    func isLive(_ card: DeviceCard) -> Bool {
+        card.action != nil && !isHeld && (isConnected || !card.needsDevice)
+    }
 
     init(profile: ExternalDeviceProfile, facts: DeviceOverviewFacts, pageFacts: DevicePageFacts) {
         self.init(profile: profile, facts: facts, pageFacts: pageFacts, overview: DeviceOverview(facts))
@@ -23,7 +35,15 @@ struct DeviceOverviewValues: Equatable {
         isHeld = facts.firmwareHoldLine != nil
         pages = DevicePages.pages(pageFacts)
         self.overview = overview
+        glance = DeviceGlance(facts)
+        nextSync = DeviceNextSync(facts)
     }
+}
+
+/// What a key on the Overview does.
+enum DeviceOverviewPress: Equatable {
+    case card(DeviceCard.Action)
+    case sendVideos, eject
 }
 
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
@@ -43,6 +63,15 @@ final class DevicePagesModel: ObservableObject {
     #else
     private let built = DevicePages.built
     #endif
+
+    /// Does what a key asks for, for the device on screen. The pages do not see
+    /// `LibraryViewModel`.
+    var press: (DeviceOverviewPress) -> Void = { _ in }
+
+    /// Something was noted, so what is shown may have changed.
+    let noted = PassthroughSubject<Void, Never>()
+    private var noting: Task<Void, Never>?
+    private var forgotten: Set<UUID> = []
 
     private let lastSeenStore: DeviceLastSeenStore
     /// Read once for each device chosen.
@@ -85,7 +114,29 @@ final class DevicePagesModel: ObservableObject {
         return seen
     }
 
+    /// Keeps something on the Mac for when the device is away. Off the main
+    /// actor, one note after another.
+    func note(_ profile: ExternalDeviceProfile, _ change: @escaping KnownDevices.Note) {
+        let store = lastSeenStore, earlier = noting
+        noting = Task {
+            await earlier?.value
+            guard !forgotten.contains(profile.id) else { return }
+            let seen = await Task.detached(priority: .utility) {
+                store.update(profileID: profile.id, volumeUUID: profile.volumeUUID, change)
+            }.value
+            guard !forgotten.contains(profile.id) else { return store.remove(profileID: profile.id) }
+            if let lastSeen, lastSeen.profileID == profile.id, lastSeen.volumeUUID == profile.volumeUUID {
+                self.lastSeen = (profile.id, profile.volumeUUID, seen)
+            }
+            noted.send()
+        }
+    }
+
+    /// Once everything noted so far is kept.
+    func notesWritten() async { await noting?.value }
+
     func forget(profileID: UUID) {
+        forgotten.insert(profileID)
         state.forget(profileID: profileID)
         lastSeenStore.remove(profileID: profileID)
         lastSeen = nil

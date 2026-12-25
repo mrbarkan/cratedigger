@@ -123,6 +123,8 @@ public struct PodBoxConfig: Equatable, Sendable {
     ]
 
     private let values: [String: String]
+    /// Those that came from the player's own files, not from the defaults.
+    public let fromFiles: [String: String]
     /// `config.cfg` is there but could not be read: what the owner set is
     /// unknown, and the values here are mostly PodBox's defaults. Say
     /// nothing about how the player is set.
@@ -132,13 +134,14 @@ public struct PodBoxConfig: Equatable, Sendable {
     /// that does and could not be read.
     public init(defaultConfig: String?, config: String?, fixed: String? = nil, isUnreadable: Bool = false) {
         self.isUnreadable = isUnreadable
-        var merged = Self.defaults
+        var fromFiles: [String: String] = [:]
         for text in [isUnreadable ? nil : config ?? defaultConfig, fixed].compactMap({ $0 }) {
             for (name, value) in DeviceFirmwareProbe.configLines(text) where Self.accepts(value, for: name) {
-                merged[name] = value
+                fromFiles[name] = value
             }
         }
-        values = merged
+        self.fromFiles = fromFiles
+        values = Self.defaults.merging(fromFiles) { _, set in set }
     }
 
     /// The player leaves an on/off setting as it was when a line gives it

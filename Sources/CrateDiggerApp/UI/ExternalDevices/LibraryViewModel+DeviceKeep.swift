@@ -183,9 +183,12 @@ extension LibraryViewModel {
         guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, !isLeftAloneForDiskMode(device),
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
         let volume = device.volumeURL
-        return await quietDeviceRead {
+        let space = await quietDeviceRead {
             DeviceSpaceUse.measure(volumeRoot: volume, catalog: catalog, isCancelled: { Task.isCancelled })
         }
+        // Another iPod may have come to its place meanwhile.
+        if let space, mountedDevice(forProfileID: profileID) == device { noteSpace(space, profileID: profileID) }
+        return space
     }
 
     /// Every artist in the library as the browser names them, for the ticks.

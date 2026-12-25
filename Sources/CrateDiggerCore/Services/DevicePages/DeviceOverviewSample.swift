@@ -13,23 +13,37 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
                                         deviceName: self == .notAnIPod ? "Demo card" : "Demo iPod",
                                         isConnected: !isAway, isMatchedByUUID: self != .everything)
         facts.firmwareActions = Self.firmware(of: facts, situation: .init(hasLive: true))
+        facts.preferences.keptArtists = (1...12).map { "Artist \($0)" }
+        facts.preferences.passedChecks = [DeviceKeepPlanner.m15Check]
+        if !isAway {
+            facts.songs = 3_862
+            facts.lastSeen.space = .init(DeviceSpaceUse(files: [], videoBytes: 6_100_000_000, videos: 14,
+                                                        capacity: 191_000_000_000, free: 160_000_000_000),
+                                         at: Self.day, volumeUUID: nil)
+            facts.work.comparedRules = facts.preferences.keepRules
+            facts.work.toAdd = 46
+            facts.work.toRemove = 12
+            facts.work.bytesToAdd = 412_000_000
+        }
+        if !isAway, self != .notAnIPod { facts.found = Self.connection(notes: []) }
         switch self {
         case .fine, .neverSeen, .notAnIPod:
             break
         case .held:
             facts.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
         case .unplugged:
-            facts.lastSeen.connected = .init(
-                .init(model: "iPod Video", firmwareName: "PodBox", firmwareBuildDay: "2026-11-13", otherFirmwares: [],
-                      hasRockboxFolder: true, hasFirmwareCopy: false, hasUnfinishedFirmware: false, videoLimit: nil,
-                      notes: [Self.playLogOff]),
-                at: Date(timeIntervalSince1970: 1_798_113_600), volumeUUID: nil)
+            facts.lastSeen.connected = .init(Self.connection(notes: [Self.playLogOff]), at: Self.day, volumeUUID: nil)
+            facts.lastSeen.music = .init(.init(songs: 3_862, lists: 12), at: Self.day.addingTimeInterval(-4 * 86_400),
+                                         volumeUUID: nil)
         case .everything:
-            facts.stops = [.libraryDisconnected, .ticksIncomplete]
+            facts.work.stops = [.libraryDisconnected, .ticksIncomplete]
             facts.notes = [Self.playLogOff]
-            facts.newPlays = 84
+            facts.work.newPlays = 84
             facts.takesArtistPictures = true
             facts.preferences.artistPictures = .artworkFolder
+            facts.work.toRemove = 0
+            facts.work.queued = 3
+            facts.queuedBytes = 21_000_000
             facts.nextStep = PodBoxNextSteps.artCacheMenuPath
         }
         return facts
@@ -47,6 +61,13 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
         return DeviceOverview(cutOff, newer)
     }
 
+    private static let day = Date(timeIntervalSince1970: 1_798_113_600)
+
+    private static func connection(notes: [PodBoxNote]) -> DeviceLastSeen.Connection {
+        .init(installs: [install], firmware: nil, hasFirmwareCopy: false, situation: .decide(.init(hasLive: true), record: nil),
+              notes: notes)
+    }
+
     private static let playLogOff = PodBoxNote(kind: .playLogOff, text: "This player keeps no log of what you play.",
                                                menuPath: "Settings ▸ Playback Settings ▸ Logging")
 
@@ -57,10 +78,10 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
         receipt: nil)
 
     private static let newerBuild = FirmwareCheckRecord(
-        checkedAt: Date(timeIntervalSince1970: 1_798_113_600), installKey: install.installKey, answer: .newer,
+        checkedAt: day, installKey: install.installKey, answer: .newer,
         release: FirmwareRelease(sourceID: "podbox", title: "Latest build", tag: "latest", notes: "",
                                  assetName: "rockbox.zip", assetURL: URL(fileURLWithPath: "/rockbox.zip"), size: 0,
-                                 sha256: nil, fileDate: Date(timeIntervalSince1970: 1_798_113_600)))
+                                 sha256: nil, fileDate: day))
 
     private static func firmware(of facts: DeviceOverviewFacts, situation: FirmwareSituation.Found,
                                  record: FirmwareCheckRecord? = nil) -> FirmwareActions {

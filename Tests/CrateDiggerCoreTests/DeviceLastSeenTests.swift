@@ -33,8 +33,8 @@ final class DeviceLastSeenTests: XCTestCase {
         var seen = DeviceLastSeen()
         seen.connected = .init(connection, at: monday, volumeUUID: "DISK-A")
         seen.settings = .init(["volume limit": "-6"], at: monday, volumeUUID: "DISK-A")
-        seen.music = .init(.init(songs: 1_200, videos: 3, lists: 4), at: monday, volumeUUID: "DISK-A")
-        seen.space = .init(DeviceSpaceUse(files: [], videoBytes: 10, capacity: 100, free: 40),
+        seen.music = .init(.init(songs: 1_200, lists: 4), at: monday, volumeUUID: "DISK-A")
+        seen.space = .init(DeviceSpaceUse(files: [], videoBytes: 10, videos: 3, capacity: 100, free: 40),
                            at: monday, volumeUUID: "DISK-A")
         seen.lastSync = .init(.init(outcome: .stopped, added: 5, removed: 2), at: monday, volumeUUID: "DISK-A")
         return seen
@@ -54,7 +54,7 @@ final class DeviceLastSeenTests: XCTestCase {
     func testEachPartKeepsItsOwnDate() {
         store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
         store.update(profileID: id, volumeUUID: "DISK-A") {
-            $0.music = .init(.init(songs: 1_300, videos: 3, lists: 4), at: self.tuesday, volumeUUID: "DISK-A")
+            $0.music = .init(.init(songs: 1_300, lists: 4), at: self.tuesday, volumeUUID: "DISK-A")
         }
         let seen = store.load(profileID: id, volumeUUID: "DISK-A")
         XCTAssertEqual(seen.music?.at, tuesday)
@@ -129,7 +129,7 @@ final class DeviceLastSeenTests: XCTestCase {
         XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-B"), DeviceLastSeen())
         XCTAssertEqual(store.load(profileID: id, volumeUUID: nil), DeviceLastSeen())
 
-        let music = DeviceLastSeen.Dated(DeviceLastSeen.Music(songs: 1, videos: 0, lists: 0), at: tuesday,
+        let music = DeviceLastSeen.Dated(DeviceLastSeen.Music(songs: 1, lists: 0), at: tuesday,
                                          volumeUUID: "DISK-B")
         var expected = DeviceLastSeen()
         expected.music = music
@@ -140,7 +140,7 @@ final class DeviceLastSeenTests: XCTestCase {
 
     func testAnotherDisksPartsAreForgotten() {
         var seen = full()
-        seen.music = .init(.init(songs: 1, videos: 0, lists: 0), at: monday, volumeUUID: "DISK-B")
+        seen.music = .init(.init(songs: 1, lists: 0), at: monday, volumeUUID: "DISK-B")
         seen.space?.volumeUUID = nil
         var forNewDisk = seen
         forNewDisk.forget(exceptVolume: "DISK-B")

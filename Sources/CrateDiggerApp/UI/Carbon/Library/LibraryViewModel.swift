@@ -2981,7 +2981,7 @@ final class LibraryViewModel: ObservableObject {
             return newer ?? scanned
         }
         let built = buildIndex(scanned)
-        deviceIndexCache[volumePath] = built
+        keepDeviceIndex(built, of: device)
         if case .device(let current) = currentSource, current == volumePath {
             adoptDeviceIndex(built)
         }
@@ -3039,7 +3039,7 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         let built = buildIndex(patched)
-        deviceIndexCache[volumePath] = built
+        keepDeviceIndex(built, of: device)
         if browsing { adoptDeviceIndex(built) }
     }
 
@@ -3078,7 +3078,7 @@ final class LibraryViewModel: ObservableObject {
         if !forceRescan, let saved = deviceCatalogs.load(key: key),
            DeviceCatalogStore.describes(saved, deviceAt: device.volumeURL) {
             let built = buildIndex(saved)
-            deviceIndexCache[volumePath] = built
+            keepDeviceIndex(built, of: device)
             oledView = .scan
             adoptDeviceIndex(built)
             return
@@ -3122,7 +3122,7 @@ final class LibraryViewModel: ObservableObject {
                 // cached: `currentDeviceCatalog` would save a cached index as
                 // the catalog, and this walk may predate the write that
                 // refused it. The next browse or transfer walks again.
-                self.deviceIndexCache[volumePath] = (saved || newer != nil) ? built : nil
+                self.keepDeviceIndex(saved || newer != nil ? built : nil, of: device)
                 self.scanProgress = .idle
                 self.endBusyJob(busyJob, .completed)
                 self.refreshDeviceKeep(readingDevices: true)
@@ -3146,6 +3146,19 @@ final class LibraryViewModel: ObservableObject {
         let queued = entries.map(\.track).filter { !cachedPaths.contains($0.track.fileURL.path) }
         adoptDeviceIndex(buildIndex(cached + queued))
         oledView = .devices
+    }
+
+    /// What is on a device was read: the pages show it, and note it for when it
+    /// is away. Not once another device may be at its path.
+    private func keepDeviceIndex(_ built: LibraryIndex?, of device: MountedDevice) {
+        guard mountedDevices.contains(device) else { return }
+        deviceIndexCache[device.volumeURL.path] = built
+        noteMusic(on: device)
+    }
+
+    /// How many songs are on a mounted device; nil until they were read.
+    func deviceSongCount(_ device: MountedDevice) -> Int? {
+        deviceIndexCache[device.volumeURL.path]?.allTracks.count
     }
 
     private func adoptDeviceIndex(_ built: LibraryIndex) {

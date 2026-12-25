@@ -95,7 +95,7 @@ final class DeviceOverviewTests: XCTestCase {
 
     func testSyncThatCannotRemoveGivesTheFirstReasonAndCountsTheOthers() throws {
         var facts = facts()
-        facts.stops = [.libraryDisconnected]
+        facts.work.stops = [.libraryDisconnected]
         let first = DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD")
         var card = try onlyCard(facts)
         XCTAssertEqual(card.level, .syncCannotRemove)
@@ -103,10 +103,10 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.key, "Open Music")
         XCTAssertEqual(card.action, .openPage(.music))
 
-        facts.stops = [.libraryDisconnected, .catalogOutOfDate]
+        facts.work.stops = [.libraryDisconnected, .catalogOutOfDate]
         card = try onlyCard(facts)
         XCTAssertEqual(card.text, first + " There is 1 more reason.")
-        facts.stops = [.libraryDisconnected, .catalogOutOfDate, .ticksIncomplete]
+        facts.work.stops = [.libraryDisconnected, .catalogOutOfDate, .ticksIncomplete]
         card = try onlyCard(facts)
         XCTAssertEqual(card.text, first + " There are 2 more reasons.")
     }
@@ -126,9 +126,9 @@ final class DeviceOverviewTests: XCTestCase {
         facts.preferences.passedChecks = [DeviceKeepPlanner.m15Check]
         XCTAssertEqual(try onlyCard(facts), card)
 
-        facts.stops = [.ticksIncomplete]
+        facts.work.stops = [.ticksIncomplete]
         XCTAssertEqual(try onlyCard(facts), card, "said once")
-        facts.stops = [.libraryDisconnected]
+        facts.work.stops = [.libraryDisconnected]
         XCTAssertTrue(try onlyCard(facts).text.hasSuffix(" There is 1 more reason."))
         facts.isConnected = false
         XCTAssertEqual(cards(facts), [])
@@ -208,14 +208,14 @@ final class DeviceOverviewTests: XCTestCase {
 
     func testPlaysWaiting() throws {
         var facts = facts()
-        facts.newPlays = 1
+        facts.work.newPlays = 1
         var card = try onlyCard(facts)
         XCTAssertEqual(card.level, .playsWaiting)
         XCTAssertEqual(card.text, "1 new play waiting to be imported.")
         XCTAssertEqual(card.key, "Import…")
         XCTAssertEqual(card.action, .importPlays)
         XCTAssertTrue(card.needsDevice)
-        facts.newPlays = 38
+        facts.work.newPlays = 38
         card = try onlyCard(facts)
         XCTAssertEqual(card.text, "38 new plays waiting to be imported.")
     }
@@ -269,9 +269,9 @@ final class DeviceOverviewTests: XCTestCase {
         facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
         facts.preferences.artistPictures = .artworkFolder
         facts.takesArtistPictures = true
-        facts.newPlays = 3
+        facts.work.newPlays = 3
         facts.notes = [note(.musicNotScanned), note(.pathTooLong), note(.playLogOff)]
-        facts.stops = [.libraryDisconnected]
+        facts.work.stops = [.libraryDisconnected]
         return facts
     }
 
@@ -307,10 +307,10 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(pages { firmware(&$0) }, [.overview, .firmware])
         XCTAssertEqual(pages { firmware(&$0, passed: []) }, [.overview, .firmware])
         XCTAssertEqual(DeviceOverview(facts(matched: false)).waitingPages, [.overview, .setup])
-        XCTAssertEqual(pages { $0.stops = [.libraryDisconnected] }, [.overview, .music])
+        XCTAssertEqual(pages { $0.work.stops = [.libraryDisconnected] }, [.overview, .music])
         XCTAssertEqual(pages { $0.notes = [note(.macFiles)] }, [.overview, .setup])
         XCTAssertEqual(pages { $0.notes = [note(.playLogOff)] }, [.overview, .settings])
-        XCTAssertEqual(pages { $0.newPlays = 2 }, [.overview, .music])
+        XCTAssertEqual(pages { $0.work.newPlays = 2 }, [.overview, .music])
         XCTAssertEqual(pages { $0.nextStep = PodBoxNextSteps.artCacheMenuPath }, [.overview, .artwork])
         XCTAssertEqual(pages {
             $0.takesArtistPictures = true
@@ -333,20 +333,20 @@ final class DeviceOverviewTests: XCTestCase {
         var cut = facts()
         firmware(&cut, answer: .upToDate, situation: cutOff)
         var stopped = facts()
-        stopped.stops = [.libraryDisconnected]
+        stopped.work.stops = [.libraryDisconnected]
         var noted = facts()
         noted.notes = [note(.playLogOff)]
         for facts in [cut, facts(matched: false), stopped, noted] {
             XCTAssertEqual(DeviceOverview(facts).line, "1 thing on your iPod needs you.")
         }
-        noted.stops = [.libraryDisconnected]
-        noted.newPlays = 2
+        noted.work.stops = [.libraryDisconnected]
+        noted.work.newPlays = 2
         XCTAssertEqual(DeviceOverview(noted).line, "2 things on your iPod need you.")
     }
 
     func testWhatCanWaitLeavesTheIPodFine() {
         var facts = facts()
-        facts.newPlays = 2
+        facts.work.newPlays = 2
         XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine. 1 thing is waiting.")
         firmware(&facts)
         XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine. 2 things are waiting.")
@@ -358,10 +358,10 @@ final class DeviceOverviewTests: XCTestCase {
         var facts = facts()
         facts.firmwareActions = nil
         XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your iPod.")
-        facts.newPlays = 2
+        facts.work.newPlays = 2
         XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your iPod. 1 thing is waiting.")
         facts.kind = .sdCard
-        facts.newPlays = 0
+        facts.work.newPlays = 0
         XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your device.")
     }
 
@@ -371,7 +371,7 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger could not look at the firmware folders on this iPod. "
                        + "Disconnect it and connect it again.")
         XCTAssertEqual(cards(facts), [])
-        facts.newPlays = 2
+        facts.work.newPlays = 2
         XCTAssertTrue(DeviceOverview(facts).line.hasSuffix(" connect it again. 1 thing is waiting."))
     }
 
@@ -401,7 +401,7 @@ final class DeviceOverviewTests: XCTestCase {
         var facts = facts()
         firmware(&facts, installs: [], copies: [.make()], situation: .empty)
         XCTAssertEqual(DeviceOverview(facts).line, "This iPod has no Rockbox or PodBox in place. Nothing is waiting.")
-        facts.newPlays = 1
+        facts.work.newPlays = 1
         XCTAssertEqual(DeviceOverview(facts).line, "This iPod has no Rockbox or PodBox in place. 1 thing is waiting.")
         // Any other device needs none.
         facts = self.facts(kind: .sdCard)
@@ -442,7 +442,7 @@ final class DeviceOverviewTests: XCTestCase {
         var facts = facts(matched: false, kind: .directFilePlayer)
         facts.takesPlaylists = true
         facts.takesArtistPictures = true
-        facts.newPlays = 1
+        facts.work.newPlays = 1
         facts.nextStep = "Settings"
         facts.preferences.artistPictures = .artworkFolder
         facts.preferences.keptArtists = ["Air"]
@@ -511,9 +511,9 @@ final class DeviceOverviewTests: XCTestCase {
 
     func testKnownOnlyByNameIsSaidOnce() {
         var facts = facts(matched: false)
-        facts.stops = [.notMatchedByVolumeID]
+        facts.work.stops = [.notMatchedByVolumeID]
         XCTAssertEqual(DeviceOverview(facts).cards.map(\.level), [.knownByName])
-        facts.stops = [.notMatchedByVolumeID, .libraryDisconnected]
+        facts.work.stops = [.notMatchedByVolumeID, .libraryDisconnected]
         XCTAssertEqual(DeviceOverview(facts).cards.map(\.level), [.knownByName, .syncCannotRemove])
     }
 }

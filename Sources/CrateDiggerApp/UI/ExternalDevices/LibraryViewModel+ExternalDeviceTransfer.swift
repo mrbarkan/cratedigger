@@ -455,14 +455,43 @@ extension LibraryViewModel {
         // saved, and the caller says so and writes nothing.
         if let uuid, let known = profile.volumeUUID, uuid != known { return chosen }
         guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else { return chosen }
+        guard let saved = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: uuid, of: profile,
+                                                presentingFrom: host) else { return nil }
+        profile = saved
+        return chosen
+    }
+
+    /// Choose… on the device pages: the owner says where the device is. Only
+    /// their preferences change.
+    @MainActor
+    func chooseMountedRoot(profileID: UUID) {
+        guard let host = presentationHostViewController,
+              let asked = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
+        Task { @MainActor in
+            guard let chosen = await promptForMountedDeviceRoot(profileName: asked.name, presentingFrom: host),
+                  let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
+            guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Choose where it is") }
+            guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else {
+                appAlert = .error(title: "CrateDigger cannot keep that folder",
+                                  message: "Nothing was changed. Check that \(profile.name) is still connected and choose it again.")
+                return
+            }
+            _ = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: DeviceFileExecutor.systemVolumeUUID(chosen),
+                                      of: profile, presentingFrom: host)
+        }
+    }
+
+    /// Asks first when the new place loses something. nil when the owner says
+    /// no, or the device was removed meanwhile.
+    @MainActor
+    private func saveMountedRoot(_ chosen: URL, bookmark: Data, volumeUUID uuid: String?, of profile: ExternalDeviceProfile,
+                                 presentingFrom host: NSViewController) async -> ExternalDeviceProfile? {
         if let question = Self.newDiskQuestion(for: profile, volumeUUID: uuid) {
             guard await confirmNewDisk(question, presentingFrom: host) else { return nil }
         }
-        guard let saved = prefs.changeExternalDeviceProfile(profile.id, {
+        return prefs.changeExternalDeviceProfile(profile.id) {
             $0.bind(bookmark: bookmark, path: chosen.path, volumeUUID: uuid)
-        }) else { return nil }
-        profile = saved
-        return chosen
+        }
     }
 
     /// Asked before a place is taken that forgets what was tried or the disk's

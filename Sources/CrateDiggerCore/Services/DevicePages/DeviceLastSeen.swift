@@ -42,6 +42,20 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
             self.notes = notes
         }
 
+        /// `installs`: all on the device. `firmware`: what the probe read, for
+        /// a device whose folders are no installs.
+        public init(installs: [FirmwareInstall], firmware: DeviceFirmware?, hasFirmwareCopy: Bool,
+                    situation: FirmwareSituation, notes: [PodBoxNote]) {
+            let live = installs.first(where: \.isLive)
+            let running = live?.firmware ?? firmware
+            let day = live?.firmware.build?.buildDay
+            self.init(model: running?.modelName, firmwareName: live.map { day == nil ? FirmwareText.name(of: $0) : $0.title },
+                      firmwareBuildDay: day, otherFirmwares: installs.filter { !$0.isLive }.map(FirmwareText.name(of:)),
+                      hasRockboxFolder: running != nil || !installs.isEmpty, hasFirmwareCopy: hasFirmwareCopy,
+                      hasUnfinishedFirmware: situation.isUnfinished,
+                      videoLimit: DeviceFirmware.videoNotice(for: running), notes: notes)
+        }
+
         /// A kind of note another build knows does not take the rest with it.
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -58,11 +72,11 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
     }
 
     public struct Music: Codable, Equatable, Sendable {
-        public var songs, videos, lists: Int
+        /// Videos are counted with the space they take.
+        public var songs, lists: Int
 
-        public init(songs: Int, videos: Int, lists: Int) {
+        public init(songs: Int, lists: Int) {
             self.songs = songs
-            self.videos = videos
             self.lists = lists
         }
     }
@@ -78,6 +92,12 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
             self.outcome = outcome
             self.added = added
             self.removed = removed
+        }
+
+        /// Of a sync that got as far as writing.
+        public init(wasCancelled: Bool, failed: Int, added: Int, removed: Int) {
+            let hasFailed = failed > 0 && added + removed == 0
+            self.init(outcome: wasCancelled ? .stopped : hasFailed ? .failed : .finished, added: added, removed: removed)
         }
     }
 

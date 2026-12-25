@@ -585,6 +585,7 @@ extension LibraryViewModel {
             }
             guard mountedDevices.contains(where: { $0.id == device.id }) else { return }
             if deviceNotes[device.id] != notes { deviceNotes[device.id] = notes }
+            noteConnection(profileID: profile.id)
         }
     }
 }
