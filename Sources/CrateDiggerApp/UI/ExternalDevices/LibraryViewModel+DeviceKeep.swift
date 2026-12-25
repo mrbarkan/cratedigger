@@ -64,7 +64,8 @@ extension LibraryViewModel {
         let generation = deviceKeepGeneration
         if readingDevices { deviceKeepListings = [:] }
         let ticked = mountedDevices.compactMap { device -> (device: MountedDevice, profile: ExternalDeviceProfile)? in
-            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty else { return nil }
+            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty,
+                  !isInDiskMode(device) else { return nil }
             return (device, profile)
         }
         guard !ticked.isEmpty else {

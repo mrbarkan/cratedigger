@@ -440,20 +440,24 @@ extension LibraryViewModel {
             await iPodAnswer?.value
             guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
             await stopQuietDeviceReads()
-            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
-                do {
-                    try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-                    return nil
-                } catch {
-                    return error.localizedDescription
-                }
-            }.value
+            let failure = await Task.detached(priority: .userInitiated) { Self.unmountAndEject(volume) }.value
             if let failure {
                 appAlert = .error(title: "Couldn't eject \(device.name)", message: failure)
                 refreshDeviceKeep()   // still here, and its comparison was stopped
             } else {
                 showOLEDNotice("EJECTED")
             }
+        }
+    }
+
+    /// nil when it was ejected, else the system's own words. Blocks for as long
+    /// as the disk takes, so never on the main thread.
+    nonisolated static func unmountAndEject(_ volume: URL) -> String? {
+        do {
+            try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 }

@@ -102,6 +102,9 @@ struct FirmwareSection: View {
                     }
                 }
             }
+            if let tryAnother = actions.tryAnother {
+                LabeledContent("Other firmwares") { button(tryAnother) }
+            }
         }
         // Folder sizes are walked only while the section is on screen.
         .task(id: state.installs.map(\.installKey) + ["\(state.sizes.count)"]) {

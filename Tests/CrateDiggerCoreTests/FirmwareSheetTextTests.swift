@@ -495,5 +495,7 @@ final class FirmwareSheetTextTests: XCTestCase {
     func testThePaneSaysWhatToDoWithTheCable() {
         XCTAssertEqual(FirmwareSheetText.paneLine(isSilent: false), "Keep it plugged in")
         XCTAssertTrue(FirmwareSheetText.paneLine(isSilent: true).hasPrefix("Unplug it"))
+        XCTAssertFalse(FirmwareSheetText.paneLine(isSilent: false, isRestarting: true).contains("plugged"),
+                       "it may be anywhere while it is restarted")
     }
 }

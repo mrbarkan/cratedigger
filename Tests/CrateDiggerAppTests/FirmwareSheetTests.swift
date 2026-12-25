@@ -25,19 +25,24 @@ final class FirmwareSheetTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: iPod) }
 
     private func sheet(_ action: FirmwareAction,
-                       readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil) throws -> FirmwareSheetModel {
+                       readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil,
+                       readRelease: ((FirmwareSource, String) async throws -> FirmwareRelease)? = nil) throws -> FirmwareSheetModel {
         let state = FirmwareState(
             installs: FirmwareInstallFinder.installs(volumeRoot: iPod),
             situation: .decide(try FirmwareSituation.look(volumeRoot: iPod), record: nil))
         XCTAssertEqual(state.installs.count, 2)
         return FirmwareSheetModel(library: nil, profileID: UUID(), deviceName: "IPOD", state: state, action: action,
-                                  readOffer: readOffer)
+                                  readOffer: readOffer, readRelease: readRelease)
+    }
+
+    private func release(of source: FirmwareSource, sha256: String = String(repeating: "ab", count: 32)) throws -> FirmwareRelease {
+        let json = #"{"name":"Latest","tag_name":"latest","body":"- One\n- Two","assets":[{"name":"\#(source.assetNames["ipodvideo"]![0])","browser_download_url":"https://github.com/a/b.zip","size":5,"digest":"sha256:\#(sha256)","updated_at":"2026-12-23T10:00:00Z"}]}"#
+        return try FirmwareRelease.parse(Data(json.utf8), source: source, target: "ipodvideo")
     }
 
     private func offer(parkedAs parked: String? = nil) throws -> FirmwareOffer {
         let source = try XCTUnwrap(FirmwareCatalogue.source(id: "podbox"))
-        let json = #"{"name":"Latest","tag_name":"latest","body":"- One\n- Two","assets":[{"name":"\#(source.assetNames["ipodvideo"]![0])","browser_download_url":"https://github.com/a/b.zip","size":5,"digest":"sha256:\#(String(repeating: "ab", count: 32))","updated_at":"2026-12-23T10:00:00Z"}]}"#
-        let release = try FirmwareRelease.parse(Data(json.utf8), source: source, target: "ipodvideo")
+        let release = try release(of: source)
         try FileManager.default.createDirectory(at: iPod.appendingPathComponent(".rockbox/themes"), withIntermediateDirectories: true)
         try Data().write(to: iPod.appendingPathComponent(".rockbox/themes/Jive.cfg"))
         try Data("a: b\n".utf8).write(to: iPod.appendingPathComponent(".rockbox/config.cfg"))
@@ -97,7 +102,68 @@ final class FirmwareSheetTests: XCTestCase {
                 wasWithoutLive: false, removable: [parked]))), on: "IPOD", before: "PodBox of 13 Nov 2026")
         }
         try add("failed", .update) { $0.end(.failure(CancellationError()), on: "IPOD", before: nil) }
+        for (name, sheet) in [("1 try", try sheet(.tryAnother)), ("2 try read", try triedAnother()),
+                              ("3 ejecting", try inDiskMode()), ("4 waiting", try inDiskMode { $0.ejected() }),
+                              ("5 podbox again", try inDiskMode { $0.ejected(); $0.see(nil); $0.see(self.podBox(2)) }),
+                              ("6 not ejected", try inDiskMode { $0.ejectFailed("It is in use.") }),
+                              ("7 ready", try inDiskMode(change: ready))] { all.append((name, sheet)) }
+        let refused = flow(.prepareSwitch(parked)) {
+            $0.end(.success(.prepared([])), on: "IPOD", before: nil)
+            $0.refuse("Another job is still running. Try again once it has finished.")
+        }
+        let busy = try sheet(.switchTo(parked))
+        busy.debugShow(refused, wait: wait(ready))
+        all.append(("8 refused", busy))
         return all
+    }
+
+    /// Try Another with one project that answered, one that did not, one whose
+    /// release is still read, and a zip that is none.
+    private func triedAnother() throws -> FirmwareSheetModel {
+        let known = try release(of: try XCTUnwrap(FirmwareCatalogue.source(id: "rockpod")))
+        let sheet = try sheet(.tryAnother) { source, _ in
+            switch source.id {
+            case "rockpod": return known
+            case "rockwheel": throw FirmwareFetchError.offline
+            default:
+                try await Task.sleep(for: .seconds(5))
+                throw FirmwareFetchError.unreachable
+            }
+        }
+        sheet.load()
+        let file = iPod.appendingPathComponent("holiday pictures.zip")
+        try Data("no zip".utf8).write(to: file)
+        sheet.pick(file)
+        spin { !(sheet.answers["rockpod"].map { $0 == .reading } ?? true) && sheet.answers["rockwheel"] != .reading
+            && sheet.zip != .reading(file.lastPathComponent) }
+        return sheet
+    }
+
+    private func spin(until isDone: () -> Bool) {
+        for _ in 0 ..< 400 where !isDone() { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+    }
+
+    private func podBox(_ device: UInt64) -> FirmwareUSBSighting {
+        FirmwareUSBSighting(device: device, product: "PodBox media player", vendor: "PodBox")
+    }
+
+    private func ready(_ wait: inout FirmwareDiskModeWait) {
+        wait.ejected()
+        wait.see(nil)
+        wait.see(FirmwareUSBSighting(device: 2, product: "iPod", vendor: "Apple"))
+    }
+
+    private func wait(_ change: (inout FirmwareDiskModeWait) -> Void) -> FirmwareDiskModeWait {
+        var wait = FirmwareDiskModeWait(before: podBox(1))
+        change(&wait)
+        return wait
+    }
+
+    private func inDiskMode(change: (inout FirmwareDiskModeWait) -> Void = { _ in }) throws -> FirmwareSheetModel {
+        let sheet = try sheet(.switchTo(parked))
+        sheet.debugShow(flow(.prepareSwitch(parked)) { $0.end(.success(.prepared([])), on: "IPOD", before: nil) },
+                        wait: wait(change))
+        return sheet
     }
 
     private func host(_ sheet: FirmwareSheetModel, theme: CarbonTheme, onClose: @escaping () -> Void = {}) -> NSWindow {
@@ -306,6 +372,83 @@ final class FirmwareSheetTests: XCTestCase {
         await wait(for: sheet)
         guard case .failed = sheet.loading else { return XCTFail("\(sheet.loading)") }
         XCTAssertFalse(sheet.canStart)
+    }
+
+    // MARK: Another firmware
+
+    func testOneProjectThatDoesNotAnswerHidesNoOther() throws {
+        let sheet = try triedAnother()
+        XCTAssertFalse(sheet.canStart, "nothing is chosen")
+        let list = try XCTUnwrap(sheet.tryList)
+        XCTAssertTrue(list.canReadAgain)
+        sheet.choice = .source("rockwheel")
+        XCTAssertFalse(sheet.canStart, "its release could not be read")
+        sheet.choice = .source("rockpod")
+        XCTAssertTrue(sheet.canStart)
+        XCTAssertEqual(sheet.zip, .failed("holiday pictures.zip", FirmwareZipError.notAZip.localizedDescription))
+    }
+
+    /// Try Again asks only those that did not answer.
+    func testTryAgainKeepsWhatWasRead() throws {
+        var asked: [String] = []
+        let known = try release(of: try XCTUnwrap(FirmwareCatalogue.source(id: "rockpod")))
+        let sheet = try sheet(.tryAnother) { source, _ in
+            await MainActor.run { asked.append(source.id) }
+            if source.id == "rockpod" { return known }
+            throw FirmwareFetchError.offline
+        }
+        sheet.load()
+        spin { !sheet.answers.values.contains(.reading) }
+        XCTAssertTrue(asked.contains("rockpod"))
+        asked = []
+        sheet.load()
+        XCTAssertEqual(sheet.answers["rockpod"], .read(known))
+        spin { !sheet.answers.values.contains(.reading) }
+        XCTAssertFalse(asked.isEmpty)
+        XCTAssertFalse(asked.contains("rockpod"))
+    }
+
+    /// The project replaced its release after the owner chose it.
+    func testAReplacedReleaseIsInItsRowBeforeItIsAdded() throws {
+        let sheet = try triedAnother()
+        let source = try XCTUnwrap(FirmwareCatalogue.source(id: "rockpod"))
+        let newer = try release(of: source, sha256: String(repeating: "cd", count: 32))
+        sheet.debugShow(flow(.add(sourceID: "rockpod")) { $0.show(.downloading, nil) }, job: .add(sourceID: "rockpod"))
+        XCTAssertNil(sheet.ended(.failure(FirmwareReleaseChanged(release: newer)), before: nil))
+        XCTAssertEqual(sheet.flow.stage, .asking)
+        XCTAssertEqual(sheet.answers["rockpod"], .read(newer))
+        XCTAssertNotNil(sheet.notice)
+        XCTAssertFalse(sheet.flow.isRunning, "nothing starts by itself")
+    }
+
+    /// Return is Continue, and does nothing before the iPod is in disk mode.
+    /// Escape closes at any time: nothing on the iPod is unfinished.
+    func testTheKeysWhileTheIPodIsRestarted() throws {
+        for (sheet, isReady) in [(try inDiskMode { $0.ejected() }, false), (try inDiskMode(change: ready), true)] {
+            var isClosed = false
+            let window = host(sheet, theme: .linen) { isClosed = true }
+            defer { window.close() }
+            _ = try press("\r", code: 36, in: window)
+            XCTAssertFalse(isClosed, "\(isReady)")
+            guard case .diskMode = sheet.flow.stage else { return XCTFail("\(sheet.flow.stage)") }
+            _ = try press("\u{1b}", code: 53, in: window)
+            XCTAssertTrue(isClosed, "\(isReady)")
+        }
+    }
+
+    func testTheWaitGoesByWhatIsSeen() throws {
+        let sheet = try inDiskMode()
+        sheet.sees(nil)
+        XCTAssertEqual(sheet.wait?.step, .ejecting, "not before the eject was made")
+        sheet.ejected("It is in use.")
+        XCTAssertEqual(sheet.wait?.step, .gaveUpEject("It is in use."))
+        sheet.waits(FirmwareDiskModeWait(before: podBox(1)))
+        sheet.ejected(nil)
+        sheet.sees(podBox(1))
+        XCTAssertEqual(sheet.wait?.step, .restarting)
+        sheet.sees(nil)
+        sheet.sees(podBox(2))
+        XCTAssertEqual(sheet.wait?.step, .stillFirmware("PodBox"))
     }
 
     // MARK: An iPod that went and came back

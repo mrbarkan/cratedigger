@@ -291,10 +291,14 @@ public enum FirmwareSheetText {
     /// The same line for an iPod that stopped answering.
     public static let silentTicker = "THE IPOD DOES NOT ANSWER"
 
-    /// Under the iPod's name on DEVICES, and in the sheet: an iPod that hangs
-    /// has to be unplugged, any other must not be.
-    public static func paneLine(isSilent: Bool) -> String {
-        isSilent ? "Unplug it, then restart it" : "Keep it plugged in"
+    /// And while the owner restarts it between the halves of a switch.
+    public static let restartTicker = "RESTART THE IPOD FOR THE SWITCH"
+
+    /// Under the iPod's name on DEVICES: an iPod that hangs has to be unplugged,
+    /// any other must not be. `isRestarting`: the sheet says step by step how.
+    public static func paneLine(isSilent: Bool, isRestarting: Bool = false) -> String {
+        isSilent ? "Unplug it, then restart it"
+            : isRestarting ? "Follow the steps in the firmware sheet" : "Keep it plugged in"
     }
 
     /// Why the app is still open after Quit.

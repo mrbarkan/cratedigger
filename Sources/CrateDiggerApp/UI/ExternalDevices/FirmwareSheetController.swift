@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CrateDiggerCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The firmware sheet: what a press of a firmware button would do, asked
 /// first; then the run, its questions and its end; and what is left to do when
@@ -104,13 +105,23 @@ final class FirmwareSheetModel: ObservableObject {
     @Published var themes: [Theme] = []
     /// The copy to put back, by its `info.folderName`.
     @Published var chosenCopy: String?
+    /// The newest releases of the other firmwares, by the source's id.
+    @Published private(set) var answers: [String: FirmwareTryList.Answer] = [:]
+    @Published private(set) var zip: FirmwareTryList.PickedZip?
+    /// The other firmware to add.
+    @Published var choice: FirmwareTryList.Choice?
+    /// While the owner restarts the iPod between the halves of a switch.
+    @Published private(set) var wait: FirmwareDiskModeWait?
 
     /// While the sheet is up.
     weak var controller: FirmwareSheetController?
     private weak var library: LibraryViewModel?
     /// Reads what an update would do; a test hands in its own.
     private let readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)?
+    /// Reads a project's newest release for this model; the same.
+    private let readRelease: (FirmwareSource, String) async throws -> FirmwareRelease
     private var loadTask: Task<Void, Never>?
+    private var zipTask: Task<Void, Never>?
     /// The iPod was not connected at the last look, or the run ended for that.
     private var isAway = false
     /// The last run ended because the iPod went. Any other reason stays to be
@@ -119,8 +130,12 @@ final class FirmwareSheetModel: ObservableObject {
     private var subscription: AnyCancellable?
 
     init(library: LibraryViewModel?, profileID: UUID, deviceName: String, state: FirmwareState, action: FirmwareAction,
-         readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil) {
+         readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil,
+         readRelease: ((FirmwareSource, String) async throws -> FirmwareRelease)? = nil) {
         self.library = library
+        self.readRelease = readRelease ?? { source, target in
+            try await LibraryViewModel.firmwareFetcher.release(for: source, target: target)
+        }
         self.readOffer = readOffer ?? library.map { library in
             { [weak library] known in
                 guard let library else { throw CancellationError() }
@@ -156,6 +171,13 @@ final class FirmwareSheetModel: ObservableObject {
                                         deviceName: deviceName)
     }
 
+    /// The other firmwares there are for this iPod. Only beside one in use.
+    var tryList: FirmwareTryList? {
+        state.live.map {
+            FirmwareTryList(live: $0, installs: state.installs, copies: state.copies, answers: answers, zip: zip)
+        }
+    }
+
     /// Offered before another firmware, with a play log of its own, takes over.
     var playsLine: String? {
         switch action {
@@ -173,8 +195,8 @@ final class FirmwareSheetModel: ObservableObject {
         case .update: return offer != nil && loading == .done
         case .putBackACopy: return copies.contains { $0.info.folderName == chosenCopy }
         case .goBack, .switchTo, .remove: return true
-        // There is no list to choose from in the sheet yet.
-        case .finish, .tryAnother: return false
+        case .tryAnother: return tryList?.canAdd(choice) ?? false
+        case .finish: return false
         }
     }
 
@@ -189,13 +211,14 @@ final class FirmwareSheetModel: ObservableObject {
         load()
     }
 
-    /// Reads what only an update has to know first.
+    /// Reads what an update, or Try Another, has to know first.
     func load() { load(known: nil) }
 
     private func load(known: FirmwareRelease?) {
         loadTask?.cancel()
         offer = nil
         loading = .done
+        if action == .tryAnother { return loadReleases() }
         guard action == .update, let readOffer else { return }
         loading = .reading
         loadTask = Task {
@@ -218,6 +241,64 @@ final class FirmwareSheetModel: ObservableObject {
         }
     }
 
+    /// Asks each project that has not answered yet. One that fails says so in
+    /// its row, and the others are there to choose from.
+    private func loadReleases() {
+        guard let live = state.live, let target = live.firmware.build?.target else { return }
+        let missing = FirmwareTryList.sources(for: live).filter {
+            if case .read = answers[$0.id] { return false }
+            return true
+        }
+        for source in missing { answers[source.id] = .reading }
+        loadTask = Task { [readRelease] in
+            await withTaskGroup(of: Void.self) { group in
+                for source in missing {
+                    group.addTask { @MainActor [weak self] in
+                        let answer: FirmwareTryList.Answer
+                        do {
+                            answer = .read(try await readRelease(source, target))
+                        } catch {
+                            answer = .failed(error.localizedDescription)
+                        }
+                        if !Task.isCancelled { self?.answers[source.id] = answer }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Choose a Zip…
+    func chooseZip() {
+        guard flow.stage == .asking, let window = controller?.view.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.zip]
+        panel.message = "Choose the zip of a Rockbox firmware for this iPod."
+        panel.prompt = "Choose"
+        panel.beginSheetModal(for: window) { [weak self] answer in
+            if answer == .OK, let file = panel.url { self?.pick(file) }
+        }
+    }
+
+    /// Checks the zip before anything is asked about it. It is checked again
+    /// when the run begins (`FirmwarePickedZip.readAgain`).
+    func pick(_ file: URL) {
+        guard flow.stage == .asking, let target = state.live?.firmware.build?.target else { return }
+        zipTask?.cancel()
+        let name = file.lastPathComponent
+        zip = .reading(name)
+        choice = .zip
+        zipTask = Task {
+            let read = await Task.detached(priority: .userInitiated) {
+                Result { try FirmwarePickedZip(contentsOf: file, target: target) }
+            }.value
+            guard !Task.isCancelled else { return }
+            switch read {
+            case .success(let picked): zip = .read(picked)
+            case .failure(let error): zip = .failed(name, error.localizedDescription)
+            }
+        }
+    }
+
     func start() {
         guard canStart else { return }
         switch action {
@@ -227,7 +308,9 @@ final class FirmwareSheetModel: ObservableObject {
             if let first = folders.first { start(.remove(first, then: Array(folders.dropFirst()))) }
         case .putBackACopy:
             if let chosenCopy { start(.putBack(chosenCopy)) }
-        case .finish, .tryAnother: break
+        case .tryAnother:
+            if let choice { start(choice.job) }
+        case .finish: break
         }
     }
 
@@ -282,6 +365,32 @@ final class FirmwareSheetModel: ObservableObject {
 
     private func start(_ job: FirmwareJob) { library?.startFirmwareRun(job, for: self) }
 
+    /// Continue, or Eject Again, between the halves of a switch.
+    func press(_ press: FirmwareSheetText.DiskMode.Press) {
+        guard case .diskMode = flow.stage else { return }
+        switch press {
+        case .goOn: library?.goOnInDiskMode(self)
+        case .ejectAgain: library?.ejectAgainForDiskMode(self)
+        }
+    }
+
+    // MARK: What is seen of an iPod that is restarted
+
+    /// Begins with each eject.
+    func waits(_ wait: FirmwareDiskModeWait) { self.wait = wait }
+
+    /// `problem` nil: it was ejected.
+    func ejected(_ problem: String?) {
+        if let problem { wait?.ejectFailed(problem) } else { wait?.ejected() }
+    }
+
+    /// Every second; nil when the iPod is not there.
+    func sees(_ sighting: FirmwareUSBSighting?) {
+        var next = wait
+        next?.see(sighting)
+        if next != wait { wait = next }
+    }
+
     // MARK: What happens to the run
 
     func started(_ job: FirmwareJob) {
@@ -314,6 +423,7 @@ final class FirmwareSheetModel: ObservableObject {
         let next = flow.end(result, on: deviceName, before: before)
         if case .failure(let error) = result, let changed = error as? FirmwareReleaseChanged {
             notice = FirmwareSheetText.releaseChanged(changed.release)
+            answers[changed.release.sourceID] = .read(changed.release)
             load(known: changed.release)
         }
         if case .failure(let error as FirmwareVolumeError) = result {
@@ -354,14 +464,18 @@ final class FirmwareSheetModel: ObservableObject {
 
     func closed() {
         loadTask?.cancel()
+        zipTask?.cancel()
+        library?.stopWaitingForDiskMode(of: self)
         subscription = nil
         controller = nil
     }
 
     #if DEBUG
     /// For the layout tests: `flow` as given.
-    func debugShow(_ flow: FirmwareRunFlow, job: FirmwareJob? = nil, offer: FirmwareOffer? = nil) {
+    func debugShow(_ flow: FirmwareRunFlow, job: FirmwareJob? = nil, offer: FirmwareOffer? = nil,
+                   wait: FirmwareDiskModeWait? = nil) {
         self.flow = flow
+        self.wait = wait
         self.job = job
         self.offer = offer
         themes = offer?.themes.map { Theme(name: $0.name, asset: $0.asset) } ?? []
@@ -414,7 +528,7 @@ struct FirmwareSheetView: View {
 
     /// What may be long enough to scroll. What is promised then stands below it,
     /// where nobody has to scroll to see it before the button.
-    private var hasLongContent: Bool { sheet.action == .update || sheet.action == .putBackACopy }
+    private var hasLongContent: Bool { [.update, .putBackACopy, .tryAnother].contains(sheet.action) }
 
     @ViewBuilder
     private var promises: some View {
@@ -430,7 +544,7 @@ struct FirmwareSheetView: View {
         case .asking: return sheet.asking.title
         case .running: return sheet.job.map { FirmwareSheetText.runningTitle($0, deviceName: sheet.deviceName) } ?? ""
         case .question(let question): return words(question).title
-        case .diskMode: return FirmwareSheetText.diskMode(.restarting, deviceName: sheet.deviceName).title
+        case .diskMode: return diskModeWords.title
         case .done(let ending): return ending.title
         case .failed: return "The firmware run has ended"
         }
@@ -441,14 +555,17 @@ struct FirmwareSheetView: View {
                                    deviceName: sheet.deviceName)
     }
 
+    private var diskModeWords: FirmwareSheetText.DiskMode {
+        FirmwareSheetText.diskMode(sheet.wait?.step ?? .ejecting, deviceName: sheet.deviceName)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch sheet.flow.stage {
         case .asking: asking
         case .running: running
         case .question(let question): lines(words(question).lines)
-        // The app does not eject and watch for the iPod yet, so there is no Continue.
-        case .diskMode: lines([FirmwareSheetText.diskMode(.restarting, deviceName: sheet.deviceName).closing])
+        case .diskMode: diskMode(diskModeWords)
         case .done(let ending):
             VStack(alignment: .leading, spacing: 12) {
                 lines(ending.lines)
@@ -466,6 +583,7 @@ struct FirmwareSheetView: View {
             switch sheet.action {
             case .update: updateRows
             case .putBackACopy: copyList
+            case .tryAnother: tryRows
             default: EmptyView()
             }
             if !hasLongContent { promises }
@@ -562,32 +680,84 @@ struct FirmwareSheetView: View {
         VStack(alignment: .leading, spacing: 8) {
             if sheet.copies.isEmpty { note("This Mac has no copy of this iPod's firmware to put back.") }
             ForEach(sheet.copies) { copy in
-                let isChosen = sheet.chosenCopy == copy.info.folderName
-                Button { sheet.chosenCopy = copy.info.folderName } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: isChosen ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(isChosen ? theme.orange : theme.ink3)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: FirmwareText.name(of: copy))
-                                .font(CarbonFont.sans(13, weight: .semibold))
-                                .foregroundStyle(theme.ink)
-                            Text(verbatim: FirmwareSheetText.copyLine(copy))
-                                .font(CarbonFont.mono(10.5))
-                                .foregroundStyle(theme.ink3)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.paper))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(isChosen ? theme.orange : theme.hair.opacity(0.5), lineWidth: 1))
-                    .contentShape(Rectangle())
+                choiceRow(FirmwareText.name(of: copy), FirmwareSheetText.copyLine(copy),
+                          isChosen: sheet.chosenCopy == copy.info.folderName) {
+                    sheet.chosenCopy = copy.info.folderName
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            }
+            if let left = FirmwareSheetText.leftOutLine(sheet.state.copies, live: sheet.state.live) { note(left) }
+        }
+    }
+
+    /// The other firmwares, and the zip the owner picked.
+    @ViewBuilder
+    private var tryRows: some View {
+        if let live = sheet.state.live, let list = sheet.tryList {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(list.rows) { row in tryRow(row) }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Button("Choose a Zip…") { sheet.chooseZip() }
+                    Button("Open rockbox.org") { NSWorkspace.shared.open(FirmwareTryList.rockboxPage) }
+                }
+                note(FirmwareSheetText.officialRockbox(for: live))
             }
         }
+    }
+
+    @ViewBuilder
+    private func tryRow(_ row: FirmwareTryList.Row) -> some View {
+        switch row.press {
+        case .add:
+            choiceRow(row.title, row.text, notes: row.notes, isChosen: sheet.choice == row.choice) {
+                sheet.choice = row.choice
+            }
+        case .switchTo(let folder):
+            card {
+                rowText(row.title, row.text, notes: row.notes)
+                Button("Switch To…") { sheet.open(.switchTo(folder)) }
+                    .accessibilityLabel("Switch to \(row.title)…")
+            }
+        case nil:
+            card { rowText(row.title, row.text, notes: row.notes) }
+        }
+    }
+
+    /// One of several of which one is chosen.
+    private func choiceRow(_ title: String, _ text: String, notes: [String] = [], isChosen: Bool,
+                           choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            card(isChosen: isChosen) {
+                Image(systemName: isChosen ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(isChosen ? theme.orange : theme.ink3)
+                    .accessibilityHidden(true)
+                rowText(title, text, notes: notes)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func card(isChosen: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 10, content: content)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.paper))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(isChosen ? theme.orange : theme.hair.opacity(0.5), lineWidth: 1))
+    }
+
+    private func rowText(_ title: String, _ text: String, notes: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title)
+                .font(CarbonFont.sans(13, weight: .semibold))
+                .foregroundStyle(theme.ink)
+            Text(verbatim: text)
+                .font(CarbonFont.mono(10.5))
+                .foregroundStyle(theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(notes, id: \.self) { note($0) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func stepRow(_ step: FirmwareFinishStep) -> some View {
@@ -607,6 +777,35 @@ struct FirmwareSheetView: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.paper))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.hair.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: Restarting the iPod
+
+    /// What is seen of the iPod comes first: the owner looks up from it to know
+    /// whether to go on.
+    private func diskMode(_ words: FirmwareSheetText.DiskMode) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(words.steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    stateDot(isDone: step.state == .done, isCurrent: step.state == .now)
+                    text("\(index + 1). \(step.text)")
+                        .opacity(step.state == .now ? 1 : 0.65)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(step.state == .done ? "Done" : step.state == .now ? "Now" : "Waiting")
+            }
+            note(words.line, isLit: true)
+            if let refusal = sheet.flow.refusal { note(refusal, isLit: true) }
+            note(words.closing)
+        }
+    }
+
+    /// Before each thing that is gone through one after the other.
+    private func stateDot(isDone: Bool, isCurrent: Bool) -> some View {
+        Image(systemName: isDone ? "checkmark.circle.fill" : isCurrent ? "circle.inset.filled" : "circle")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(isDone ? theme.cyan : isCurrent ? theme.orange : theme.ink3)
+            .accessibilityHidden(true)
     }
 
     // MARK: Running
@@ -633,10 +832,7 @@ struct FirmwareSheetView: View {
 
     private func phaseRow(_ phase: FirmwarePhase, isDone: Bool, isCurrent: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: isDone ? "checkmark.circle.fill" : isCurrent ? "circle.inset.filled" : "circle")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isDone ? theme.cyan : isCurrent ? theme.orange : theme.ink3)
-                .accessibilityHidden(true)
+            stateDot(isDone: isDone, isCurrent: isCurrent)
             Text(FirmwareSheetText.word(phase))
                 .font(CarbonFont.mono(10.5, weight: .semibold))
                 .tracking(1.2)
@@ -680,8 +876,14 @@ struct FirmwareSheetView: View {
             Button(words.yes) { sheet.answer(goesOn: true) }
             safeButton(words.no) { sheet.answer(goesOn: false) }
         case .diskMode:
+            let words = diskModeWords
             Spacer(minLength: 0)
-            safeButton("Close", action: onClose)
+            Button("Close", action: onClose)
+                .keyboardShortcut(.cancelAction)
+            Button(words.button) { sheet.press(words.press) }
+                .keyboardShortcut(.defaultAction)
+                .tint(theme.orange)
+                .disabled(!words.isOn)
         case .done(let ending):
             if !ending.removable.isEmpty {
                 Button("Remove Older Ones…") { sheet.open(.remove(ending.removable)) }
@@ -709,7 +911,7 @@ struct FirmwareSheetView: View {
     @ViewBuilder
     private var askingButtons: some View {
         if sheet.playsLine != nil { Button("Import Plays First") { sheet.importPlays() } }
-        if case .failed = sheet.loading { Button("Try Again") { sheet.load() } }
+        if canReadAgain { Button("Try Again") { sheet.load() } }
         Spacer(minLength: 0)
         if case .remove = sheet.action {
             Button(sheet.asking.button ?? "") { sheet.start() }
@@ -724,6 +926,11 @@ struct FirmwareSheetView: View {
         } else {
             safeButton("Close", action: onClose)
         }
+    }
+
+    private var canReadAgain: Bool {
+        if case .failed = sheet.loading { return true }
+        return sheet.action == .tryAnother && sheet.tryList?.canReadAgain == true
     }
 
     /// The one that changes nothing: Return and Escape both press it.

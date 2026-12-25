@@ -30,6 +30,21 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
         assert(.gone) { _ = try MountedFirmwareVolume(volumeRoot: inside, uuid: image.uuid) }
     }
 
+    /// An iPod that was restarted may come back at another place.
+    func testAVolumeIsFoundByItsUUIDWhereverItIsMounted() throws {
+        let image = try image()
+        XCTAssertEqual(MountedFirmwareVolume.place(ofVolume: image.uuid.lowercased())?.path, image.mountPoint.path)
+        XCTAssertNil(MountedFirmwareVolume.place(ofVolume: UUID().uuidString))
+        let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)
+        let device = device(at: image.mountPoint)
+        try volume.unmount(device)
+        XCTAssertNil(MountedFirmwareVolume.place(ofVolume: image.uuid), "unmounted")
+        let elsewhere = image.folder.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: false)
+        try volume.mount(device, at: elsewhere.path, hidden: true)
+        XCTAssertEqual(MountedFirmwareVolume.place(ofVolume: image.uuid)?.path, elsewhere.path)
+    }
+
     func testSizesAreTheVolumesOwn() throws {
         let image = try image()
         let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)

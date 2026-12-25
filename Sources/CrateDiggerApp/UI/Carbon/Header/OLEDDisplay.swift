@@ -2574,22 +2574,27 @@ private struct DevicesPane: View {
     /// Asks the iPod nothing: the run has it, unmounts it, and it may hang.
     private func firmwareBody(_ device: MountedDevice) -> some View {
         let isSilent = model.isIPodSilent
+        let isRestarting = model.firmwareRestart != nil
         return OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
             HStack(alignment: .bottom, spacing: 18) {
                 DevGlyph()
-                NPTitles(title: device.name.uppercased(), sub: FirmwareSheetText.paneLine(isSilent: isSilent), titleSize: 40)
+                NPTitles(title: device.name.uppercased(),
+                         sub: FirmwareSheetText.paneLine(isSilent: isSilent, isRestarting: isRestarting), titleSize: 40)
             }
         } readout: {
             EmptyView()
         } ticker: {
             DSPTicker(prefix: "FIRMWARE", path: AttributedString(isSilent ? FirmwareSheetText.silentTicker
-                                                                            : model.firmwareRunTicker), leadingInset: 62)
+                                                                    : isRestarting ? FirmwareSheetText.restartTicker
+                                                                    : model.firmwareRunTicker), leadingInset: 62)
         } cells: {
             OLEDCells([
-                OLEDCellData(key: "Firmware", value: "BUSY", sub: "Changing", valueColor: theme.orange),
+                OLEDCellData(key: "Firmware", value: isRestarting ? "READY" : "BUSY",
+                             sub: isRestarting ? "Not switched yet" : "Changing", valueColor: theme.orange),
                 OLEDCellData(key: "Device", value: device.name.uppercased(), sub: "Target"),
                 OLEDCellData(key: "Music", value: "SAFE", sub: "Not touched"),
                 isSilent ? OLEDCellData(key: "Cable", value: "UNPLUG", sub: "Then restart it")
+                    : isRestarting ? OLEDCellData(key: "iPod", value: "RESTART", sub: "By hand")
                     : OLEDCellData(key: "Eject", value: "WAIT", sub: "Until it is done")
             ])
         }

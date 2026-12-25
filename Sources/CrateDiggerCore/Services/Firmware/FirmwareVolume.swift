@@ -307,6 +307,13 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
         mountTable().contains { $0.mountPoint == place.path }
     }
 
+    /// Where the volume with this UUID is mounted now, nil when it is not. The
+    /// same way: an iPod that was restarted may be mounted at another place.
+    public static func place(ofVolume uuid: String) -> URL? {
+        mountTable().first { Self.uuid(ofDisk: $0.device, is: uuid) }
+            .map { URL(fileURLWithPath: $0.mountPoint, isDirectory: true) }
+    }
+
     /// "msdos", "apfs", read the same way; nil when nothing is mounted there.
     public static func fileSystemType(at place: URL) -> String? {
         mountTable().first { $0.mountPoint == place.path }?.fileSystem

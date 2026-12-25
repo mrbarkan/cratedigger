@@ -154,7 +154,7 @@ extension LibraryViewModel {
         guard PreferencesStore.shared.checksForFirmware,
               let state = firmwareStates[profileID], !state.isChecking, state.live?.updateSource != nil,
               let device = mountedDevice(forProfileID: profileID), let profile = deviceProfile(for: device),
-              isMatchedByUUID(device, profile) else { return false }
+              isMatchedByUUID(device, profile), !isInDiskMode(device) else { return false }
         return FirmwareUpdateCheck.isDue(last: state.currentRecord?.checkedAt, now: Date())
     }
 
@@ -227,7 +227,8 @@ extension LibraryViewModel {
     /// How much each parked install holds, for the section that lists them.
     @MainActor
     func loadFirmwareSizes(profileID: UUID) {
-        guard let state = firmwareStates[profileID], let device = mountedDevice(forProfileID: profileID) else { return }
+        guard iPodHeldByFirmware == nil, let state = firmwareStates[profileID],
+              let device = mountedDevice(forProfileID: profileID), !isInDiskMode(device) else { return }
         let parked = state.installs.filter { !$0.isLive && state.sizes[$0.folderName] == nil }
         guard !parked.isEmpty else { return }
         let volume = device.volumeURL

@@ -1247,6 +1247,15 @@ final class LibraryViewModel: ObservableObject {
     var iPodAnswer: Task<Void, Never>?
     /// It has not answered for so long that it has to be unplugged.
     @Published var isIPodSilent = false
+    /// The owner restarts the iPod between the two halves of a switch to another
+    /// firmware (`+FirmwareRestart`). Nobody else reads it when it comes back.
+    @Published var firmwareRestart: FirmwareRestart?
+    /// The connection on which the iPod was last seen in Apple's disk mode,
+    /// where it cannot be trusted with a long read (`isInDiskMode`).
+    var diskModeConnection: UInt64?
+    /// The iPod as the USB bus shows it. `FirmwareScenario` has its own, for a
+    /// disk image that hangs on no USB device.
+    var usbSighting: @Sendable (URL) -> FirmwareUSBSighting? = { FirmwareUSB.sighting(volumeRoot: $0) }
     /// How the run is doing, for DEVICES.
     @Published var firmwareRunTicker = ""
     /// The firmware sheet, from its question to its end. `LibraryPresentations`
