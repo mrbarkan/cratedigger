@@ -14,7 +14,10 @@ final class TestFolders: NSObject, XCTestObservation {
     private let lock = NSLock()
     private var folders: [URL] = []
 
+    /// What a test case holds is made on the main thread, and XCTest takes an
+    /// observer only there. What is made on another one goes by its `deinit`.
     static func removeAfterTest(_ folder: URL) {
+        guard Thread.isMainThread else { return }
         shared.lock.withLock { shared.folders.append(folder) }
     }
 
