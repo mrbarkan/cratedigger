@@ -364,7 +364,8 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         let (zip, package) = try FirmwareRig.package(info: "Target: ipodvideo\nVersion: -270105\n",
                                                      image: RockboxImageTests.image(code: [7, 7, 7, 7]))
         let jan = ".rockbox-cd-podbox-20270105"
-        _ = try rig.installer().update(package: package, zip: zip, release: rig.release, themes: [], keepsDefaults: true)
+        let release = FirmwareFixtures.release(sha256: String(repeating: "cd", count: 32))
+        _ = try rig.installer().update(package: package, zip: zip, release: release, themes: [], keepsDefaults: true)
         let copy = try XCTUnwrap(copies(rig).first { $0.info.parkedAs == dec })
         // One bad cluster: the receipt no longer fits, so it no longer counts.
         let file = rig.url("\(dec)/rockbox.ipod")
