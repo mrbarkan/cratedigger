@@ -102,12 +102,13 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
 
     /// Paths whose size or hash is not that of `other`, or that only one of
     /// the two has, with names compared as FAT does. A file without a hash is
-    /// not proven to be the same.
-    public func differences(from other: FirmwareTree) -> [String] {
+    /// not proven to be the same, unless `acceptsUnread`: then its size counts.
+    public func differences(from other: FirmwareTree, acceptsUnread: Bool = false) -> [String] {
         let (filePairs, onlyInOneFiles) = Self.paired(files, other.files, \.path)
         let (_, onlyInOneFolders) = Self.paired(folders, other.folders, \.self)
         let changed = filePairs.filter { file, match in
-            file.sha256 == nil || file.sha256 != match.sha256 || file.size != match.size
+            if file.sha256 == nil, acceptsUnread { return file.size != match.size }
+            return file.sha256 == nil || file.sha256 != match.sha256 || file.size != match.size
         }
         // A set, since a name can be a file here and a folder there.
         let differing = Set(changed.map(\.0.path) + onlyInOneFiles.map(\.path) + onlyInOneFolders)

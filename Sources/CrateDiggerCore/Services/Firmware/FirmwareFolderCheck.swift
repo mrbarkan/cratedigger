@@ -37,7 +37,7 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
 
 /// A parked firmware folder that may go live: what was found in it.
 public struct FirmwareFolderCheck: Sendable {
-    /// Hashed.
+    /// With the hash of every file that was read.
     public let tree: FirmwareTree
     /// Files the package brought that are not as it brought them: named, not
     /// refused, since the player and the owner may change them.
@@ -52,15 +52,35 @@ public struct FirmwareFolderCheck: Sendable {
     public static func check(folder: URL, target: String, copy: FirmwareCopy?,
                              progress: (Int64, Int64) -> Void = { _, _ in },
                              checkpoint: () throws -> Void) throws -> FirmwareFolderCheck {
+        try look(in: folder, target: target, copy: copy, readsAll: true, progress: progress, checkpoint: checkpoint)
+    }
+
+    /// The same for Apple's disk mode, where the iPod stops answering in a long
+    /// read: only `rockbox.ipod`, the decoders and `rockbox-info.txt` are read,
+    /// and of all others the name and the size have to be right. It says little
+    /// without a copy or a receipt to compare with, so there has to be one.
+    static func quickly(folder: URL, target: String, copy: FirmwareCopy?,
+                        progress: (Int64, Int64) -> Void = { _, _ in },
+                        checkpoint: () throws -> Void) throws -> FirmwareFolderCheck {
+        try look(in: folder, target: target, copy: copy, readsAll: false, progress: progress, checkpoint: checkpoint)
+    }
+
+    private static func look(in folder: URL, target: String, copy: FirmwareCopy?, readsAll: Bool,
+                             progress: (Int64, Int64) -> Void,
+                             checkpoint: () throws -> Void) throws -> FirmwareFolderCheck {
+        func isRead(_ file: FirmwareTree.File) -> Bool {
+            readsAll || FirmwareUpdateCheck.isCompared(file.path) || FirmwareTree.key(file.path) == "rockbox-info.txt"
+        }
         var imageData = Data(), info = Data()
         var heads: [String: Data] = [:]
         let tree: FirmwareTree
         do {
             let listed = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
+            let wanted = FirmwareTree(files: listed.files.filter(isRead), folders: listed.folders)
             var done: Int64 = 0
-            tree = try listed.hashed(folder: folder, checkpoint: checkpoint) { file, piece in
+            let read = try wanted.hashed(folder: folder, checkpoint: checkpoint) { file, piece in
                 done += Int64(piece.count)
-                progress(done, listed.bytes)
+                progress(done, wanted.bytes)
                 let key = FirmwareTree.key(file.path)
                 if key == FirmwareTree.image {
                     imageData.append(piece)
@@ -70,6 +90,7 @@ public struct FirmwareFolderCheck: Sendable {
                     heads[key] = Data(piece.prefix(12)) // not the piece it is a part of
                 }
             }
+            tree = FirmwareTree(files: read.files + listed.files.filter { !isRead($0) }, folders: listed.folders)
         } catch FirmwareTreeError.unreadable(let paths) {
             throw FirmwareFolderProblem.unreadable(paths)
         }
@@ -90,9 +111,12 @@ public struct FirmwareFolderCheck: Sendable {
         let receipt = FirmwareReceipt.read(inFolder: folder) { files[FirmwareTree.image]?.sha256 }
         var changed: [String] = []
         if let receipt {
+            func isAsBrought(_ file: FirmwareReceipt.File) -> Bool {
+                guard let found = files[FirmwareTree.key(file.path)] else { return false }
+                return found.sha256.map { $0 == file.sha256.lowercased() } ?? (found.size == Int64(file.size))
+            }
             var wrong: [String] = []
-            for file in receipt.files
-            where files[FirmwareTree.key(file.path)]?.sha256 != file.sha256.lowercased() {
+            for file in receipt.files where !isAsBrought(file) {
                 if FirmwareUpdateCheck.isCompared(file.path) {
                     wrong.append(file.path)
                 } else {
@@ -109,7 +133,7 @@ public struct FirmwareFolderCheck: Sendable {
             // folder goes live, and may be stopped right after.
             let differences = tree.ignoring(besides: copy.info.tree) {
                 FirmwareTree.isFinderFile($0) || $0 == FirmwareInstallPlan.ignoreMarker
-            }.differences(from: copy.info.tree)
+            }.differences(from: copy.info.tree, acceptsUnread: !readsAll)
             guard differences.isEmpty else { throw FirmwareFolderProblem.differsFromCopy(differences) }
         }
         return FirmwareFolderCheck(tree: tree, changedPackageFiles: changed.sorted(),

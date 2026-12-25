@@ -163,6 +163,86 @@ final class FirmwareFolderCheckTests: XCTestCase {
         XCTAssertTrue(try check(copy: without).isProven)
     }
 
+    // MARK: The quick one, for Apple's disk mode
+
+    private func quickly(copy: FirmwareCopy? = nil) throws -> FirmwareFolderCheck {
+        try FirmwareFolderCheck.quickly(folder: folder, target: "ipodvideo", copy: copy, checkpoint: {})
+    }
+
+    private func assertQuickly(_ expected: FirmwareFolderProblem, copy: FirmwareCopy?, line: UInt = #line) {
+        XCTAssertThrowsError(try quickly(copy: copy), line: line) {
+            XCTAssertEqual($0 as? FirmwareFolderProblem, expected, line: line)
+        }
+    }
+
+    func testTheQuickOneReadsOnlyWhatTheIPodStartsWith() throws {
+        let read = ["rockbox.ipod", "rockbox-info.txt", "codecs/aac.codec", "codecs/alac.codec", "codecs/flac.codec",
+                    "codecs/mpa.codec", "codecs/vorbis.codec"]
+        try writeReceipt(files: brought)
+        try add("fonts/big.fnt", Data(count: 3 << 20))
+        var total: Int64 = 0
+        let result = try FirmwareFolderCheck.quickly(folder: folder, target: "ipodvideo", copy: nil,
+                                                     progress: { done, of in total = max(done, of) }, checkpoint: {})
+        XCTAssertTrue(result.isProven)
+        XCTAssertEqual(result.tree.files.filter { $0.sha256 != nil }.map(\.path).sorted(), read.sorted())
+        XCTAssertTrue(result.tree.hasSameListing(as: try FirmwareTree.read(folder: folder)))
+        XCTAssertEqual(total, result.tree.files.filter { $0.sha256 != nil }.reduce(0) { $0 + $1.size })
+    }
+
+    /// Everything but the content of the files it does not read.
+    func testTheQuickOneRefusesWhatTheOtherDoes() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderCheck-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let about = FirmwareCopy.About(volumeUUID: "UUID-1", deviceName: "IPOD", title: "PodBox",
+                                       sourceID: "podbox", build: nil, buildDay: nil, installID: nil)
+        let copy = try FirmwareCopyStore(root: base).makeCopy(of: folder, about: about, progress: { _, _ in },
+                                                              checkpoint: {})
+        XCTAssertTrue(try quickly(copy: copy).isProven)
+        let plays = "library/user/plays.dat", good = Data("PLYS".utf8)
+        try add(plays, Data("PLYX".utf8))
+        XCTAssertTrue(try quickly(copy: copy).isProven, "not read")
+
+        for bad in [Data("PLY".utf8), Data("PLYS2".utf8)] {
+            try add(plays, bad)
+            assertQuickly(.differsFromCopy([plays]), copy: copy)
+        }
+        try remove(plays)
+        assertQuickly(.differsFromCopy([plays]), copy: copy)
+        try add(plays, good)
+        try add("extra", Data())
+        assertQuickly(.differsFromCopy(["extra"]), copy: copy)
+        try remove("extra")
+        try remove("eqs")
+        assertQuickly(.differsFromCopy(["eqs"]), copy: copy)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("eqs"), withIntermediateDirectories: false)
+
+        // Another build's, whole and of the same size.
+        let image = try Data(contentsOf: folder.appendingPathComponent("rockbox.ipod"))
+        let other = RockboxImageTests.image(code: Array(repeating: 6, count: image.count - 8))
+        XCTAssertEqual(other.count, image.count)
+        try add("rockbox.ipod", other)
+        assertQuickly(.differsFromCopy(["rockbox.ipod"]), copy: copy)
+        try add("rockbox.ipod", image.dropLast() + [image.last! ^ 1])
+        assertQuickly(.damagedImage, copy: copy)
+        try remove("rockbox.ipod")
+        assertQuickly(.noImage, copy: copy)
+        try add("rockbox.ipod", image)
+        try add("codecs/flac.codec", FirmwareFixtures.codec(loadAddress: 1))
+        assertQuickly(.decoders, copy: copy)
+        try add("codecs/flac.codec", FirmwareFixtures.codec())
+        try add("rockbox-info.txt", Data("Target: ipod6g\n".utf8))
+        assertQuickly(.otherModel("ipod6g"), copy: copy)
+    }
+
+    func testTheQuickOneGoesByTheSizesInTheReceipt() throws {
+        try writeReceipt(files: brought)
+        try add("config.cfg", Data("volume: -99999\n".utf8))
+        XCTAssertEqual(try quickly().changedPackageFiles, ["config.cfg"])
+        try add("codecs/wma.codec", FirmwareFixtures.codec())
+        assertQuickly(.differsFromReceipt(["codecs/wma.codec"]), copy: nil)
+    }
+
     func testCancelling() throws {
         var asked = 0
         XCTAssertThrowsError(try FirmwareFolderCheck.check(
