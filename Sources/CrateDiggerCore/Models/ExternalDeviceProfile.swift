@@ -306,6 +306,26 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
         )
     }
 
+    public static func sdCard(name: String = "SD Card Player") -> ExternalDeviceProfile {
+        ExternalDeviceProfile(
+            name: name,
+            kind: .sdCard,
+            musicDirectorySubpath: "Music",
+            transferSettings: ExternalDeviceTransferSettings(
+                mode: .convertDuringTransfer,
+                outputFormat: .aac,
+                bitrateKbps: 192,
+                sampleRateHz: 44_100,
+                artworkMaxDimension: 600,
+                folderStructureMode: .metadataTemplate,
+                templateConfig: FolderTemplateConfig(
+                    preset: .artistYearAlbum,
+                    tokenOrder: TemplatePreset.artistYearAlbum.defaultTokenOrder
+                )
+            )
+        )
+    }
+
     public static func rockboxIPod(
         name: String = "Rockbox iPod",
         rootBookmark: Data? = nil,

@@ -296,7 +296,7 @@ extension LibraryViewModel {
     func cleanUpMacFiles(device: MountedDevice, scope: [URL]?, scopeNames: [String] = []) {
         guard let profile = deviceProfile(for: device) else {
             appAlert = .error(title: "Nothing was cleaned up",
-                              message: "\(device.name) has no device profile. Add it in Preferences > Devices first.")
+                              message: "\(device.name) is not added yet. Press + beside DEVICES in SOURCES to add it.")
             return
         }
         guard DeviceSessionGate.allows(.sweep, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))

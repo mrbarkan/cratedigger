@@ -2654,12 +2654,12 @@ private struct DevicesPane: View {
                 DSPTicker(prefix: prefix, path: AttributedString(step.dropFirst().joined(separator: " · ")),
                           leadingInset: 62)
             } else if let line = firmwareTicker(for: profile) {
-                Button(action: { PreferencesWindowController.showDevice(profile.id) }) {
+                Button(action: { model.openDevicePage(.firmware, profileID: profile.id) }) {
                     DSPTicker(prefix: "NEW FIRMWARE", path: line, leadingInset: 62)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .carbonTip("See what is new in Preferences ▸ Devices.")
+                .carbonTip("See what is new")
             } else {
                 DSPTicker(prefix: "MUSIC DIR", path: musicDirPath(profile, device), leadingInset: 62)
             }

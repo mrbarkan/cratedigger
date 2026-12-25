@@ -66,7 +66,7 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 model.artworkViewerAlbum = nil
             }
-            // Artist Pictures (a device's context menu, Preferences ▸ Devices):
+            // Artist Pictures (a device's context menu, its pages, Preferences):
             // an AppKit sheet on the key window, from here so it opens in the
             // compact player too. One-shot, like the artwork viewer.
             .onChange(of: model.artistPicturesRequest) { profileID in
@@ -79,7 +79,7 @@ private struct LibraryPresentations: ViewModifier {
                 ArtistPicturesSheetController.present(profileID: profileID, library: model, from: host)
             }
             // The Import Plays preview (a device's context menu, the DEVICES
-            // screen, Preferences ▸ Devices). One-shot. Reading a device can
+            // screen, its pages, Preferences). One-shot. Reading a device can
             // take a while, so the app may have no key window by then.
             .onChange(of: model.devicePlayImportRequest) { request in
                 guard let request else { return }
@@ -114,7 +114,7 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 VideosSheetController.present(model: model, from: host)
             }
-            // The firmware sheet (Preferences ▸ Devices, the line on DEVICES).
+            // The firmware sheet (a device's pages, the line on DEVICES).
             // Each request is a new model; one whose sheet is up stays there.
             .onChange(of: model.firmwareSheet.map(ObjectIdentifier.init)) { id in
                 guard id != nil else { return }

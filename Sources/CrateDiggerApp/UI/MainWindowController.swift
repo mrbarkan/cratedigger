@@ -249,7 +249,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard !profiles.isEmpty else {
             model.appAlert = .info(
                 title: "No devices yet",
-                message: "Add a device under Preferences > Devices, then use Transfer to Device."
+                message: "Press + beside DEVICES in SOURCES to add one, then use Transfer to Device."
             )
             return
         }

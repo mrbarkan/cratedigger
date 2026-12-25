@@ -150,34 +150,12 @@ struct DevicesPreferencesView: View {
     }
 
     private var addDeviceMenu: some View {
-        Menu {
-            // Connected volumes, pre-identified (kind + mount point + music folder
-            // + suggested settings) so one click adds a ready-to-use profile.
-            // Finding them reads every volume, which an iPod that hangs would stop.
-            let suggestions = (model?.iPodHeldByFirmware == nil ? DeviceDetectionService().detectDevices() : [])
-                .map { seededForPodBox(DeviceProfileSuggester.suggestedProfile(for: $0), device: $0) }
-            if !suggestions.isEmpty {
-                Section("Detected") {
-                    ForEach(suggestions) { profile in
-                        Button("\(profile.name) — \(profile.kind.title)") { addProfile(profile) }
-                    }
-                }
-            }
-
-            Section("Add manually") {
-                Button("External Storage") { addProfile(.genericStorage(name: "External Storage")) }
-                Button("SD Card Player") { addProfile(makeSDCardProfile()) }
-                Button("Rockbox iPod") { addProfile(.rockboxIPod()) }
-                Button("Direct File Player") { addProfile(.directFilePlayer()) }
-            }
-        } label: {
+        AddDeviceMenu(find: { await model?.devicesToAdd() ?? [] }, add: addProfile) {
             Image(systemName: "plus")
                 .frame(width: 18, height: 16)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Add device profile")
+        .buttonStyle(.borderless)
+        .help("Add a device")
     }
 
     @ViewBuilder
@@ -637,7 +615,11 @@ struct DevicesPreferencesView: View {
     }
 
     private func addProfile(_ profile: ExternalDeviceProfile) {
-        PreferencesStore.shared.addExternalDeviceProfile(profile)
+        if let model {
+            model.saveNewDevice(profile)
+        } else {
+            PreferencesStore.shared.addExternalDeviceProfile(profile)
+        }
         selectedID = profile.id
     }
 
@@ -703,37 +685,5 @@ struct DevicesPreferencesView: View {
         } catch {
             AppLog.prefs.warning("Could not bookmark device root: \(String(describing: error), privacy: .public)")
         }
-    }
-
-    /// A new Rockbox profile for a device whose probe says PodBox starts on
-    /// the PodBox recommended layout. Every other new profile, and every
-    /// existing one, keeps the layout it is given.
-    private func seededForPodBox(_ profile: ExternalDeviceProfile, device: MountedDevice) -> ExternalDeviceProfile {
-        guard profile.kind == .rockboxIPod, model?.firmware(for: device)?.flavour == .podBox,
-              let template = RockboxLayoutPreset.podBoxRecommended.template else { return profile }
-        var seeded = profile
-        seeded.transferSettings.templateConfig = template
-        seeded.transferSettings.folderStructureMode = .metadataTemplate
-        return seeded
-    }
-
-    private func makeSDCardProfile() -> ExternalDeviceProfile {
-        ExternalDeviceProfile(
-            name: "SD Card Player",
-            kind: .sdCard,
-            musicDirectorySubpath: "Music",
-            transferSettings: ExternalDeviceTransferSettings(
-                mode: .convertDuringTransfer,
-                outputFormat: .aac,
-                bitrateKbps: 192,
-                sampleRateHz: 44_100,
-                artworkMaxDimension: 600,
-                folderStructureMode: .metadataTemplate,
-                templateConfig: FolderTemplateConfig(
-                    preset: .artistYearAlbum,
-                    tokenOrder: TemplatePreset.artistYearAlbum.defaultTokenOrder
-                )
-            )
-        )
     }
 }

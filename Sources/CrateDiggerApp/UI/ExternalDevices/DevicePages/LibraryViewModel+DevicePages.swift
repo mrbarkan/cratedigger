@@ -53,7 +53,32 @@ extension LibraryViewModel {
         devicePages.handle(.chose(page))
     }
 
-    // MARK: - Removing a device
+    // MARK: - Adding and removing a device
+
+    /// What is connected and not added yet, for the + menus. Never looked for
+    /// while firmware work has an iPod.
+    func devicesToAdd() async -> [ExternalDeviceProfile] {
+        guard iPodHeldByFirmware == nil else { return [] }
+        let saved = prefs.savedExternalDeviceProfiles, detector = deviceDetector
+        let discs = Set(mountedCDs.map(\.volumeURL.path))
+        return await answer(within: 4, or: []) {
+            DeviceProfileSuggester.newDevices(
+                among: detector.detectDevices().filter { !discs.contains($0.volumeURL.path) }, saved: saved)
+        }
+    }
+
+    /// Saves it and lists it in SOURCES.
+    func saveNewDevice(_ profile: ExternalDeviceProfile) {
+        prefs.addExternalDeviceProfile(profile)
+        refreshDevices()
+        objectWillChange.send()   // SOURCES reads the saved devices directly
+    }
+
+    /// Saves it, chooses it in SOURCES and shows its Overview.
+    func addDevice(_ profile: ExternalDeviceProfile) {
+        saveNewDevice(profile)
+        openDevicePage(.overview, profileID: profile.id)
+    }
 
     /// Everything CrateDigger keeps of a saved device goes with it. Nothing on
     /// the device itself is touched.

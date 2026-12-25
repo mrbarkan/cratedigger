@@ -213,9 +213,24 @@ struct SourcesSidebar: View {
                         }
                     }
 
-                    if !model.mountedDevices.isEmpty || !model.offlineDeviceProfiles.isEmpty {
+                    HStack {
                         sectionHeader("Devices", trailing: "")
-                        sectionRows("Devices") {
+                        Spacer()
+                        AddDeviceMenu(find: model.devicesToAdd, add: { profile in
+                            if isCollapsed("Devices") { toggleSection("Devices") }
+                            model.addDevice(profile)
+                        }) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(theme.ink2)
+                        }
+                        .buttonStyle(.carbonHover)
+                        .padding(.trailing, 12)
+                        .padding(.top, 10)
+                        .carbonTip("Add a device")
+                    }
+
+                    sectionRows("Devices") {
                         ForEach(model.mountedDevices) { device in
                             VStack(alignment: .leading, spacing: 4) {
                                 sidebarItem(
@@ -294,7 +309,6 @@ struct SourcesSidebar: View {
                                 action: { model.selectSource(.offlineDevice(profileID: profile.id)) }
                             )
                             .opacity(0.55)
-                        }
                         }
                     }
 
