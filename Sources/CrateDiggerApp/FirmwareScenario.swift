@@ -47,6 +47,8 @@ final class FirmwareScenario {
     private let usb: ScriptedUSB
     private var steps: [[String]]
     private var lastLine = ""
+    /// The file that the last `add` picked.
+    private var pickedZip: String?
     /// How often the step at hand was tried.
     private var idle = 0
 
@@ -147,7 +149,10 @@ final class FirmwareScenario {
         case "add":
             guard sheet.action == .tryAnother, sheet.flow.stage == .asking else { return false }
             let isFile = detail.hasPrefix("/")
-            if isFile, sheet.choice != .zip { sheet.pick(URL(fileURLWithPath: detail)) }
+            if isFile, pickedZip != detail {
+                pickedZip = detail
+                sheet.pick(URL(fileURLWithPath: detail))
+            }
             // One that is refused shows why, and is not waited for.
             if isFile, case .failed = sheet.zip { return true }
             let choice: FirmwareTryList.Choice = isFile ? .zip : .source(detail)
@@ -242,6 +247,7 @@ final class FirmwareScenario {
             write("unknown sheet: " + detail)
             return true
         }
+        pickedZip = nil
         model.openFirmwareSheet(action, profileID: profileID)
         return true
     }

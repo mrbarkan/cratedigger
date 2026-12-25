@@ -544,6 +544,20 @@ final class FirmwareSheetTests: XCTestCase {
         XCTAssertFalse(sheet.canStart, "nothing starts by itself")
     }
 
+    /// Pulled between the two renames: the iPod has no firmware at all, and
+    /// the sheet went on asking for it once it was back.
+    func testAnUnconfirmedSwitchShowsWhatIsLeftOnceTheIPodIsBack() throws {
+        for error in [FirmwareInstallError.unconfirmed(device: "IPOD"), .withoutFirmware(device: "IPOD")] {
+            let sheet = try failed(error)
+            sheet.looked(try look())
+            guard case .failed = sheet.flow.stage else { return XCTFail("it was never away: \(sheet.flow.stage)") }
+            sheet.looked(nil)
+            sheet.looked(try look())
+            XCTAssertEqual(sheet.action, .finish)
+            XCTAssertEqual(sheet.notice, "IPOD is connected again.")
+        }
+    }
+
     func testASheetWhoseIPodIsBackAndWellSaysSo() throws {
         try FileManager.default.removeItem(at: iPod.appendingPathComponent(".rockbox-cd-new"))
         let sheet = try failed(FirmwareVolumeError.gone)

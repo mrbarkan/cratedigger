@@ -124,9 +124,9 @@ final class FirmwareSheetModel: ObservableObject {
     private var zipTask: Task<Void, Never>?
     /// The iPod was not connected at the last look, or the run ended for that.
     private var isAway = false
-    /// The last run ended because the iPod went. Any other reason stays to be
+    /// The last run ended with "connect it again". Any other reason stays to be
     /// read, whatever the owner does with the cable.
-    private var hasLostIPod = false
+    private var asksForIPod = false
     private var subscription: AnyCancellable?
 
     init(library: LibraryViewModel?, profileID: UUID, deviceName: String, state: FirmwareState, action: FirmwareAction,
@@ -436,12 +436,12 @@ final class FirmwareSheetModel: ObservableObject {
         // What was read of that project no longer holds, so Try Again asks it anew.
         if case .add(let sourceID?) = job, case .failure(let error) = result,
            error is FirmwareFetchError || error is FirmwareDownloadError { answers[sourceID] = nil }
-        if case .failure(let error as FirmwareVolumeError) = result {
-            hasLostIPod = [.gone, .notMounted, .otherVolume].contains(error)
-        } else {
-            hasLostIPod = false
+        isAway = false
+        asksForIPod = false
+        if case .failure(let error) = result {
+            isAway = [.gone, .notMounted, .otherVolume].contains(error as? FirmwareVolumeError)
+            asksForIPod = isAway || (error as? FirmwareInstallError)?.mayHaveChangedTheFirmware == true
         }
-        isAway = hasLostIPod
         return next
     }
 
@@ -458,7 +458,7 @@ final class FirmwareSheetModel: ObservableObject {
         let couldNotAsk: Bool
         if case .failed = loading { couldNotAsk = flow.stage == .asking } else { couldNotAsk = false }
         var hasFailed = false
-        if case .failed = flow.stage { hasFailed = hasLostIPod }
+        if case .failed = flow.stage { hasFailed = asksForIPod }
         guard couldNotAsk || hasFailed else { return }
         if situation.isUnfinished {
             open(.finish)
