@@ -293,25 +293,24 @@ final class FirmwareTryFlowTests: XCTestCase {
         XCTAssertNotNil(failure(flow), "asked once")
     }
 
-    /// The firmware's copy cannot be put back while another one is in use.
-    func testADamagedOneOfAnotherMakerIsNotSentToPutBackACopy() {
-        let again = "To have that firmware again, remove the damaged one, add it anew with Try Another Firmware… and "
-            + "switch to it. After that its copy on this Mac can be put back."
-        for (problem, reason) in [
-            (FirmwareFolderProblem.damagedImage, "rockbox.ipod in this folder is damaged, so the iPod could not start it."),
-            (.differsFromCopy(["a"]), "a changed since CrateDigger copied this folder to the Mac."),
+    /// Never to remove the only one there is, nor that a copy exists when
+    /// nobody knows of one.
+    func testADamagedFolderIsSentToItsCopy() {
+        let ifAny = "If this Mac has a copy of it, press Put Back a Copy… in Preferences > Devices."
+        let use = "Press Put Back a Copy… in Preferences > Devices to use that copy instead."
+        for (problem, reason, advice) in [
+            (FirmwareFolderProblem.damagedImage, "rockbox.ipod in this folder is damaged, so the iPod could not start it.", ifAny),
+            (.differsFromCopy(["a"]), "a is not what CrateDigger copied from this folder to the Mac, so the folder may be damaged.", use),
         ] {
-            var flow = running(.prepareSwitch(nov), .checking)
-            flow.end(.failure(problem), on: "IPOD", before: "RockPod of 1 Aug 2026")
-            XCTAssertEqual(failure(flow), "\(reason) \(unchanged) \(again)")
-            flow = atDiskMode()
+            for (job, state) in [(FirmwareJob.prepareSwitch(nov), unchanged), (.switchTo(nov), unchanged)] {
+                var flow = running(job, .checking)
+                flow.end(.failure(problem), on: "IPOD", before: "RockPod of 1 Aug 2026")
+                XCTAssertEqual(failure(flow), "\(reason) \(advice) \(state)")
+            }
+            var flow = atDiskMode()
             flow.start(.finishSwitch(rockPod))
             flow.end(.failure(problem), on: "IPOD", before: podBoxName)
-            XCTAssertEqual(failure(flow), "\(reason) \(unchanged) \(toStart) \(again)")
-            // Of the same maker, or without any in place, the copy is the way.
-            flow = running(.switchTo(nov), .checking)
-            flow.end(.failure(problem), on: "IPOD", before: podBoxName)
-            XCTAssertEqual(failure(flow), "\(problem.localizedDescription) \(unchanged)")
+            XCTAssertEqual(failure(flow), "\(reason) \(advice) \(unchanged) \(toStart)")
         }
         var flow = running(.prepareSwitch(nov), .checking)
         flow.end(.failure(FirmwareFolderProblem.otherModel("ipod6g")), on: "IPOD", before: nil)
@@ -337,6 +336,28 @@ final class FirmwareTryFlowTests: XCTestCase {
     }
 
     // MARK: Which way a folder goes live
+
+    /// A copy of another firmware goes the way of one that is added.
+    func testACopyOfAnotherFirmwareGoesBesideTheOneInUse() throws {
+        let podBox = FirmwareInstall.make(), unknown = FirmwareInstall.make(".rockbox", "-260811", flavour: .unknownRockbox)
+        func job(_ copy: FirmwareCopy, _ live: FirmwareInstall?) -> FirmwareJob { .puttingBack(copy, live: live) }
+        XCTAssertEqual(job(.make("a"), podBox), .putBack("a"))
+        XCTAssertEqual(job(.make("a", source: "rockpod"), nil), .putBack("a"))
+        XCTAssertEqual(job(.make("a", source: "rockpod"), podBox), .putBackBeside("a"))
+        XCTAssertEqual(job(.make("a", source: nil), podBox), .putBackBeside("a"))
+        XCTAssertEqual(job(.make("a"), unknown), .putBackBeside("a"))
+        XCTAssertEqual(job(.make("a", source: nil, build: "-260811"), unknown), .putBackBeside("a"),
+                       "two of unknown makers need not be one")
+
+        var flow = running(.putBackBeside("a"), .checkingDisk, .preparing, .checking, .backingUp)
+        XCTAssertEqual(flow.end(added(), on: "IPOD", before: podBoxName), .prepareSwitch(rockPod))
+        flow.start(.prepareSwitch(rockPod))
+        XCTAssertEqual(flow.again(.putBackACopy, installs: []), .switchTo(rockPod), "it is there now")
+        flow.end(.success(.prepared([])), on: "IPOD", before: podBoxName)
+        flow.start(try XCTUnwrap(flow.goOn(after: ready)))
+        flow.end(switched(), on: "IPOD", before: podBoxName)
+        XCTAssertFalse(try ending(flow).lines.joined().contains("library"), "it has the one it had")
+    }
 
     func testAnotherFirmwareGoesByWayOfDiskMode() {
         let podBox = FirmwareInstall.make(), older = FirmwareInstall.make(nov)

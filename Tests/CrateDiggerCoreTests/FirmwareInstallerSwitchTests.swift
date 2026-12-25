@@ -488,6 +488,74 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
         XCTAssertEqual(try rig.contents(try XCTUnwrap(back.parkedAs)), marked)
     }
 
+    // MARK: A copy of another firmware
+
+    /// "So it can be put back": also while another firmware is in use.
+    func testARemovedAugustBuildCanBePutBack() throws {
+        let rig = try withAugust()
+        let august = try rig.contents(aug), podBox = try rig.contents(live), outside = try rig.outside()
+        try rig.installer().remove(folderName: aug)
+        let copy = try XCTUnwrap(copies(rig).first { $0.info.sourceID == nil })
+        let found = FirmwareInstallFinder.installs(volumeRoot: rig.ipod.root).first(where: \.isLive)
+        XCTAssertEqual(FirmwareJob.puttingBack(copy, live: found), .putBackBeside(copy.info.folderName))
+
+        let report = try rig.installer().putBackBeside(copy)
+        XCTAssertEqual(report.title, "Unknown Rockbox build")
+        XCTAssertEqual(report.notes, [])
+        XCTAssertEqual(rig.steps.phases, FirmwareJob.putBackBeside("").phases)
+        XCTAssertEqual(rig.steps.all.filter { if case .remove = $0 { return true } else { return false } }, [])
+        XCTAssertEqual(try rig.contents(live), podBox)
+        XCTAssertEqual(try rig.outside(), outside)
+        XCTAssertFalse(try rig.situation().isUnfinished)
+        func essence(_ contents: [String: String]) -> [String: String] {
+            contents.filter { !["cratedigger.json", "database.ignore", "rockbox.ipod"].contains($0.key) }
+        }
+        XCTAssertEqual(essence(try rig.contents(report.folderName)), essence(august), "with its dates")
+
+        // As after any other that was added: no question, it is proven.
+        try switchOver(rig, report.folderName)
+        XCTAssertEqual(essence(try rig.contents(live)), essence(august))
+        XCTAssertEqual(try rig.contents(nov), podBox)
+        XCTAssertNil(rig.copies.problems(in: copy))
+    }
+
+    /// The parked PodBox was damaged: its copy goes beside it while RockPod runs,
+    /// and the damaged one can be removed at any time.
+    func testADamagedOneIsReplacedByItsCopy() throws {
+        let rig = try FirmwareRig()
+        try use(rig, "a month of plays")
+        try rig.add()
+        try switchOver(rig, rockPod)
+        let good = try parkedCopy(rig, nov)
+        try rig.ipod.spoil("\(nov)/\(plays)", Data("a month of plAys".utf8))
+        XCTAssertThrowsError(try prepare(rig, nov))
+        let folder = try rig.installer().putBackBeside(good).folderName
+        XCTAssertEqual(folder, nov + "-2")
+        try switchOver(rig, folder)
+        XCTAssertEqual(try rig.text("\(live)/\(plays)"), "a month of plays")
+        try rig.installer().remove(folderName: nov)
+        XCTAssertNil(rig.copies.problems(in: good))
+    }
+
+    func testPuttingBackBesideIsRefusedLikeAnAdd() throws {
+        let rig = try withRockPod()
+        let copy = try parkedCopy(rig, rockPod)
+        rig.volume.free = 40_000_000
+        XCTAssertThrowsError(try rig.installer().putBackBeside(copy)) {
+            guard case .noRoom(device: "IPOD", _)? = $0 as? FirmwareInstallError else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(rig.steps.all, [])
+        rig.volume.free = 10_000_000_000
+        try Data("about iT".utf8).write(to: copy.firmwareFolder.appendingPathComponent("docs/rockpod.txt"))
+        try assertRefused(rig, FirmwareInstallError.copyDamaged(["docs/rockpod.txt"])) {
+            _ = try rig.installer().putBackBeside(copy)
+        }
+        try FileManager.default.removeItem(at: rig.url(live))
+        try assertRefused(rig, FirmwareInstallError.noFirmware(device: "IPOD")) {
+            _ = try rig.installer().putBackBeside(copy)
+        }
+    }
+
     // MARK: Refusals
 
     func testTheSecondHalfNeedsTheFirst() throws {

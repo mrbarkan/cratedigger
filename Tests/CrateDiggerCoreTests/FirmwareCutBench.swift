@@ -100,6 +100,16 @@ struct FirmwareCutScenario {
         try rig.ipod.addFirmware(".rockbox-cd-rockpod-20260801")
         for folder in ["new", "trash"] { try rig.ipod.addFile(".rockbox-cd-\(folder)/docs/a", Data("a".utf8)) }
     }) { try $0.add($1) }
+    /// A copy of another firmware than the one in use.
+    static let putBackBeside = FirmwareCutScenario(name: "put back beside", onlyAdds: true, prepare: { rig in
+        try updated(rig)
+        try rig.add()
+        try rig.installer().remove(folderName: rockPod)
+    }) { bench, installer in
+        guard let copy = bench.copies.copies(volumeUUID: bench.volume.uuid).first(where: { $0.info.sourceID == "rockpod" })
+        else { throw CocoaError(.fileNoSuchFile) }
+        _ = try installer.putBackBeside(copy)
+    }
     /// On another Mac than the one that parked it, which has no copy yet.
     static let remove = FirmwareCutScenario(name: "remove", prepare: { rig in
         try updated(rig)
@@ -137,7 +147,7 @@ struct FirmwareCutScenario {
     }) { _ = try $1.finishSwitch(folderName: dec) }
 
     static let all = [update, updateAgain, updateAfterGoingBack, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged,
-                      add, addAgain, remove, prepareSwitch, finishSwitch, finishSwitchBack]
+                      add, addAgain, putBackBeside, remove, prepareSwitch, finishSwitch, finishSwitchBack]
 }
 
 /// An iPod and a Mac on which one run is cut off or one button is pressed:
@@ -368,7 +378,14 @@ final class FirmwareCutBench {
         case .putBack(let name):
             guard let copy = copies.copies(volumeUUID: volume.uuid).first(where: { $0.info.folderName == name })
             else { throw CocoaError(.fileNoSuchFile) }
-            _ = try installer.putBack(copy, acceptsDamagedLive: false)
+            let live = FirmwareInstallFinder.installs(volumeRoot: root).first(where: \.isLive)
+            guard case .putBackBeside = FirmwareJob.puttingBack(copy, live: live) else {
+                _ = try installer.putBack(copy, acceptsDamagedLive: false)
+                return
+            }
+            let added = try installer.putBackBeside(copy).folderName
+            try self.installer { _ in }.prepareSwitch(folderName: added, isFirmwareRunning: true)
+            _ = try self.installer { _ in }.finishSwitch(folderName: added)
         }
     }
 

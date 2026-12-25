@@ -7,6 +7,9 @@ public enum FirmwareJob: Equatable, Sendable {
     case switchTo(String, acceptsUnproven: Bool = false)
     /// The copy with this `info.folderName`.
     case putBack(String, acceptsDamagedLive: Bool = false)
+    /// The same for a copy of another firmware than the one in use: it goes
+    /// beside that one, and then follows a switch to it.
+    case putBackBeside(String)
     /// One folder, and those to remove after it, each in a run of its own.
     case remove(String, then: [String] = [], acceptsNoCopy: Bool = false)
     case removeUnfinished
@@ -28,12 +31,22 @@ public enum FirmwareJob: Equatable, Sendable {
         return isSame ? .switchTo(folder) : .prepareSwitch(folder)
     }
 
+    /// Put Back a Copy. One of another firmware than the one in use goes the way
+    /// of any other firmware. When nobody knows who made either, they need not
+    /// be one.
+    public static func puttingBack(_ copy: FirmwareCopy, live: FirmwareInstall?) -> FirmwareJob {
+        let name = copy.info.folderName
+        guard let live, live.hasImage else { return .putBack(name) }
+        return live.sourceID != nil && live.sourceID == copy.info.sourceID ? .putBack(name) : .putBackBeside(name)
+    }
+
     /// In the order the installer goes through them.
     public var phases: [FirmwarePhase] {
         switch self {
         case .update: return [.downloading, .checkingDisk, .backingUp, .preparing, .checking, .switching]
         case .switchTo: return [.checkingDisk, .checking, .backingUp, .switching]
         case .putBack: return [.checkingDisk, .backingUp, .preparing, .checking, .switching]
+        case .putBackBeside: return FirmwareJob.add(sourceID: nil).phases
         case .remove: return [.checkingDisk, .backingUp, .removing]
         case .removeUnfinished: return [.checkingDisk, .removing]
         case .add(let source): return (source == nil ? [] : [.downloading]) + [.checkingDisk, .preparing, .checking, .backingUp]
@@ -65,7 +78,7 @@ public enum FirmwareJob: Equatable, Sendable {
         case .putBack(let copy, _): return .putBack(copy, acceptsDamagedLive: true)
         case .remove(let folder, let rest, _): return .remove(folder, then: rest, acceptsNoCopy: true)
         case .prepareSwitch(let folder, _): return .prepareSwitch(folder, acceptsUnproven: true)
-        case .update, .removeUnfinished, .add, .finishSwitch: return self
+        case .update, .removeUnfinished, .add, .putBackBeside, .finishSwitch: return self
         }
     }
 
@@ -149,6 +162,8 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     private var notes: [String] = []
     /// What this run was begun for is on the iPod, and the switch to it is on.
     private var added: FirmwareAddReport?
+    /// That one has never run. A copy that was put back has its settings.
+    private var isNew = false
     private var deviceName = ""
     /// The phases this run has really been in.
     private var entered: [FirmwarePhase] = []
@@ -162,6 +177,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             removed = 0
             notes = []
             added = nil
+            isNew = false
         }
         self.job = job
         refusal = nil
@@ -175,7 +191,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     private func goesOn(with job: FirmwareJob) -> Bool {
         switch (stage, self.job, job) {
         case (.question, _, _), (.diskMode, _, .finishSwitch), (.running, .remove, .remove),
-             (.running, .add, .prepareSwitch): return true
+             (.running, .add, .prepareSwitch), (.running, .putBackBeside, .prepareSwitch): return true
         default: return false
         }
     }
@@ -216,7 +232,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         case .success(.installed(let report)):
             stage = .done(.installed(report, deviceName: deviceName, before: before))
         case .success(.switched(let report)):
-            stage = .done(.switched(report, deviceName: deviceName, before: before, notes: notes, isNew: added != nil))
+            stage = .done(.switched(report, deviceName: deviceName, before: before, notes: notes, isNew: isNew))
         case .success(.added(let report)):
             // A stop came too late to undo it, but nothing goes on by itself.
             guard stopReason == nil else {
@@ -225,6 +241,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             }
             // Its notes are of a disk and a copy that the next run looks at anew.
             added = report
+            if case .add = job { isNew = true }
             return .prepareSwitch(report.folderName)
         case .success(.prepared(let sentences)):
             guard stopReason == nil, case .prepareSwitch(let folder, _) = job else {
@@ -336,7 +353,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     /// are left. When there are none the last one is half removed, and that is
     /// an unfinished run. A firmware that was added is not added once more.
     public func again(_ action: FirmwareAction, installs: [FirmwareInstall]) -> FirmwareAction {
-        if let added, action == .tryAnother { return .switchTo(added.folderName) }
+        if let added, action == .tryAnother || action == .putBackACopy { return .switchTo(added.folderName) }
         guard case .remove = action, case .remove(let first, let rest, _) = job else { return action }
         let left = ([first] + rest).filter { folder in installs.contains { $0.folderName == folder } }
         return left.isEmpty ? .finish : .remove(left)

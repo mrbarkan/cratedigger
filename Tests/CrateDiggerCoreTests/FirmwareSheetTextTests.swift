@@ -194,17 +194,22 @@ final class FirmwareSheetTextTests: XCTestCase {
 
     // MARK: Copies of another firmware
 
-    func testCopiesThatCannotBePutBackAreExplained() {
-        func line(_ copies: [FirmwareCopy], live: FirmwareInstall? = .make()) -> String? {
-            FirmwareSheetText.leftOutLine(copies, live: live)
+    func testACopyOfAnotherFirmwareSaysThatItTakesARestart() {
+        let copy = FirmwareCopy.make(source: "rockpod", title: "RockPod")
+        func asking(_ copy: FirmwareCopy, installs: [FirmwareInstall] = [.make()]) -> FirmwareSheetText.Asking {
+            FirmwareSheetText.asking(.putBackACopy, installs: installs, copies: [copy], situation: .empty, chosenCopy: copy,
+                                     deviceName: "IPOD")
         }
-        XCTAssertNil(line([.make()]))
-        XCTAssertNil(line([.make(), .make(image: "")]), "it holds nothing to put back")
-        XCTAssertNil(line([.make(source: "rockpod")], live: nil), "without one in use any can be put back")
-        XCTAssertEqual(line([.make(), .make(source: "rockpod")]),
-                       "1 copy is of another firmware. To put it back, switch to that firmware first.")
-        XCTAssertEqual(line([.make(source: nil), .make(source: "rockpod")]),
-                       "2 copies are of other firmwares. To put one back, switch to its firmware first.")
+        let text = asking(copy)
+        XCTAssertEqual(text.button, "Put Back and Switch")
+        XCTAssertEqual(text.lines, [
+            "What is in use now is copied to this Mac first and stays on the iPod beside it, with its settings and plays.",
+            "This copy is of another firmware than the one in use, so it is put on the iPod beside that one first. Then "
+                + "CrateDigger ejects the iPod, and this sheet shows how to restart it for the switch.",
+            "Music and playlists are not touched. Keep the iPod plugged in.",
+        ])
+        XCTAssertEqual(asking(.make()).button, "Put Back")
+        XCTAssertEqual(asking(copy, installs: []).button, "Put Back", "with none in place nothing is in the way")
     }
 
     func testRemove() {

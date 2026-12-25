@@ -157,16 +157,21 @@ public final class FirmwareInstaller: Sendable {
             let receipt = FirmwareReceipt(
                 installID: UUID(), sourceID: sourceID, build: package.build.version, packageSHA256: hash,
                 imageSHA256: imageHash(of: brought), builtFrom: nil, builtFromImageSHA256: nil, files: brought)
-            let built = try build(plan, from: supplies, receipt: receipt, goesOn: false).tree
-            let added = try park(imageSHA256: receipt.imageSHA256)
-
-            let now = OnTheIPod(folders: iPod.folders.filter { $0.name != .ready } + [added], notes: iPod.notes)
-            let note = noteAfterCopying(added, in: now, expecting: built)
-            tidyPackages(stillThere: now.folders)
-            return FirmwareAddReport(folderName: added.name.name, title: added.install.title,
-                                     build: FirmwareText.buildText(added.install) ?? "",
-                                     notes: now.notes + [note].compactMap { $0 })
+            return try buildBeside(plan, from: supplies, receipt: receipt, in: iPod)
         }
+    }
+
+    /// Builds a folder beside the live one, parks it and has the Mac keep a copy.
+    private func buildBeside(_ plan: FirmwareInstallPlan, from supplies: Supplies, receipt: FirmwareReceipt,
+                             in iPod: OnTheIPod) throws -> FirmwareAddReport {
+        let built = try build(plan, from: supplies, receipt: receipt, goesOn: false).tree
+        let added = try park(imageSHA256: receipt.imageSHA256)
+        let now = OnTheIPod(folders: iPod.folders.filter { $0.name != .ready } + [added], notes: iPod.notes)
+        let note = noteAfterCopying(added, in: now, expecting: built, inUse: supplies.copy)
+        tidyPackages(stillThere: now.folders)
+        return FirmwareAddReport(folderName: added.name.name, title: added.install.title,
+                                 build: FirmwareText.buildText(added.install) ?? "",
+                                 notes: now.notes + [note].compactMap { $0 })
     }
 
     /// Go Back, Switch To, Finish and Put Back: a folder that is on the iPod
@@ -320,6 +325,24 @@ public final class FirmwareInstaller: Sendable {
                 return try swap(.putBack, incoming: .ready, with: live, saved: saved, in: iPod, puttingBack: copy,
                                 notes: [])
             }
+        }
+    }
+
+    /// The same for a copy of another firmware than the live one: it is built
+    /// beside that one and parked, as `add` does with a package. Nothing goes live.
+    public func putBackBeside(_ copy: FirmwareCopy) throws -> FirmwareAddReport {
+        try sayingWhenTheIPodWent {
+            let iPod = try lookAtTheIPod()
+            _ = try liveThatStarts(on: iPod)
+            enter(.preparing)
+            try check(copy)
+            let plan = FirmwareInstallPlan.copy(copy.info.tree)
+            let sizes = plan.items.map(\.size)
+            try needRoomOnTheMac(for: sizes.reduce(0, +))
+            try removeLeftovers(besidesALiveOne: true, inUse: copy)
+            try needRoomOnTheIPod(sizes: sizes, folders: plan.folders.count)
+            return try buildBeside(plan, from: Supplies(copy: copy), receipt: receipt(forPuttingBack: copy, over: nil),
+                                   in: iPod)
         }
     }
 
@@ -626,8 +649,9 @@ public final class FirmwareInstaller: Sendable {
     /// Has the Mac keep a copy of a parked folder, and notes that it is of that
     /// one. It has to hold what was just found or built there, or it would
     /// vouch for something else.
-    private func keepACopy(of folder: Folder, in iPod: OnTheIPod, expecting tree: FirmwareTree) throws {
-        let saved = try startingOverOnce { try backUp(folder, in: iPod) }
+    private func keepACopy(of folder: Folder, in iPod: OnTheIPod, expecting tree: FirmwareTree,
+                           inUse: FirmwareCopy? = nil) throws {
+        let saved = try startingOverOnce { try backUp(folder, in: iPod, inUse: [inUse?.folder].compactMap { $0 }) }
         let wrong = saved.info.tree.ignoring(besides: tree) { $0 == FirmwareInstallPlan.ignoreMarker }
             .differences(from: tree)
         guard wrong.isEmpty else {
@@ -639,9 +663,10 @@ public final class FirmwareInstaller: Sendable {
 
     /// Copies a folder that was just built and parked. Gives a sentence for the
     /// owner when that fails: the folder on the iPod is good without a copy.
-    private func noteAfterCopying(_ folder: Folder, in iPod: OnTheIPod, expecting built: FirmwareTree) -> String? {
+    private func noteAfterCopying(_ folder: Folder, in iPod: OnTheIPod, expecting built: FirmwareTree,
+                                  inUse: FirmwareCopy?) -> String? {
         do {
-            try keepACopy(of: folder, in: iPod, expecting: built)
+            try keepACopy(of: folder, in: iPod, expecting: built, inUse: inUse)
             return nil
         } catch {
             AppLog.library.warning("Firmware: no copy of the new folder: \(error.localizedDescription, privacy: .private)")

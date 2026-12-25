@@ -265,7 +265,10 @@ private final class FirmwareCutStart {
         var next: FirmwareCutBench.Button? = button
         var pressed = 0
         while let button = next, pressed < 4 {
-            if button == .startAgain { installs = [:] } // an update, which does replace the live one
+            switch button { // These two do replace the live one.
+            case .startAgain, .putBack: installs = [:]
+            default: break
+            }
             do { try bench.press(button) } catch { return ["\(button) ended with \(error)"] }
             if case .putBack(let name) = button {
                 let copy = bench.copies.copies(volumeUUID: bench.volume.uuid).first { $0.info.folderName == name }

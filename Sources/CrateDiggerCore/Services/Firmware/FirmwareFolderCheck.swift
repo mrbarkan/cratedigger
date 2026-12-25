@@ -11,7 +11,7 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
     case differsFromCopy([String])
 
     /// What is wrong, without what to do about it.
-    var finding: String {
+    private var finding: String {
         switch self {
         case .noImage:
             return "This firmware folder has no rockbox.ipod, so the iPod could not start it."
@@ -28,20 +28,23 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
         case .differsFromReceipt(let paths):
             return "\(FirmwareTree.named(paths)) is not what CrateDigger installed."
         case .differsFromCopy(let paths):
-            return "\(FirmwareTree.named(paths)) changed since CrateDigger copied this folder to the Mac."
+            return "\(FirmwareTree.named(paths)) \(paths.count == 1 ? "is" : "are") not what CrateDigger copied from this "
+                + "folder to the Mac, so the folder may be damaged."
         }
     }
 
     /// The folder is damaged, rather than of another iPod.
-    var isOfTheFolder: Bool {
+    private var isOfTheFolder: Bool {
         if case .otherModel(let target) = self { return target.isEmpty }
         return true
     }
 
     public var errorDescription: String? {
         if !isOfTheFolder { return finding + " Choose another one." }
-        if case .differsFromCopy = self { return finding + " Put back that copy instead." }
-        return finding + " Put back a copy from this Mac instead."
+        if case .differsFromCopy = self {
+            return finding + " Press Put Back a Copy… in Preferences > Devices to use that copy instead."
+        }
+        return finding + " If this Mac has a copy of it, press Put Back a Copy… in Preferences > Devices."
     }
 }
 

@@ -97,7 +97,7 @@ public struct FirmwareActions: Equatable, Sendable {
         } else {
             actions.emptyLine = "This iPod has no Rockbox or PodBox in place."
         }
-        if !putBackable(copies, live: live).isEmpty {
+        if !putBackable(copies).isEmpty {
             actions.putBackACopy = Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: mayInstall)
         }
 
@@ -125,17 +125,9 @@ public struct FirmwareActions: Equatable, Sendable {
         }.max { (usedUntil($0), $0.folderName) < (usedUntil($1), $1.folderName) }
     }
 
-    /// The copies that hold something to start and are of the live firmware's
-    /// maker. When nobody knows who made that, only those of the very same
-    /// build: two unknown makers need not be one. Without a live one any will do.
-    public static func putBackable(_ copies: [FirmwareCopy], live: FirmwareInstall?) -> [FirmwareCopy] {
-        copies.filter { copy in
-            guard !copy.info.imageSHA256.isEmpty else { return false }
-            guard let live else { return true }
-            if let source = live.sourceID { return copy.info.sourceID == source }
-            return copy.info.sourceID == nil && copy.info.build != nil
-                && copy.info.build == live.firmware.build?.version
-        }
+    /// The copies that hold something to start.
+    public static func putBackable(_ copies: [FirmwareCopy]) -> [FirmwareCopy] {
+        copies.filter { !$0.info.imageSHA256.isEmpty }
     }
 
     private var buttons: [Button] {

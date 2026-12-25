@@ -91,20 +91,10 @@ final class FirmwareActionsTests: XCTestCase {
     func testOnlyACopyThatCanStartIsPutBack() {
         XCTAssertNil(available([.make()]).putBackACopy)
         XCTAssertNil(available([.make()], copies: [.make(image: "")]).putBackACopy)
-        XCTAssertNil(available([.make()], copies: [.make(source: "rockpod")]).putBackACopy,
-                     "it is another firmware's: that one has to be in use first")
+        XCTAssertNotNil(available([.make()], copies: [.make(source: "rockpod")]).putBackACopy,
+                        "also of another firmware than the one in use")
         XCTAssertEqual(available([.make()], copies: [.make()]).putBackACopy,
                        Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: true))
-    }
-
-    /// "Unknown Rockbox build" is no maker: two of those can be anything.
-    func testOfAnUnknownMakerOnlyTheVeryBuildIsPutBack() {
-        let live = FirmwareInstall.make(".rockbox", "abc-260811", flavour: .unknownRockbox)
-        XCTAssertNil(live.sourceID)
-        XCTAssertNil(available([live], copies: [.make(source: nil)]).putBackACopy)
-        XCTAssertNil(available([live], copies: [.make(source: nil, build: "abd-260811")]).putBackACopy)
-        XCTAssertNotNil(available([live], copies: [.make(source: nil, build: "abc-260811")]).putBackACopy)
-        XCTAssertNil(available([.make(".rockbox", nil, flavour: .unknownRockbox)], copies: [.make(source: nil)]).putBackACopy)
     }
 
     /// The row the settings show in place of a firmware.

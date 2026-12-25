@@ -111,6 +111,17 @@ final class FirmwareFinishStepTests: XCTestCase {
         XCTAssertFalse(on.text.contains("in use now"))
     }
 
+    /// The copy that was begun can be of another firmware than the one that was
+    /// chosen since. It is on this Mac all the same.
+    func testACopyOfAnotherFirmwareIsNotCalledMissing() {
+        let found = steps(.init(hasLive: true, hasNew: true, newIsOfCopy: "a"),
+                          copies: [.make("a", source: "rockpod", title: "RockPod")])
+        assert(found, [("Remove the Unfinished One", .run(.removeUnfinished)),
+                       ("Put Back RockPod of 13 Nov 2026 Again", .run(.putBackBeside("a")))])
+        XCTAssertTrue(found[1].text.hasSuffix("Then CrateDigger ejects the iPod, and this sheet shows how to restart it for "
+                                              + "the switch."), found[1].text)
+    }
+
     /// Nothing on the iPod and nothing on this Mac: there is still a way.
     func testWithNothingToPutBackTheMakersPagesAreOffered() {
         let found = steps(.init(hasDamagedLive: true))

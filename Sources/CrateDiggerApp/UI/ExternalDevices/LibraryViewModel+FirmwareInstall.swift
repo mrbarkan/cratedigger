@@ -215,6 +215,10 @@ extension LibraryViewModel {
                 token: token, progress: show)
             // RockWheel gives Apple's name too: then it counts as not running.
             func isFirmwareRunning() -> Bool { usbSighting(volumeRoot)?.isFirmware == true }
+            func copy(_ name: String) throws -> FirmwareCopy {
+                guard let copy = copies.first(where: { $0.info.folderName == name }) else { throw FirmwareCopyGone() }
+                return copy
+            }
             switch job {
             case .update:
                 guard let supplies else { throw FirmwareFetchError.unreadable }
@@ -226,8 +230,9 @@ extension LibraryViewModel {
                 return .installed(try installer.switchTo(folderName: folder, acceptsUnproven: acceptsUnproven,
                                                          isFirmwareRunning: isFirmwareRunning()))
             case .putBack(let name, let acceptsDamagedLive):
-                guard let copy = copies.first(where: { $0.info.folderName == name }) else { throw FirmwareCopyGone() }
-                return .installed(try installer.putBack(copy, acceptsDamagedLive: acceptsDamagedLive))
+                return .installed(try installer.putBack(try copy(name), acceptsDamagedLive: acceptsDamagedLive))
+            case .putBackBeside(let name):
+                return .added(try installer.putBackBeside(try copy(name)))
             case .remove(let folder, _, let acceptsNoCopy):
                 return .removed(try installer.remove(folderName: folder, acceptsNoCopy: acceptsNoCopy))
             case .removeUnfinished:

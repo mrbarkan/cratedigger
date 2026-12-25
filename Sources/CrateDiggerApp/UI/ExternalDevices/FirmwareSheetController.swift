@@ -157,11 +157,12 @@ final class FirmwareSheetModel: ObservableObject {
     }
 
     var chosenThemes: [Theme] { themes.filter(\.getsNewest) }
-    var copies: [FirmwareCopy] { FirmwareActions.putBackable(state.copies, live: state.live) }
+    var copies: [FirmwareCopy] { FirmwareActions.putBackable(state.copies) }
+    private var copyToPutBack: FirmwareCopy? { copies.first { $0.info.folderName == chosenCopy } }
 
     var asking: FirmwareSheetText.Asking {
         FirmwareSheetText.asking(action, installs: state.installs, copies: state.copies, situation: state.situation,
-                                 deviceName: deviceName)
+                                 chosenCopy: copyToPutBack, deviceName: deviceName)
     }
 
     var steps: [FirmwareFinishStep] {
@@ -193,7 +194,7 @@ final class FirmwareSheetModel: ObservableObject {
         guard flow.stage == .asking else { return false }
         switch action {
         case .update: return offer != nil && loading == .done
-        case .putBackACopy: return copies.contains { $0.info.folderName == chosenCopy }
+        case .putBackACopy: return copyToPutBack != nil
         case .goBack, .switchTo, .remove: return true
         case .tryAnother: return tryList?.canAdd(choice) ?? false
         case .finish: return false
@@ -307,7 +308,7 @@ final class FirmwareSheetModel: ObservableObject {
         case .remove(let folders):
             if let first = folders.first { start(.remove(first, then: Array(folders.dropFirst()))) }
         case .putBackACopy:
-            if let chosenCopy { start(.putBack(chosenCopy)) }
+            if let copyToPutBack { start(.puttingBack(copyToPutBack, live: state.live)) }
         case .tryAnother:
             if let choice { start(choice.job) }
         case .finish: break
@@ -685,7 +686,6 @@ struct FirmwareSheetView: View {
                     sheet.chosenCopy = copy.info.folderName
                 }
             }
-            if let left = FirmwareSheetText.leftOutLine(sheet.state.copies, live: sheet.state.live) { note(left) }
         }
     }
 

@@ -110,10 +110,6 @@ public enum FirmwareText {
         // These say themselves what is in place.
         case FirmwareInstallError.withoutFirmware, FirmwareInstallError.unconfirmed, FirmwareInstallError.noFirmware:
             return error.localizedDescription
-        case let problem as FirmwareFolderProblem where job?.isToAnotherFirmware == true && problem.isOfTheFolder:
-            // Its copy can only be put back while that firmware is in use.
-            return problem.finding + " " + state + " To have that firmware again, remove the damaged one, add it anew "
-                + "with Try Another Firmware… and switch to it. After that its copy on this Mac can be put back."
         default:
             let reason = error.localizedDescription
             return reason + (reason.hasSuffix(".") ? " " : ". ") + state

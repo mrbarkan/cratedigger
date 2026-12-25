@@ -73,12 +73,13 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
                     if live != nil { steps.append(another(besides: copy, in: copies)) }
                     continue
                 }
+                let job = FirmwareJob.puttingBack(found, live: live)
+                var what = live == nil ? "What is on the iPod already is kept." : FirmwareSheetText.staysBeside
+                if case .putBackBeside = job { what += " " + FirmwareSheetText.goesBeside }
                 steps.append(.init(
                     title: live == nil ? "Go On with \(FirmwareText.name(of: found))"
                         : "Put Back \(FirmwareText.name(of: found)) Again",
-                    text: "The copy on this Mac that the last run was putting back. "
-                        + (live == nil ? "What is on the iPod already is kept." : FirmwareSheetText.staysBeside),
-                    press: .run(.putBack(copy))))
+                    text: "The copy on this Mac that the last run was putting back. " + what, press: .run(job)))
             case .putBackCopy:
                 // The one that was begun has its own line.
                 if let begun, copies.map(\.info.folderName) == [begun] { continue }

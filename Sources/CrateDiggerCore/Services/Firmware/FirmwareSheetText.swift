@@ -16,6 +16,12 @@ public enum FirmwareSheetText {
     static let staysBeside = "What is in use now is copied to this Mac first and stays on the iPod beside it, "
         + "with its settings and plays."
 
+    static let restart = "Then CrateDigger ejects the iPod, and this sheet shows how to restart it for the switch."
+
+    /// What it takes to put back a copy of another firmware.
+    static let goesBeside = "This copy is of another firmware than the one in use, so it is put on the iPod beside that "
+        + "one first. " + restart
+
     static let emptyLibrary = "It starts with its own settings and an empty library of its own."
 
     /// For a firmware that may not start: with the buttons of the iPod to the
@@ -25,14 +31,14 @@ public enum FirmwareSheetText {
             + press + " in Preferences > Devices."
     }
 
+    /// `chosenCopy`: the one to put back, once the owner has chosen it.
     public static func asking(_ action: FirmwareAction, installs: [FirmwareInstall], copies: [FirmwareCopy],
-                              situation: FirmwareSituation?, deviceName: String) -> Asking {
+                              situation: FirmwareSituation?, chosenCopy: FirmwareCopy? = nil, deviceName: String) -> Asking {
         let live = installs.first(where: \.isLive)
         func name(_ folder: String) -> String {
             FirmwareText.name(of: folder, among: installs, copies: copies) ?? "the other firmware"
         }
         let copied = "A full copy of what is in use goes to this Mac first."
-        let restart = "Then CrateDigger ejects the iPod, and this sheet shows how to restart it for the switch."
         let untouched = "Music and playlists are not touched. Keep the iPod plugged in."
         /// Each of the two has its own.
         func settingsStay() -> String {
@@ -90,11 +96,15 @@ public enum FirmwareSheetText {
                           lines: [folders.map(name).joined(separator: ", "), "A full copy of each" + safe],
                           button: "Remove")
         case .putBackACopy:
-            return Asking(title: "Put back a copy on \(deviceName)?",
-                          lines: [live != nil ? staysBeside : situation == nil ? FirmwareText.couldNotLook
-                                  : "\(deviceName) has no firmware in place now, so nothing is replaced. If the run "
-                                      + "stops half way, start it again: it goes on where it was.", untouched],
-                          button: "Put Back")
+            var lines = [live != nil ? staysBeside : situation == nil ? FirmwareText.couldNotLook
+                         : "\(deviceName) has no firmware in place now, so nothing is replaced. If the run "
+                             + "stops half way, start it again: it goes on where it was.", untouched]
+            var button = "Put Back"
+            if let chosenCopy, case .putBackBeside = FirmwareJob.puttingBack(chosenCopy, live: live) {
+                lines.insert(goesBeside, at: 1)
+                button = "Put Back and Switch"
+            }
+            return Asking(title: "Put back a copy on \(deviceName)?", lines: lines, button: button)
         case .finish where situation == nil:
             return Asking(title: "The firmware on \(deviceName)", lines: [FirmwareText.couldNotLook], button: nil)
         case .finish where situation?.isUnfinished == false:
@@ -221,21 +231,13 @@ public enum FirmwareSheetText {
             + FirmwareText.day(copy.info.createdAt, "d MMM yyyy, HH:mm", timeZone: timeZone)
     }
 
-    /// Why some of `copies` are not among those to put back.
-    public static func leftOutLine(_ copies: [FirmwareCopy], live: FirmwareInstall?) -> String? {
-        let count = FirmwareActions.putBackable(copies, live: nil).count - FirmwareActions.putBackable(copies, live: live).count
-        guard count > 0 else { return nil }
-        return count == 1 ? "1 copy is of another firmware. To put it back, switch to that firmware first."
-            : "\(count) copies are of other firmwares. To put one back, switch to its firmware first."
-    }
-
     // MARK: The run
 
     public static func runningTitle(_ job: FirmwareJob, deviceName: String) -> String {
         switch job {
         case .update: return "Updating the Firmware on \(deviceName)"
         case .switchTo: return "Switching the Firmware on \(deviceName)"
-        case .putBack: return "Putting Back a Copy on \(deviceName)"
+        case .putBack, .putBackBeside: return "Putting Back a Copy on \(deviceName)"
         case .remove: return "Removing a Firmware from \(deviceName)"
         case .removeUnfinished: return "Tidying \(deviceName)"
         case .add: return "Adding a Firmware to \(deviceName)"
@@ -262,7 +264,7 @@ public enum FirmwareSheetText {
                                 of job: FirmwareJob? = nil) -> String {
         switch (phase, job) {
         case (.downloading, .add): return "The firmware comes to this Mac first."
-        case (.preparing, .add): return "The other firmware is put together beside the one in use."
+        case (.preparing, .add), (.preparing, .putBackBeside): return "The other firmware is put together beside the one in use."
         case (.checking, .prepareSwitch): return "The other firmware is checked before anything changes."
         case (.checking, .finishSwitch): return "The other firmware is compared with its copy on this Mac."
         case (.backingUp, .finishSwitch): return "What the iPod wrote since then goes to this Mac too."
