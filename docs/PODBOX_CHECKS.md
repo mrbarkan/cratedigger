@@ -561,10 +561,9 @@ and do the steps once more.
 Do part B with **RockWheel**. One thing differs on the way back. RockWheel looks
 like Apple's disk mode to the Mac, so after the three steps there is no
 **Continue**: the window asks you what you saw. If the iPod went from the logo
-straight to **Do not disconnect**, press **RockWheel Did Not Start**. It only
-means that RockWheel did not start this time, and the switch goes on. If you saw
-RockWheel's own logo or menu, or you are not sure, press **Eject Again** and do
-the steps again.
+straight to **Do not disconnect**, press **It Went Straight There**, and the
+switch goes on. If you saw RockWheel's own logo or menu, or you are not sure,
+press **Eject Again** and do the steps again.
 
 #### D. The August build, and back
 
@@ -588,7 +587,7 @@ window says something that does not match the iPod. Note what both said.
    until the iPod says **Do not disconnect**.
 2. Connect it. Press **Switch To…** beside PodBox of 25 Dec, then **Switch**.
 3. Do the three steps. CrateDigger cannot know that the firmware failed, so it
-   asks: press the button that ends in **Did Not Start**.
+   asks what you saw: press **It Went Straight There**.
 4. Press **Eject**, then hold **Menu + Select** until the logo shows.
 
 If DEVICES says **FIRMWARE NOT FINISHED**, open it and press the first button.

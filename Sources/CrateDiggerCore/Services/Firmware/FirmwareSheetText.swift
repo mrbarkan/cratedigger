@@ -346,7 +346,7 @@ public enum FirmwareSheetText {
         var ejectsAgain = false
         /// On USB RockPod calls itself Rockbox. The owner knows it by its title.
         let liveName = live.flatMap { $0.sourceID == nil ? nil : $0.title }
-        let didNotStart = "\(liveName ?? "It") Did Not Start"
+        let didNotStart = "It Went Straight There"
         switch step {
         case .ejecting:
             now = 0

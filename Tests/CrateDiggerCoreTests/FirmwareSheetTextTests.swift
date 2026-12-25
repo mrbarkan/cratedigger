@@ -210,14 +210,14 @@ final class FirmwareSheetTextTests: XCTestCase {
         XCTAssertEqual(text.line, "IPOD is connected again, but CrateDigger cannot tell whether RockWheel started: both show "
                        + "“Do not disconnect”. If you saw its logo or its menu, or if you are not sure, press Eject Again and "
                        + "go through the steps once more. If the iPod went straight to “Do not disconnect”, press "
-                       + "RockWheel Did Not Start.")
+                       + "It Went Straight There.")
         XCTAssertEqual(text.steps.last?.text, "The iPod shows “Do not disconnect”.", "there is no Continue to press")
-        XCTAssertTrue(diskMode(.unsure, live: nil).line.hasSuffix("press It Did Not Start."))
+        XCTAssertTrue(diskMode(.unsure, live: nil).line.hasSuffix("press It Went Straight There."))
         XCTAssertEqual(text.press, .ejectAgain)
         XCTAssertEqual(text.button, "Eject Again")
         XCTAssertTrue(text.isOn)
-        XCTAssertEqual(text.didNotStart, "RockWheel Did Not Start")
-        XCTAssertEqual(diskMode(.unsure, live: nil).didNotStart, "It Did Not Start")
+        XCTAssertEqual(text.didNotStart, "It Went Straight There")
+        XCTAssertEqual(diskMode(.unsure, live: nil).didNotStart, "It Went Straight There")
         XCTAssertNil(diskMode(.ready).didNotStart)
     }
 
