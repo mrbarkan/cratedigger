@@ -52,18 +52,19 @@ class FirmwareSandboxTestCase: XCTestCase {
         return result.standardOutput
     }
 
-    func script(_ command: String, _ folder: URL, _ megabytes: Int? = nil) throws {
+    func script(_ command: String, _ folder: URL, _ options: [String] = []) throws {
         let script = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("scripts/fat-sandbox.sh")
-        _ = try output("/bin/bash", [script.path, command, folder.path] + (megabytes.map { ["\($0)"] } ?? []))
+        _ = try output("/bin/bash", [script.path, command, folder.path] + options)
     }
 
-    func image(megabytes: Int? = nil) throws -> Image {
+    /// `isVisible`: CrateDigger's device detection can see it.
+    func image(megabytes: Int = 64, isVisible: Bool = false) throws -> Image {
         let folder = sandbox.appendingPathComponent("volume-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         folders.append(folder)
-        try script("up", folder, megabytes)
+        try script("up", folder, ["\(megabytes)"] + (isVisible ? ["browse"] : []))
         let mountPoint = folder.appendingPathComponent("mnt", isDirectory: true)
         try assertOurs(mountPoint, image: folder.appendingPathComponent("fat.dmg"))
         let uuid = try XCTUnwrap(URL(fileURLWithPath: mountPoint.path)
