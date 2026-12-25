@@ -1,6 +1,7 @@
 import Darwin
 import DiskArbitration
 import Foundation
+import IOKit
 
 /// What a disk check found.
 public enum FirmwareDiskVerdict: Equatable, Sendable {
@@ -70,6 +71,8 @@ public enum FirmwareDiskVerdict: Equatable, Sendable {
 
 public enum FirmwareVolumeError: Error, Equatable, LocalizedError {
     case inUse, notMounted, gone, otherVolume, noAnswer
+    /// Two mounted disks have the iPod's volume ID.
+    case twoAlike
     /// Why the check could not be run to its end.
     case checkFailed(String)
 
@@ -80,12 +83,15 @@ public enum FirmwareVolumeError: Error, Equatable, LocalizedError {
         case .notMounted:
             return "The iPod did not mount again. Unplug it and connect it again."
         case .gone:
-            return "The iPod is no longer connected. Connect it again."
+            return "The iPod was disconnected. Connect it again. CrateDigger will show what is left to do."
         case .otherVolume:
             return "Another disk is where the iPod was. Connect the iPod again."
         case .noAnswer:
             return "The iPod stopped answering. Unplug it, hold Menu + Select until the logo shows, "
                 + "and connect it again."
+        case .twoAlike:
+            return "Two connected disks have the same ID, as when one was copied onto the other, so CrateDigger "
+                + "cannot tell them apart. Disconnect the other one, then try again."
         case .checkFailed(let reason):
             return "The disk of the iPod could not be checked: \(reason.trimmingCharacters(in: .punctuationCharacters)). "
                 + "Check it with First Aid in Disk Utility, then try again."
@@ -109,16 +115,21 @@ public protocol FirmwareVolume: AnyObject, Sendable {
     func flush() throws
 }
 
-/// A mounted volume, known by its UUID. Unmount and mount go through
-/// DiskArbitration, the disk check through `diskutil` (the raw disk belongs to
-/// root, so `fsck_msdos` cannot be run on it directly).
+/// A mounted volume, for one run. Unmount and mount go through DiskArbitration,
+/// the disk check through `diskutil` (the raw disk belongs to root, so
+/// `fsck_msdos` cannot be run on it directly).
+///
+/// It is found by its UUID, and from then on it is that very disk of that very
+/// connection: a card copied onto another one has the same UUID, and a run must
+/// never go on with another iPod. So one that is unplugged stays `gone`, also
+/// when it is connected again.
 ///
 /// A device that stops answering can hold a call for ever, so every call into
 /// it runs on a thread of its own and is given up on after 20 s with
 /// `noAnswer`; the check has 10 minutes.
 public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     private struct Mounted: Sendable {
-        /// "disk4s1". Only a hint: a replugged disk gets another name.
+        /// "disk4s1", its name for as long as it is connected.
         let device: String
         let mountPoint: String
         /// Mounted `nobrowse`, and to be mounted that way again.
@@ -128,6 +139,10 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     public let uuid: String
     private let runner: any CommandRunning
     private let checkLimit: TimeInterval
+    private let device: String
+    /// Of the disk in the I/O registry: given once, and never to another one,
+    /// while a name such as "disk4s1" goes to the next disk.
+    private let connection: UInt64
     private let lock = NSLock()
     private var lastSeen: Mounted
 
@@ -145,20 +160,27 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     /// `runner` runs the disk check; a test hands in its own.
     init(volumeRoot: URL, uuid: String, runner: any CommandRunning,
          checkLimit: TimeInterval = MountedFirmwareVolume.checkPatience) throws {
-        let found = try Self.answer(within: Self.patience) { () throws -> (entry: Mounted, uuid: String?) in
+        let (found, connection) = try Self.answer(within: Self.patience) { () throws -> (Mounted, UInt64) in
             guard let real = realpath(volumeRoot.path, nil) else { throw FirmwareVolumeError.notMounted }
             defer { free(real) }
             let path = String(cString: real)
-            guard let entry = Self.mountTable().first(where: { $0.mountPoint == path }) else {
+            let table = Self.mountTable()
+            guard let entry = table.first(where: { $0.mountPoint == path }) else {
                 throw FirmwareVolumeError.notMounted
             }
-            return (entry, Self.uuid(ofDisk: entry.device))
+            guard Self.uuid(ofDisk: entry.device, is: uuid) else { throw FirmwareVolumeError.otherVolume }
+            // Copies and records go by the UUID as well.
+            guard !table.contains(where: { $0.device != entry.device && Self.uuid(ofDisk: $0.device, is: uuid) })
+            else { throw FirmwareVolumeError.twoAlike }
+            guard let connection = Self.connection(ofDisk: entry.device) else { throw FirmwareVolumeError.gone }
+            return (entry, connection)
         }
-        guard found.uuid?.caseInsensitiveCompare(uuid) == .orderedSame else { throw FirmwareVolumeError.otherVolume }
         self.uuid = uuid
         self.runner = runner
         self.checkLimit = checkLimit
-        lastSeen = found.entry
+        self.connection = connection
+        device = found.device
+        lastSeen = found
     }
 
     public func root() throws -> URL {
@@ -234,8 +256,8 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     /// Asks until the volume is mounted, or is not, as wanted. Another program
     /// may refuse for a moment, so it is asked again for 5 s, then `refused` is
     /// thrown. What counts is the look afterwards, not the answer. `device` is
-    /// only a name, which another disk may have by now: it is compared with the
-    /// UUID each time, so that never another disk is asked.
+    /// only a name, which another disk may have by now: that it is still this
+    /// one is looked at each time, so that never another disk is asked.
     private func insist(on device: String, mounted wanted: Bool, else refused: FirmwareVolumeError,
                         _ request: (DADisk, UnsafeMutableRawPointer) -> Void) throws {
         let deadline = Date().addingTimeInterval(Self.refusalPatience)
@@ -293,33 +315,44 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     private func current() throws -> Mounted {
         if let found = mounted() { return found }
         let last = lock.withLock { lastSeen }
-        if Self.mountTable().contains(where: { $0.mountPoint == last.mountPoint }) {
-            throw FirmwareVolumeError.otherVolume
+        // The same iPod connected again is not another disk to the owner.
+        let isAnotherThere = Self.mountTable().contains {
+            $0.mountPoint == last.mountPoint && !Self.uuid(ofDisk: $0.device, is: uuid)
         }
-        throw isThisVolume(last.device) ? FirmwareVolumeError.notMounted : .gone
+        if isAnotherThere { throw FirmwareVolumeError.otherVolume }
+        throw isThisVolume(device) ? FirmwareVolumeError.notMounted : .gone
     }
 
     private func mounted() -> Mounted? {
-        let hint = lock.withLock { lastSeen.device }
-        var table = Self.mountTable()
-        // The disk it was on last time first.
-        table.sort { ($0.device == hint ? 0 : 1) < ($1.device == hint ? 0 : 1) }
-        guard let found = table.first(where: { isThisVolume($0.device) }) else { return nil }
+        guard let found = Self.mountTable().first(where: { $0.device == device }), isThisVolume(device)
+        else { return nil }
         lock.withLock { lastSeen = found }
         return found
     }
 
-    private func isThisVolume(_ device: String) -> Bool {
-        Self.uuid(ofDisk: device)?.caseInsensitiveCompare(uuid) == .orderedSame
+    /// The disk of that name is the one this was made for.
+    private func isThisVolume(_ name: String) -> Bool {
+        Self.connection(ofDisk: name) == connection && Self.uuid(ofDisk: name, is: uuid)
     }
 
     /// As DiskArbitration knows it, which it does for an unmounted disk too.
-    private static func uuid(ofDisk device: String) -> String? {
+    private static func uuid(ofDisk device: String, is uuid: String) -> Bool {
         guard let session = DASessionCreate(nil),
               let disk = DADiskCreateFromBSDName(nil, session, device),
               let description = DADiskCopyDescription(disk) as? [String: Any],
-              let value = description[kDADiskDescriptionVolumeUUIDKey as String] else { return nil }
-        return CFUUIDCreateString(nil, (value as! CFUUID)) as String
+              let value = description[kDADiskDescriptionVolumeUUIDKey as String] else { return false }
+        let found = CFUUIDCreateString(nil, (value as! CFUUID)) as String
+        return found.caseInsensitiveCompare(uuid) == .orderedSame
+    }
+
+    private static func connection(ofDisk device: String) -> UInt64? {
+        guard let session = DASessionCreate(nil),
+              let disk = DADiskCreateFromBSDName(nil, session, device) else { return nil }
+        let media = DADiskCopyIOMedia(disk)
+        guard media != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(media) }
+        var id: UInt64 = 0
+        return IORegistryEntryGetRegistryEntryID(media, &id) == KERN_SUCCESS ? id : nil
     }
 
     /// The mounted disks, from the system's table, without asking any of them.

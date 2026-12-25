@@ -140,6 +140,43 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
         assert(.notMounted) { _ = try other.root() }
     }
 
+    /// Two iPods, the card of one copied onto that of the other.
+    func testTwoDisksWithOneIDAreNeverMixedUp() throws {
+        let first = try image()
+        let volume = try MountedFirmwareVolume(volumeRoot: first.mountPoint, uuid: first.uuid)
+        let second = try clone(first, of: volume)
+
+        for place in [first.mountPoint, second.mountPoint] {
+            assert(.twoAlike) { _ = try MountedFirmwareVolume(volumeRoot: place, uuid: first.uuid) }
+        }
+        // The other one was connected during a run: that goes on with its own.
+        XCTAssertEqual(try volume.root().path, first.mountPoint.path)
+        try volume.remount()
+        XCTAssertEqual(try volume.root().path, first.mountPoint.path)
+        XCTAssertEqual(try volume.checkDisk(), .clean)
+        assert(.gone) { try volume.unmount(self.device(at: second.mountPoint)) }
+
+        try script("down", first.folder)
+        assert(.gone) { _ = try volume.root() }
+        assert(.gone) { try volume.remount() }
+        XCTAssertEqual(try MountedFirmwareVolume(volumeRoot: second.mountPoint, uuid: second.uuid).root().path,
+                       second.mountPoint.path)
+        try assertOurs(second.mountPoint, image: second.folder.appendingPathComponent("fat.dmg"))
+    }
+
+    /// Connected again it is a new connection, and the next run's.
+    func testAVolumeThatWasPluggedInAgainIsGoneForThisRun() throws {
+        let image = try image()
+        let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)
+        let file = image.folder.appendingPathComponent("fat.dmg")
+        _ = try output("/usr/bin/hdiutil", ["detach", "/dev/" + device(at: image.mountPoint)])
+        _ = try output("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", image.mountPoint.path, file.path])
+        try assertOurs(image.mountPoint, image: file)
+
+        assert(.gone) { _ = try volume.root() }
+        XCTAssertNoThrow(try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid))
+    }
+
     func testAVolumeThatWasTakenAwayIsGone() throws {
         let image = try image()
         let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)

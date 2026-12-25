@@ -71,6 +71,24 @@ class FirmwareSandboxTestCase: XCTestCase {
         return Image(folder: folder, mountPoint: mountPoint, uuid: uuid)
     }
 
+    /// A second disk with the bytes of this one, and so with its UUID, as when
+    /// one iPod's card was copied onto another's. `volume` is of the first.
+    func clone(_ image: Image, of volume: MountedFirmwareVolume) throws -> Image {
+        let folder = sandbox.appendingPathComponent("clone-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let mountPoint = folder.appendingPathComponent("mnt", isDirectory: true)
+        try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+        folders.append(folder)
+        let name = device(at: image.mountPoint), file = folder.appendingPathComponent("fat.dmg")
+        try volume.flush()
+        try volume.unmount(name)
+        try FileManager.default.copyItem(at: image.folder.appendingPathComponent("fat.dmg"), to: file)
+        try volume.mount(name, at: image.mountPoint.path, hidden: true)
+        _ = try output("/usr/bin/hdiutil", ["attach", "-nobrowse", "-mountpoint", mountPoint.path, file.path])
+        try assertOurs(mountPoint, image: file)
+        try assertOurs(image.mountPoint, image: image.folder.appendingPathComponent("fat.dmg"))
+        return Image(folder: folder, mountPoint: mountPoint, uuid: image.uuid)
+    }
+
     /// "disk7s1"
     func device(at mountPoint: URL) -> String {
         var info = statfs()
