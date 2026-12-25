@@ -23,13 +23,15 @@ public struct DeviceFileIOError: Error, Equatable, LocalizedError {
 /// The only code in the repo that mutates a device path (spec invariant I1;
 /// `DeviceWriteDoorLintTests` enforces it). It does no policy checking, so
 /// its mutators are internal to Core and the lint allows them to be called
-/// from `DeviceFileExecutor` only, which checks the volume, the policy and
-/// the journal first.
+/// from two places only: `DeviceFileExecutor`, which checks the volume, the
+/// policy and the journal first, and `FirmwareInstaller`, which can name no
+/// path outside the firmware folders and is the only one to use the
+/// primitives for whole folders at the end of this file.
 ///
-/// Every write lands in `<name>.cdtmp` beside its target, is flushed with
-/// `fsync` and renamed over the target (I8), so the player never sees half a
-/// file. Nothing here carries extended attributes onto the device, which is
-/// what makes macOS write a `._` twin beside each file on FAT.
+/// Every write of the executor lands in `<name>.cdtmp` beside its target, is
+/// flushed with `fsync` and renamed over the target (I8), so the player never
+/// sees half a file. Nothing here carries extended attributes onto the device,
+/// which is what makes macOS write a `._` twin beside each file on FAT.
 ///
 /// That alone is not enough in a notarized build: macOS tags everything such
 /// an app creates with `com.apple.provenance`, which cannot be removed, so on
@@ -372,6 +374,11 @@ private extension DeviceFileIO {
         let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644)
         guard fd >= 0 else { throw posixError("Write", url) }
         defer { close(fd) }
+        try writeAll(data, to: fd, url)
+        guard fsync(fd) == 0 else { throw posixError("Flush", url) }
+    }
+
+    static func writeAll(_ data: Data, to fd: Int32, _ url: URL) throws {
         try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             guard let base = buffer.baseAddress else { return }
             var offset = 0
@@ -384,7 +391,6 @@ private extension DeviceFileIO {
                 offset += written
             }
         }
-        guard fsync(fd) == 0 else { throw posixError("Flush", url) }
     }
 
     static func sync(_ url: URL) throws {
@@ -419,5 +425,96 @@ private extension DeviceFileIO {
 
     static func posixError(_ operation: String, _ url: URL) -> DeviceFileIOError {
         DeviceFileIOError(operation: operation, path: url.path, code: errno)
+    }
+}
+
+// MARK: - Whole folders, for the firmware installer alone
+
+extension DeviceFileIO {
+    /// Whether anything at all has that name: a file, a folder, a link. Not
+    /// being able to tell is an error, never a no.
+    static func isThere(_ url: URL) throws -> Bool {
+        var info = stat()
+        if lstat(url.path, &info) == 0 { return true }
+        guard errno == ENOENT else { throw posixError("Look", url) }
+        return false
+    }
+
+    /// One new folder, in a folder that is there. A name in use is refused.
+    static func makeFolder(_ url: URL) throws {
+        guard mkdir(url.path, 0o755) == 0 else { throw posixError("Make folder", url) }
+    }
+
+    /// Writes a new file from the pieces `body` hands over, flushes it and
+    /// gives it the date `modified`, if any. A name in use is refused.
+    ///
+    /// No `.cdtmp` and no rename: the folder it goes into is not in use, and
+    /// is read back whole before it ever is. What a failure leaves is a half
+    /// file in that folder; nothing more is done to a device that may be gone.
+    /// Written past the Mac's cache, or a large file would go to the device in
+    /// one long flush at the end, without a sign of life.
+    static func writeFile(_ url: URL, modified: Date?, body: ((Data) throws -> Void) throws -> Void) throws {
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else { throw posixError("Write", url) }
+        do {
+            defer { close(fd) }
+            _ = fcntl(fd, F_NOCACHE, 1)
+            try body { try writeAll($0, to: fd, url) }
+            guard fsync(fd) == 0 else { throw posixError("Flush", url) }
+        }
+        if let modified {
+            do {
+                try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+            } catch {
+                AppLog.library.warning(
+                    "Wrote \(url.lastPathComponent, privacy: .private) but could not give it its date: \(String(describing: error), privacy: .private)")
+            }
+        }
+        stripExtendedAttributes(at: url)
+    }
+
+    /// Gives a folder another name beside it. A rename onto an empty folder
+    /// succeeds without a word, and FAT has no rename that refuses a name in
+    /// use, so the look right before it stands in.
+    static func renameFolder(_ folder: URL, to target: URL) throws {
+        guard try !isThere(target) else {
+            throw DeviceFileIOError(operation: "Rename", path: target.path, code: EEXIST)
+        }
+        guard Darwin.rename(folder.path, target.path) == 0 else { throw posixError("Rename", folder) }
+    }
+
+    /// Removes a folder with everything in it, `willRemove` first being told
+    /// of each file and folder. A link is removed, never followed, and a
+    /// folder on which a disk is mounted is refused.
+    static func removeTree(_ folder: URL, willRemove: (URL) throws -> Void) throws {
+        var info = stat(), parent = stat()
+        guard lstat(folder.path, &info) == 0, lstat(folder.deletingLastPathComponent().path, &parent) == 0 else {
+            throw posixError("Delete", folder)
+        }
+        guard info.st_mode & S_IFMT == S_IFDIR else {
+            throw DeviceFileIOError(operation: "Delete", path: folder.path, code: ENOTDIR)
+        }
+        guard info.st_dev == parent.st_dev else {
+            throw DeviceFileIOError(operation: "Delete", path: folder.path, code: EBUSY)
+        }
+        // With the `._` files, which Foundation would leave out.
+        guard let names = AppleDoubleSweeper.entryNames(inFolder: folder.path) else {
+            throw DeviceFileIOError(operation: "Read", path: folder.path, code: EIO)
+        }
+        for name in names.sorted() {
+            let entry = folder.appendingPathComponent(name)
+            guard lstat(entry.path, &info) == 0 else {
+                if errno == ENOENT { continue } // a `._` file goes with the file it belongs to
+                throw posixError("Delete", entry)
+            }
+            if info.st_mode & S_IFMT == S_IFDIR {
+                try removeTree(entry, willRemove: willRemove)
+            } else {
+                try willRemove(entry)
+                try remove(entry)
+            }
+        }
+        try willRemove(folder)
+        guard rmdir(folder.path) == 0 else { throw posixError("Delete", folder) }
     }
 }
