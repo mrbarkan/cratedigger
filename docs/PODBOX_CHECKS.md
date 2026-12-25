@@ -413,13 +413,100 @@ the cover, because it removes a track only while your library still has it.
 
 ---
 
+### M16a. The way back from an iPod without a firmware folder
+
+**You did this by hand on 2026-12-24 and it passed.** The steps are here for
+another iPod.
+
+**Gates:** Update, Switch To, Go Back and Put Back a Copy. The switch is
+**Verified on this iPod (M16a)** in Preferences ▸ Devices ▸ Firmware.
+CrateDigger never turns it on by itself.
+**Changes the iPod:** one folder gets another name, and then its own back.
+
+1. Connect the iPod. In Disk Utility press **Unmount**, then **Mount**. Do not
+   eject. PodBox must stay on its USB screen all the time.
+2. In Terminal, with your iPod's name for `IPOD`:
+   `mv /Volumes/IPOD/.rockbox /Volumes/IPOD/.rockbox-away`
+3. Eject the iPod and restart it: hold **Menu + Select** until the logo shows.
+   Note what it shows. It cannot start PodBox now, which is meant.
+4. Connect it. Its disk must come up on the Mac. If it does not: hold
+   **Menu + Select** until the logo shows, then hold **Select + Play** until it
+   says that it can be disconnected.
+5. Give the folder its name back, and restart the iPod:
+   `mv /Volumes/IPOD/.rockbox-away /Volumes/IPOD/.rockbox`
+
+**Go:** the disk came up in step 4, and PodBox is as it was after step 5. Turn
+on **Verified on this iPod (M16a)** and press **Save**.
+
+**Stop:** the disk does not come up in step 4, also not with the buttons. Leave
+the switch off: CrateDigger could not help an iPod it cannot see.
+
+**Undo:** step 5.
+
+---
+
+### M16b. The first update from CrateDigger
+
+**Gates:** releasing the firmware installer.
+**Changes the iPod:** the firmware folder. Your music and playlists are not
+touched. The PodBox you have now stays on the iPod under another name.
+
+Take a day when you have no other use for the iPod. Charge it first.
+
+1. **Make a fresh copy yourself**, one that does not depend on CrateDigger.
+   Connect the iPod, quit CrateDigger, and in Terminal, with your iPod's name
+   for `IPOD`:
+   - `mkdir ~/Desktop/iPod-firmware`
+   - `cp -RX /Volumes/IPOD/.rockbox ~/Desktop/iPod-firmware/`
+   - Eject the iPod and connect it again, so that the next line reads the iPod
+     and not the Mac's memory.
+   - `diff -r /Volumes/IPOD/.rockbox ~/Desktop/iPod-firmware/.rockbox && echo Same`
+
+   It must say `Same` and nothing else. Keep this copy, also after the check.
+2. On the iPod, note or photograph: the highest volume and how far one step of
+   the wheel moves it, your EQ, one of your sound profiles, your Jive options,
+   the main menu, and the play count of one song.
+3. Open CrateDigger, then Preferences ▸ Devices ▸ **Firmware**. Turn on
+   **Verified on this iPod (M16a)** and press **Save**.
+4. Press **Check for Updates**, then **Update…**. Read the window. It must say
+   that your settings, EQ and sound profiles, themes, menus, plays, bookmarks
+   and game scores come along. Leave the boxes ticked.
+5. Press **Back Up and Update**. Wait until **BACKING UP** moves, then press
+   **Cancel**. It must say that the firmware has not changed.
+6. Press **Try Again**, then **Back Up and Update**. Leave the iPod plugged in
+   until the window says that the new PodBox is on it. It takes some minutes.
+7. Press **Eject**. The iPod asks to restart: answer **Yes**. It may also
+   restart by itself. It may go through your music once.
+8. Compare with step 2: highest volume, volume steps, EQ, sound profile, Jive,
+   menus, playlists, plays. Play an album, a playlist and a video, and once
+   with a dock or in the car if you use one.
+9. Use it for a day. Play some songs, and change one setting.
+10. Connect it, press **Go Back…** and then **Go Back**, and eject. PodBox is
+    the one from before, with the settings it had then: the change from step 9
+    is not there, and that is right.
+11. Connect it, press **Switch To…** beside the newer one (or **Switch to 23 Dec
+    2026…**), then **Switch**, and eject. The change and the plays from step 9
+    are there again.
+
+**Go:** everything in step 8 is as you noted it, and steps 10 and 11 brought
+back what they should.
+
+**Stop:** anything from step 2 is different, or the iPod does not start. Do not
+update again, and note what the window and the iPod said.
+
+**Undo:** **Go Back…**. If the iPod does not start: hold **Menu + Select**
+until the logo shows and connect it. DEVICES says **FIRMWARE NOT FINISHED**, or
+the Firmware section offers **Switch To…** and **Put Back a Copy…**. If the disk
+does not come up, use the buttons from M16a, step 4. As a last way, in Terminal:
+`mv /Volumes/IPOD/.rockbox /Volumes/IPOD/.rockbox-broken`, then
+`cp -RX ~/Desktop/iPod-firmware/.rockbox /Volumes/IPOD/`.
+
+---
+
 ## Part 2: the checks for things not built yet
 
 These match later phases of the design. Nothing in the app uses them today,
 so there is nothing to run now. They are here so the list is complete.
-
-M16a, the way back from an iPod left without a live firmware folder, was done
-by hand and **passed on 2026-12-24** (the firmware design, "Hand checks").
 
 | # | Opens | Changes the iPod | What to do | Go | Stop and undo |
 |---|---|---|---|---|---|
@@ -427,7 +514,6 @@ by hand and **passed on 2026-12-24** (the firmware design, "Hand checks").
 | M9 | Ratings | The player writes one file | Rate three tracks on the iPod, run Settings > Library > Maintenance > Export Modifications, copy `/.rockbox/database_changelog.txt` to the Mac | First line is `## Changelog version 1`; it becomes a test fixture | A different format: ratings wait for a parser written from the real file |
 | M10 | Recommending Re-embed on PodBox | One named folder | Convert one album with art Re-embedded into `Music/_CrateDigger Test/`, eject, rescan | The album is in the library with a colour cover, and an `.m4b` keeps its chapters | Tracks missing or grey art: delete the folder; the note says "set the iPod to Image Files" instead |
 | M11 | `/Artwork/Covers` | One named file | For one album in a flat test profile, write `/Artwork/Covers/<Artist> - <Album>.jpg`, Update Art Cache | That cover shows for that album only | Delete the file; the feature is not built further |
-| M16b | Releasing the firmware installer | The firmware folder | Update PodBox from CrateDigger, use it a day, then Go Back and forward again | Settings, EQ, highest volume and volume steps, Jive, menus, playlists, plays, playing and video are as before | Go Back; the steps come with the installer |
 | M17 | Releasing firmware switching | The firmware folder | Swap to the August build in Apple's disk mode, play a song, switch back | PodBox has its plays and settings | Switch back; the steps come with the switcher |
 | M13 | Featured artists (known artists file) | One named file | Turn Featured Artists on, let CrateDigger write the file with one guest name, restart the iPod | The name stays whole in the Artists list | Delete `/.rockbox/library/user/known_artists.txt`; the feature stays off |
 
