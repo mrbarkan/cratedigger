@@ -9,8 +9,12 @@ final class FirmwareInstallerSandboxTests: FirmwareSandboxTestCase {
     private let nov = ".rockbox-cd-podbox-20261113"
     private let dec = ".rockbox-cd-podbox-20261223"
 
+    /// With names that macOS puts on FAT in its own way, and a locked file.
     func testUpdateGoBackPutBackAndRemove() throws {
         let rig = try FirmwareRig()
+        for name in ["Loud?.cfg", "Rock: loud.cfg", "Loud .", "a <b>.txt"] {
+            try rig.ipod.addFile("\(live)/eqs/\(name)", Data(name.utf8))
+        }
         let image = try image()
         let root = image.mountPoint
         for name in try FileManager.default.contentsOfDirectory(atPath: rig.ipod.root.path) { // onto our image
@@ -63,6 +67,12 @@ final class FirmwareInstallerSandboxTests: FirmwareSandboxTestCase {
         XCTAssertEqual(restored.differences(from: new), ["cratedigger.json"])
         assertTidy([live, nov, dec])
 
+        let locked = root.appendingPathComponent("\(dec)/docs/help.txt").path
+        XCTAssertEqual(lchflags(locked, UInt32(UF_IMMUTABLE)), 0)
+        try volume.remount()
+        var info = stat()
+        XCTAssertEqual(lstat(locked, &info), 0)
+        XCTAssertNotEqual(info.st_flags & UInt32(UF_IMMUTABLE), 0, "FAT's read-only bit")
         try installer().remove(folderName: dec)
         try installer().removeUnfinished()
         assertTidy([live, nov])
@@ -71,5 +81,37 @@ final class FirmwareInstallerSandboxTests: FirmwareSandboxTestCase {
         try assertSame("Playlists", playlists)
         XCTAssertEqual(try volume.checkDisk(), .clean)
         try assertOurs(root, image: image.folder.appendingPathComponent("fat.dmg"))
+    }
+
+    /// The iPod is unplugged during the backup, and another one with the same
+    /// ID is connected: nothing is written to that one.
+    func testARunNeverGoesOnWithAnotherIPodOfTheSameID() throws {
+        let rig = try FirmwareRig()
+        let first = try image()
+        for name in try FileManager.default.contentsOfDirectory(atPath: rig.ipod.root.path) { // onto our image
+            try FileManager.default.copyItem(at: rig.url(name), to: first.mountPoint.appendingPathComponent(name))
+        }
+        let volume = try MountedFirmwareVolume(volumeRoot: first.mountPoint, uuid: first.uuid)
+        let second = try clone(first, of: volume)
+        let before = try FirmwareTree.read(folder: second.mountPoint)
+
+        let disk = "/dev/" + device(at: first.mountPoint)
+        /// The run is on this thread, so nothing is shared.
+        final class Once: @unchecked Sendable { var isDone = false }
+        let pulled = Once()
+        let installer = FirmwareInstaller(
+            volume: volume, copies: rig.copies, packages: rig.packages, records: rig.records, target: "ipodvideo",
+            deviceName: "IPOD", token: FirmwareRunToken(), progress: { phase, fraction in
+                guard phase == .backingUp, let fraction, fraction > 0.5, !pulled.isDone else { return }
+                pulled.isDone = true
+                _ = try? ProcessCommandRunner(timeoutSeconds: 60).run(
+                    executableURL: URL(fileURLWithPath: "/usr/bin/hdiutil"), arguments: ["detach", "-force", disk])
+            })
+        XCTAssertThrowsError(try installer.update(package: rig.package, zip: rig.zip, release: rig.release, themes: [],
+                                                  keepsDefaults: true)) {
+            XCTAssertEqual($0 as? FirmwareVolumeError, .gone)
+        }
+        XCTAssertTrue(pulled.isDone)
+        XCTAssertTrue(try FirmwareTree.read(folder: second.mountPoint).hasSameListing(as: before))
     }
 }

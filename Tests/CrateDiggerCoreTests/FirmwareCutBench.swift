@@ -60,6 +60,12 @@ struct FirmwareCutScenario {
         for folder in ["new", "trash"] { try rig.ipod.addFile(".rockbox-cd-\(folder)/docs/a", Data("a".utf8)) }
     }, run: runUpdate)
     static let goBack = FirmwareCutScenario(name: "go back", prepare: updated) { _ = try $1.switchTo(folderName: nov) }
+    /// The name of the parked folder is one that an older copy was made for.
+    static let updateAfterGoingBack = FirmwareCutScenario(name: "update after going back", prepare: { rig in
+        try updated(rig)
+        _ = try rig.installer().switchTo(folderName: nov)
+        try rig.ipod.addFile("\(live)/library/user/plays.dat", Data("PLYS, on the older one".utf8))
+    }, run: runUpdate)
     static let finish = FirmwareCutScenario(name: "finish", prepare: { rig in
         struct Failed: Error {}
         do {
@@ -89,7 +95,7 @@ struct FirmwareCutScenario {
         try FileManager.default.removeItem(at: rig.copies.root)
     }) { try $1.remove(folderName: nov) }
 
-    static let all = [update, updateAgain, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged, remove]
+    static let all = [update, updateAgain, updateAfterGoingBack, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged, remove]
 }
 
 /// An iPod and a Mac on which one run is cut off or one button is pressed:
@@ -273,18 +279,19 @@ final class FirmwareCutBench {
 
     // MARK: What is offered
 
-    func situation() -> FirmwareSituation {
-        .decide(FirmwareSituation.look(volumeRoot: root), record: records.record(volumeUUID: volume.uuid))
+    func situation() throws -> FirmwareSituation {
+        .decide(try FirmwareSituation.look(volumeRoot: root), record: records.record(volumeUUID: volume.uuid))
     }
 
     /// Every button, best first: one for each folder to choose, and for each
     /// copy that has a firmware in it. A copy of a live folder without one is
     /// refused, whoever offers it.
-    func buttons() -> [Button] {
-        situation().offers.flatMap { offer -> [Button] in
+    func buttons() throws -> [Button] {
+        try situation().offers.flatMap { offer -> [Button] in
             switch offer {
             case .removeUnfinished, .finishRemoving: return [.removeUnfinished]
             case .startAgain: return [.startAgain]
+            case .putBackAgain(let copy): return copyButtons().filter { $0 == .putBack(copy: copy) }
             case .finish(let name), .putBack(let name): return [.switchTo(name)]
             case .choose(let names): return names.map(Button.switchTo)
             case .putBackCopy: return copyButtons()
@@ -303,7 +310,12 @@ final class FirmwareCutBench {
         switch button {
         case .removeUnfinished: try installer.removeUnfinished()
         case .startAgain: try update(installer)
-        case .switchTo(let name): _ = try installer.switchTo(folderName: name)
+        case .switchTo(let name):
+            do {
+                _ = try installer.switchTo(folderName: name)
+            } catch FirmwareInstallError.unproven {
+                _ = try installer.switchTo(folderName: name, acceptsUnproven: true) // the owner says yes
+            }
         case .putBack(let name):
             guard let copy = copies.copies(volumeUUID: volume.uuid).first(where: { $0.info.folderName == name })
             else { throw CocoaError(.fileNoSuchFile) }

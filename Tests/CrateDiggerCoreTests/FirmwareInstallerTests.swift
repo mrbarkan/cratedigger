@@ -81,7 +81,7 @@ final class FirmwareInstallerTests: XCTestCase {
         XCTAssertEqual(copies.map(\.info.parkedAs), [nov])
         XCTAssertNil(copies.first.flatMap(rig.copies.problems))
         XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
-        XCTAssertFalse(rig.situation().isUnfinished)
+        XCTAssertFalse(try rig.situation().isUnfinished)
         XCTAssertEqual(rig.steps.phases, [.checkingDisk, .backingUp, .preparing, .checking, .switching])
     }
 
@@ -232,7 +232,7 @@ final class FirmwareInstallerTests: XCTestCase {
 
         XCTAssertEqual(rig.steps.all.last, .write("\(new)/fonts/big.fnt"))
         XCTAssertEqual(try rig.contents(live), old)
-        XCTAssertEqual(rig.situation().offers, [.removeUnfinished, .startAgain])
+        XCTAssertEqual(try rig.situation().offers, [.removeUnfinished, .startAgain])
         // Start Again.
         try rig.update()
         XCTAssertEqual(rig.folders(), [live, nov, backup].sorted())
@@ -300,7 +300,7 @@ final class FirmwareInstallerTests: XCTestCase {
         }
         XCTAssertEqual(rig.volume.remounts, 2)
         XCTAssertEqual(try Data(contentsOf: rig.url("\(live)/library/user/plays.dat")).count, 12)
-        XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
+        XCTAssertEqual(rig.records.record(volumeUUID: rig.volume.uuid)?.isSwitching, false)
     }
 
     // MARK: The renames
@@ -313,8 +313,8 @@ final class FirmwareInstallerTests: XCTestCase {
         })) { XCTAssertTrue($0 is Pulled) }
         XCTAssertEqual(Array(rig.steps.all.suffix(2)), [.undoRename(from: nov, to: live), .flush])
         XCTAssertEqual(try rig.contents(live), old)
-        XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
-        XCTAssertEqual(rig.situation().offers, [.removeUnfinished, .startAgain])
+        XCTAssertEqual(rig.records.record(volumeUUID: rig.volume.uuid)?.kind, .update, "what Start Again is")
+        XCTAssertEqual(try rig.situation().offers, [.removeUnfinished, .startAgain])
     }
 
     func testWhenTheUndoFailsTheOwnerIsToldAndCanFinish() throws {
@@ -326,7 +326,7 @@ final class FirmwareInstallerTests: XCTestCase {
             }
         })) { XCTAssertEqual($0 as? FirmwareInstallError, .withoutFirmware(device: "IPOD")) }
         XCTAssertEqual(rig.records.record(volumeUUID: rig.volume.uuid)?.livesOnAs, nov)
-        XCTAssertEqual(rig.situation().offers, [.finish(ready), .putBack(nov), .putBackCopy])
+        XCTAssertEqual(try rig.situation().offers, [.finish(ready), .putBack(nov), .putBackCopy])
 
         let report = try rig.installer().switchTo(folderName: ready)
         XCTAssertTrue(report.wasWithoutLive)
@@ -334,7 +334,7 @@ final class FirmwareInstallerTests: XCTestCase {
         XCTAssertEqual(try rig.contents(nov), old)
         XCTAssertEqual(try Data(contentsOf: rig.url("\(live)/rockbox.ipod")), FirmwareRig.newImage)
         XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
-        XCTAssertFalse(rig.situation().isUnfinished)
+        XCTAssertFalse(try rig.situation().isUnfinished)
     }
 
     func testTheIPodGoesBetweenTheRenames() throws {
@@ -348,7 +348,7 @@ final class FirmwareInstallerTests: XCTestCase {
         })) { XCTAssertEqual($0 as? FirmwareInstallError, .unconfirmed(device: "IPOD")) }
         // Connected again, the old one is put back.
         rig.volume.isGone = false
-        XCTAssertEqual(rig.situation().offers, [.finish(ready), .putBack(nov), .putBackCopy])
+        XCTAssertEqual(try rig.situation().offers, [.finish(ready), .putBack(nov), .putBackCopy])
         _ = try rig.installer().switchTo(folderName: nov)
         XCTAssertEqual(try rig.contents(live), old)
     }
@@ -362,8 +362,8 @@ final class FirmwareInstallerTests: XCTestCase {
         })) { XCTAssertEqual($0 as? FirmwareInstallError, .unconfirmed(device: "IPOD")) }
         rig.volume.isGone = false
         XCTAssertNotNil(rig.records.record(volumeUUID: rig.volume.uuid))
-        XCTAssertTrue(rig.situation().closesRecord)
-        XCTAssertFalse(rig.situation().isUnfinished)
+        XCTAssertTrue(try rig.situation().closesRecord)
+        XCTAssertFalse(try rig.situation().isUnfinished)
     }
 
     func testAStopDuringTheRenamesWaits() throws {
@@ -386,7 +386,7 @@ final class FirmwareInstallerTests: XCTestCase {
         })) { XCTAssertTrue($0 is CancellationError) }
         XCTAssertEqual(rig.steps.all.last, .flush)
         XCTAssertEqual(try rig.contents(live), old)
-        XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
+        XCTAssertEqual(rig.records.record(volumeUUID: rig.volume.uuid)?.isSwitching, false)
     }
 
     /// The renames begin only with the token's leave, whatever came before.
@@ -445,13 +445,16 @@ final class FirmwareInstallerTests: XCTestCase {
         XCTAssertEqual(try rig.installer().switchTo(folderName: nov).parkedAs, dec, "Finder's file does not count")
     }
 
-    func testAFolderNobodyVouchesForIsMentionedAndHiddenFromTheDatabase() throws {
+    func testAFolderNobodyVouchesForIsAskedAboutAndHiddenFromTheDatabase() throws {
         let rig = try FirmwareRig()
         try rig.ipod.addFirmware(".rockbox-old")
         try remove(".rockbox-old/database.ignore", rig)
-        let report = try rig.installer().switchTo(folderName: ".rockbox-old")
-        XCTAssertEqual(report.notes.count, 1)
-        XCTAssertTrue(report.notes[0].contains("cannot be proven"))
+        try assertRefused(rig, FirmwareInstallError.unproven(".rockbox-old")) {
+            _ = try rig.installer().switchTo(folderName: ".rockbox-old")
+        }
+        XCTAssertEqual(rig.copies.copies(volumeUUID: rig.volume.uuid).count, 0)
+        let report = try rig.installer().switchTo(folderName: ".rockbox-old", acceptsUnproven: true)
+        XCTAssertEqual(report.notes, [])
         XCTAssertNotNil(try rig.contents(live)["database.ignore"])
         XCTAssertEqual(rig.steps.all.first, .write(".rockbox-old/database.ignore"))
     }
@@ -503,7 +506,7 @@ final class FirmwareInstallerTests: XCTestCase {
         XCTAssertEqual(essential(try rig.contents(live)), essential(old), file: file, line: line)
         let install = FirmwareInstallFinder.installs(volumeRoot: rig.ipod.root).first(where: \.isLive)
         XCTAssertNotNil(install?.receipt, "never without an ID", file: file, line: line)
-        XCTAssertFalse(rig.situation().isUnfinished, file: file, line: line)
+        XCTAssertFalse(try rig.situation().isUnfinished, file: file, line: line)
     }
 
     func testPuttingBackBesideALiveOne() throws {
@@ -536,7 +539,7 @@ final class FirmwareInstallerTests: XCTestCase {
         try rig.update()
         let copy = try copy(rig)
         for name in [live, nov] { try remove(name, rig) }
-        XCTAssertFalse(rig.situation().isUnfinished)
+        XCTAssertFalse(try rig.situation().isUnfinished)
 
         let report = try rig.installer().putBack(copy, acceptsDamagedLive: false)
 
@@ -643,7 +646,7 @@ final class FirmwareInstallerTests: XCTestCase {
         }.putBack(copy, acceptsDamagedLive: false))
         let begun = rig.steps.all
         XCTAssertTrue(begun.contains(.write("\(new)/fonts/big.fnt")))
-        XCTAssertEqual(rig.situation().offers, [.putBackCopy])
+        XCTAssertEqual(try rig.situation().offers, [.putBackAgain(copy: copy.info.folderName), .putBackCopy])
         // Cut off in the middle of a file, and one that is not in the copy.
         try rig.ipod.addFile("\(new)/eqs/mine.cfg", Data("e".utf8))
         try rig.ipod.addFile("\(new)/extra", Data("e".utf8))
@@ -731,7 +734,7 @@ final class FirmwareInstallerTests: XCTestCase {
         XCTAssertThrowsError(try rig.installer { step in
             if step == .remove("\(self.trash)/eqs/mine.cfg") { throw Pulled() }
         }.remove(folderName: nov))
-        XCTAssertEqual(rig.situation().offers, [.finishRemoving])
+        XCTAssertEqual(try rig.situation().offers, [.finishRemoving])
         try rig.installer().removeUnfinished()
         XCTAssertEqual(rig.folders(), [live, backup].sorted())
     }

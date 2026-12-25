@@ -364,7 +364,11 @@ same rule.
    `-ready` is removed and the run starts over from step 1, once; a second
    difference stops it. Volume ID; both names free; the record written on the Mac. Then
    only: rename, flush, rename, flush. **If the second rename fails, the first
-   is undone at once.** The record is closed after that.
+   is undone at once.** What the folders say counts, not the answer: a rename can
+   report an error and be made. The record is written when `-new` is begun, so
+   that Start Again knows an update from a copy being put back, and again right
+   before the renames together with the parked name in the copy's list. It is
+   closed after a good switch or when what is unfinished is removed.
 5. **After.** Probe again, one full refresh, and the end message. If there was no
    live folder at the start, or the run was in disk mode, it is "Press Eject, then
    hold Menu + Select until the logo shows." The Mac copies the receipt. `finishDeviceSession` is not called.
@@ -380,8 +384,9 @@ receipt names; if none or several match, the owner chooses. The incoming folder
 passes the checks for `rockbox.ipod`, `Target` and decoders, and every file in it
 must be readable. With a receipt, `rockbox.ipod` and the decoders must equal it;
 other package files that differ are only named, since PodBox and the owner may
-change them. If this Mac has the copy made at parking, all of it must equal that. A folder without either says
-"Not made by CrateDigger. It looks complete, but that cannot be proven." A
+change them. If this Mac has the copy made at parking, all of it must equal that. A folder without either is
+a question before anything is changed: "Not made by CrateDigger. It looks
+complete, but that cannot be proven." A
 missing `database.ignore` is added; the owner asked for that very folder.
 
 Going back never puts the new library under the old firmware.
@@ -422,8 +427,10 @@ after a good update the end screen offers to remove older ones made by
 CrateDigger. Remove copies the folder to the Mac, compares it, renames it to
 `-trash` and then deletes it, so a half-removed folder never looks like an
 install. The Mac keeps, per iPod, the very first copy, the newest copy of every
-install still parked there, and the two newest besides. An older one goes only
-after a new one is proven, never the one being put back. **(my call)**
+install still parked there, the one made of each folder when it was parked, and
+the two newest besides, the only copy of a removed install before an older copy
+of one that has a newer. An older one goes only after a new one is proven, never
+the one being put back. **(my call)**
 
 ### When it is cut off
 
@@ -433,10 +440,10 @@ Unfinished means that a row here offers a button.
 
 | Found | Offered |
 |---|---|
-| Live, and `-new` or `-ready` | Remove the unfinished copy; Start Again, after First Aid if the disk check asks for it. **Never Finish**: the iPod may have been used since |
+| Live, and `-new` or `-ready` | Remove the unfinished copy; Start Again, or Put Back that same copy again when that was being done, after First Aid if the disk check asks for it. **Never Finish**: the iPod may have been used since |
 | No live, and `-ready` or the folder being switched to | Finish, after the checks for Go Back; Put Back, if there is a parked one |
 | No live, only installs without a record | Choose one, after the same checks |
-| No live, nothing that passes | **Put Back a Copy** from this Mac |
+| No live, nothing that passes | **Put Back a Copy** from this Mac, the one that was begun first |
 | Live, and no `-new` or `-ready` | Nothing; an open record is closed |
 | `-trash` | Finish removing |
 | `/rockbox.ipod` in the root | A note: it can start when `/.rockbox` cannot, and hides a fault |

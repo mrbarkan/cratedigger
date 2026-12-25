@@ -31,6 +31,50 @@ final class FirmwareInstallTests: XCTestCase {
         XCTAssertEqual(try ipod.manifest(), before)
     }
 
+    /// One that CrateDigger parked is listed without an image, so that the
+    /// owner can remove it.
+    func testADamagedOneIsListedWhenItIsOurs() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        for name in [".rockbox", ".rockbox-old", ".rockbox-cd-podbox-20261113", ".rockbox-cd-new"] {
+            try ipod.addFile("\(name)/config.cfg", Data())
+        }
+        let installs = FirmwareInstallFinder.installs(volumeRoot: ipod.root)
+        XCTAssertEqual(installs.map(\.folderName), [".rockbox-cd-podbox-20261113"])
+        XCTAssertEqual(installs.map(\.hasImage), [false])
+    }
+
+    /// Where Go Back leads.
+    func testWhichInstallTheLiveOneWasBuiltFrom() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        for name in [".rockbox", ".rockbox-a", ".rockbox-b", ".rockbox-c"] { try addInstall(ipod, name) }
+        func image(_ name: String) throws -> String {
+            try DeviceFileIO.sha256(of: ipod.root.appendingPathComponent("\(name)/rockbox.ipod"))
+        }
+        func addReceipt(_ name: String, id: UUID = UUID(), from: UUID? = nil, fromImage: String? = nil) throws {
+            let receipt = FirmwareReceipt(installID: id, sourceID: "podbox", build: nil, packageSHA256: nil,
+                                          imageSHA256: try image(name), builtFrom: from,
+                                          builtFromImageSHA256: fromImage, files: [])
+            try ipod.addFile("\(name)/cratedigger.json", JSONEncoder().encode(receipt))
+        }
+        func previous() throws -> [String] {
+            let installs = FirmwareInstallFinder.installs(volumeRoot: ipod.root)
+            return FirmwareInstallFinder.previous(of: try XCTUnwrap(installs.first), among: installs,
+                                                  volumeRoot: ipod.root).map(\.folderName)
+        }
+        XCTAssertEqual(try previous(), [], "no receipt")
+        let id = UUID()
+        try addReceipt(".rockbox-a", id: id)
+        try addReceipt(".rockbox", from: id)
+        XCTAssertEqual(try previous(), [".rockbox-a"])
+        try addReceipt(".rockbox", from: UUID())
+        XCTAssertEqual(try previous(), [], "it was removed")
+        try addReceipt(".rockbox", fromImage: try image(".rockbox-b").uppercased())
+        XCTAssertEqual(try previous(), [".rockbox-b"])
+        // The same build with a receipt is another install.
+        try addReceipt(".rockbox", fromImage: try image(".rockbox-a"))
+        XCTAssertEqual(try previous(), [])
+    }
+
     func testWithoutALiveFolderOnlyTheParkedOnesAreListed() throws {
         let ipod = try FakeIPod(flavour: .noRockbox)
         try addInstall(ipod, ".rockbox_backup")

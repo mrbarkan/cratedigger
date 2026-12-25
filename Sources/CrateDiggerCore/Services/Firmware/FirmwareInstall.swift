@@ -9,16 +9,20 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
     /// Who made it, as far as the folder tells: its receipt, then a
     /// `Distribution:` line in `rockbox-info.txt`, then PodBox's own layout.
     public let sourceID: String?
+    /// Without a `rockbox.ipod` it cannot start: it can only be removed.
+    public let hasImage: Bool
     /// Whether it has PodBox's `tools/`, which not every zip brings.
     let hasTools: Bool
     /// Changes with the name, size or date of any decoder.
     let decoderMark: String
 
     public init(folderName: String, firmware: DeviceFirmware, receipt: FirmwareReceipt?,
-                distribution: String? = nil, hasTools: Bool = false, decoderMark: String = "") {
+                distribution: String? = nil, hasImage: Bool = true, hasTools: Bool = false,
+                decoderMark: String = "") {
         self.folderName = folderName
         self.firmware = firmware
         self.receipt = receipt
+        self.hasImage = hasImage
         self.hasTools = hasTools
         self.decoderMark = decoderMark
         let named = distribution.flatMap { line in
@@ -82,6 +86,9 @@ public struct FirmwareFolderName: Hashable, Sendable {
     /// installer's own unfinished folders.
     public var isParked: Bool { ![Self.live, .new, .ready, .trash].contains(self) }
 
+    /// CrateDigger gave it this name. Any other parked one is the owner's.
+    var isOurs: Bool { key.hasPrefix(".rockbox-cd-") }
+
     public static func == (one: Self, other: Self) -> Bool { one.key == other.key }
     public func hash(into hasher: inout Hasher) { hasher.combine(key) }
 }
@@ -89,7 +96,9 @@ public struct FirmwareFolderName: Hashable, Sendable {
 /// Finds the firmware folders on a mounted iPod. Reads only.
 public enum FirmwareInstallFinder {
 
-    /// The live one first, then the parked ones by name.
+    /// The live one first, then the parked ones by name. Those have a
+    /// `rockbox.ipod`; one that CrateDigger parked is listed without it too, or
+    /// the owner could never remove a damaged one.
     public static func installs(volumeRoot: URL) -> [FirmwareInstall] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: volumeRoot.path)) ?? []
         let found = names.compactMap { install(named: $0, volumeRoot: volumeRoot) }
@@ -98,9 +107,25 @@ public enum FirmwareInstallFinder {
 
     private static func install(named name: String, volumeRoot: URL) -> FirmwareInstall? {
         guard let folderName = FirmwareFolderName(name), folderName == .live || folderName.isParked,
-              hasImage(folderNamed: name, volumeRoot: volumeRoot)
+              hasImage(folderNamed: name, volumeRoot: volumeRoot) || (folderName.isParked && folderName.isOurs)
         else { return nil }
         return describe(folderNamed: name, volumeRoot: volumeRoot)
+    }
+
+    /// The parked installs that `live` was built from, which Go Back returns
+    /// to: its receipt names one by its ID, or by the hash of its image when it
+    /// had no receipt. With none or more than one the owner has to choose.
+    /// Reads the image of each that has no receipt.
+    public static func previous(of live: FirmwareInstall, among installs: [FirmwareInstall],
+                                volumeRoot: URL) -> [FirmwareInstall] {
+        guard let receipt = live.receipt else { return [] }
+        return installs.filter { install in
+            guard !install.isLive, install.hasImage else { return false }
+            if let id = receipt.builtFrom { return install.receipt?.installID == id }
+            guard install.receipt == nil, let image = receipt.builtFromImageSHA256 else { return false }
+            let file = volumeRoot.appendingPathComponent(install.folderName).appendingPathComponent(FirmwareTree.image)
+            return (try? DeviceFileIO.sha256(of: file)) == image.lowercased()
+        }
     }
 
     /// A folder with a `rockbox.ipod` in it, both looked at by name alone.
@@ -128,6 +153,7 @@ public enum FirmwareInstallFinder {
         }
         return FirmwareInstall(folderName: name, firmware: firmware,
                                receipt: FirmwareReceipt.read(inFolder: folder), distribution: distribution,
+                               hasImage: hasImage(folderNamed: name, volumeRoot: volumeRoot),
                                hasTools: type(folder.appendingPathComponent("tools")) == .typeDirectory,
                                decoderMark: decoderMark(folder: folder))
     }

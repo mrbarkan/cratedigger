@@ -2,9 +2,31 @@ import Foundation
 
 /// The words about a firmware, for the Firmware section and the DEVICES ticker.
 public enum FirmwareText {
-    /// "PodBox · build of 13 Nov 2026", "Unknown Rockbox build · 11 Aug 2026".
+    /// "PodBox · build of 13 Nov 2026", "Unknown Rockbox build · 11 Aug 2026",
+    /// and "damaged" behind one the iPod cannot start.
     public static func installLine(_ install: FirmwareInstall) -> String {
-        [install.title, buildText(install)].compactMap { $0 }.joined(separator: " · ")
+        [install.title, buildText(install), install.hasImage ? nil : "damaged"].compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// For `FirmwareSituation.hasSwitched`; `live` is the one in place now.
+    public static func hasSwitchedLine(_ live: FirmwareInstall) -> String {
+        "The switch was made, though the iPod did not confirm it: \(installLine(live)) is in place now. "
+            + "Eject the iPod to start it."
+    }
+
+    /// Why a run of the installer ended, and in what state the firmware is.
+    public static func failure(_ error: Error, deviceName: String) -> String {
+        let state = "The firmware on \(deviceName) has not changed."
+        switch error {
+        case is CancellationError: return "Stopped. " + state
+        // These say themselves what is in place.
+        case FirmwareInstallError.withoutFirmware, FirmwareInstallError.unconfirmed, FirmwareInstallError.noFirmware:
+            return error.localizedDescription
+        default:
+            let reason = error.localizedDescription
+            return reason + (reason.hasSuffix(".") ? " " : ". ") + state
+        }
     }
 
     /// "build of 13 Nov 2026", else "version 3.0.1"; nil when the folder says

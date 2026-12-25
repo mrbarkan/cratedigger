@@ -17,6 +17,10 @@ final class FakeFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     var free: Int64 = 10_000_000_000
     var verdict = FirmwareDiskVerdict.clean
     var remountError: Error?
+    /// Runs while the disk is checked.
+    var beforeVerdict: () -> Void = {}
+    /// Runs whenever a run asks where the iPod is, after that was answered.
+    var afterRoot: () throws -> Void = {}
     /// Runs between the unmount and the mount, with how many there were.
     var whileUnmounted: (Int) throws -> Void = { _ in }
     private(set) var remounts = 0
@@ -34,6 +38,7 @@ final class FakeFirmwareVolume: FirmwareVolume, @unchecked Sendable {
 
     func root() throws -> URL {
         try answer()
+        try afterRoot()
         return place
     }
 
@@ -59,6 +64,7 @@ final class FakeFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     func checkDisk() throws -> FirmwareDiskVerdict {
         try answer()
         checks += 1
+        beforeVerdict()
         return verdict
     }
 }
@@ -84,6 +90,12 @@ final class FirmwareRig {
     final class Steps: @unchecked Sendable {
         var all: [FirmwareStep] = []
         var phases: [FirmwarePhase] = []
+        /// Every report, also those of one phase.
+        var progress: [(phase: FirmwarePhase, fraction: Double?)] = []
+
+        func fractions(_ phase: FirmwarePhase) -> [Double] {
+            progress.filter { $0.phase == phase }.compactMap(\.fraction)
+        }
     }
 
     static let newImage = RockboxImageTests.image(code: [9, 9, 9, 9])
@@ -130,12 +142,13 @@ final class FirmwareRig {
         return (zip, try FirmwarePackage(zip: zip, target: "ipodvideo"))
     }
 
-    /// `willDo` gets each step after it was noted.
+    /// `willDo` gets each step after it was noted, `onProgress` each report.
     func installer(token: FirmwareRunToken = FirmwareRunToken(), freeOnMac: Int64? = nil,
+                   onProgress: @escaping (FirmwarePhase, Double?) -> Void = { _, _ in },
                    willDo: @escaping (FirmwareStep) throws -> Void = { _ in }) -> FirmwareInstaller {
         let steps = Steps()
         self.steps = steps
-        let hook = Hook(willDo)
+        let hook = Hook(willDo), progressHook = Hook<(FirmwarePhase, Double?)> { onProgress($0.0, $0.1) }
         return FirmwareInstaller(
             volume: volume, copies: copies, packages: packages, records: records, target: "ipodvideo",
             deviceName: "IPOD", token: token,
@@ -143,14 +156,18 @@ final class FirmwareRig {
                 steps.all.append(step)
                 try hook.run(step)
             },
-            progress: { phase, _ in if steps.phases.last != phase { steps.phases.append(phase) } },
+            progress: { phase, fraction in
+                steps.progress.append((phase, fraction))
+                if steps.phases.last != phase { steps.phases.append(phase) }
+                try? progressHook.run((phase, fraction))
+            },
             freeOnMac: { _ in freeOnMac })
     }
 
     /// A run is on the test's own thread, so nothing is shared.
-    private final class Hook: @unchecked Sendable {
-        let run: (FirmwareStep) throws -> Void
-        init(_ run: @escaping (FirmwareStep) throws -> Void) { self.run = run }
+    private final class Hook<Value>: @unchecked Sendable {
+        let run: (Value) throws -> Void
+        init(_ run: @escaping (Value) throws -> Void) { self.run = run }
     }
 
     @discardableResult
@@ -193,8 +210,8 @@ final class FirmwareRig {
 
     func text(_ path: String) throws -> String { try String(contentsOf: url(path), encoding: .utf8) }
 
-    func situation() -> FirmwareSituation {
-        FirmwareSituation.decide(FirmwareSituation.look(volumeRoot: ipod.root),
+    func situation() throws -> FirmwareSituation {
+        FirmwareSituation.decide(try FirmwareSituation.look(volumeRoot: ipod.root),
                                  record: records.record(volumeUUID: volume.uuid))
     }
 }

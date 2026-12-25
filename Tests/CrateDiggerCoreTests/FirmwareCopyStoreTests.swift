@@ -62,11 +62,30 @@ final class FirmwareCopyStoreTests: XCTestCase {
     func testTheNameItWasParkedUnderIsNoted() throws {
         let copy = try make()
         XCTAssertNil(copy.info.parkedAs)
-        try store.note(copy, parkedAs: ".rockbox-cd-podbox-20261113")
+        try store.note(parkedAs: ".rockbox-cd-podbox-20261113", of: copy, volumeUUID: "UUID-1")
         let read = try XCTUnwrap(store.copies(volumeUUID: "UUID-1").first)
         XCTAssertEqual(read.info.parkedAs, ".rockbox-cd-podbox-20261113")
         XCTAssertEqual(read.info.tree, copy.info.tree)
         XCTAssertNil(store.problems(in: read))
+    }
+
+    /// A name is free again once its folder went live, and the next one gets it.
+    func testOnlyTheLastCopyOfAParkedFolderHasItsName() throws {
+        let nov = ".rockbox-cd-podbox-20261113", dec = ".rockbox-cd-podbox-20261223"
+        func parkedAs() -> [String?] { store.copies(volumeUUID: "UUID-1").map(\.info.parkedAs) } // newest first
+        try store.note(parkedAs: nov, of: try make(at: noon + 1), volumeUUID: "UUID-1")
+        try store.note(parkedAs: dec, of: try make(at: noon + 2), volumeUUID: "UUID-1")
+        XCTAssertEqual(parkedAs(), [dec, nov])
+        try store.note(parkedAs: nov, of: try make(at: noon + 3), volumeUUID: "UUID-1")
+        XCTAssertEqual(parkedAs(), [nov, dec, nil])
+        // Parked without a copy: nothing on the Mac is what is in it.
+        try store.note(parkedAs: nov, of: nil, volumeUUID: "UUID-1")
+        XCTAssertEqual(parkedAs(), [nil, dec, nil])
+        // A copy that is gone cannot be noted, and that is not kept quiet.
+        let gone = try make(at: noon + 4)
+        try store.remove(gone)
+        XCTAssertThrowsError(try store.note(parkedAs: dec, of: gone, volumeUUID: "UUID-1"))
+        XCTAssertEqual(parkedAs(), [nil, dec, nil])
     }
 
     func testACopyIsByteForByteWithItsDates() throws {
@@ -324,13 +343,14 @@ final class FirmwareCopyStoreTests: XCTestCase {
     }
 
     private func copy(_ name: String, day: Int, image: String, install: UUID? = nil, volume: String = "UUID-1",
-                      isFirst: Bool = false) -> FirmwareCopy {
-        FirmwareCopy(
-            folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true),
-            info: .init(folderName: name, volumeUUID: volume, deviceName: "IPOD", title: "PodBox",
-                        sourceID: "podbox", build: nil, buildDay: nil, installID: install, imageSHA256: image,
-                        createdAt: noon.addingTimeInterval(Double(day) * 86_400), isFirst: isFirst,
-                        tree: FirmwareTree(files: [], folders: [])))
+                      isFirst: Bool = false, parkedAs: String? = nil) -> FirmwareCopy {
+        var info = FirmwareCopy.Info(
+            folderName: name, volumeUUID: volume, deviceName: "IPOD", title: "PodBox", sourceID: "podbox",
+            build: nil, buildDay: nil, installID: install, imageSHA256: image,
+            createdAt: noon.addingTimeInterval(Double(day) * 86_400), isFirst: isFirst,
+            tree: FirmwareTree(files: [], folders: []))
+        info.parkedAs = parkedAs
+        return FirmwareCopy(folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true), info: info)
     }
 
     private func names(_ copies: [FirmwareCopy]) -> [String] { copies.map(\.folder.lastPathComponent).sorted() }
@@ -356,6 +376,29 @@ final class FirmwareCopyStoreTests: XCTestCase {
         XCTAssertEqual(names(removable), ["old", "older", "parked-older"])
         XCTAssertEqual(FirmwareCopyStore.removable([], stillThere: [], inUse: []), [])
         XCTAssertEqual(names(FirmwareCopyStore.removable(Array(copies.prefix(3)), stillThere: [], inUse: [])), [])
+    }
+
+    /// The owner removed two installs from the iPod: the only copies of those
+    /// outlive older copies of the live one, however new these are.
+    func testTheOnlyCopyOfARemovedInstallOutlivesOlderOnesOfAnother() {
+        let copies = [
+            copy("first", day: 1, image: "aug", isFirst: true), copy("removed 1", day: 2, image: "sep"),
+            copy("removed 2", day: 3, image: "oct"), copy("live 1", day: 4, image: "dec"),
+            copy("live 2", day: 5, image: "dec"), copy("live 3", day: 6, image: "dec"),
+        ]
+        XCTAssertEqual(names(FirmwareCopyStore.removable(
+            copies, stillThere: [.init(installID: nil, imageSHA256: "dec")], inUse: [])), ["live 1", "live 2"])
+    }
+
+    /// A folder that was damaged no longer says which install it is.
+    func testTheCopyOfAFolderThatIsStillParkedStays() {
+        let nov = ".rockbox-cd-podbox-20261113"
+        let copies = [copy("first", day: 1, image: "aug", isFirst: true),
+                      copy("parked", day: 2, image: "nov", parkedAs: nov),
+                      copy("a", day: 3, image: "sep"), copy("b", day: 4, image: "oct")]
+        XCTAssertEqual(names(FirmwareCopyStore.removable(
+            copies + [copy("c", day: 5, image: "dec")], stillThere: [], parkedAs: [nov], inUse: [])), ["a"])
+        XCTAssertEqual(names(FirmwareCopyStore.removable(copies, stillThere: [], inUse: [])), ["parked"])
     }
 
     /// Put Back a Copy leaves two installs of one build on the iPod.

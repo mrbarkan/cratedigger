@@ -5,8 +5,12 @@ import Foundation
 public struct FirmwareSituation: Equatable, Sendable {
     public enum Offer: Equatable, Sendable {
         case removeUnfinished
-        /// The update again, from its beginning.
+        /// The update again, from its beginning. Also when nothing on this Mac
+        /// says what was being done.
         case startAgain
+        /// Put Back a Copy again, with the copy of this `info.folderName`. This
+        /// Mac may not have it: another one may have begun.
+        case putBackAgain(copy: String)
         /// `switchTo` the folder that was about to go live.
         case finish(String)
         /// `switchTo` the folder that was live before.
@@ -22,17 +26,22 @@ public struct FirmwareSituation: Equatable, Sendable {
     /// The firmware folders by name.
     public struct Found: Equatable, Sendable {
         /// `.rockbox` with a `rockbox.ipod` in it.
-        var hasLive = false
+        public internal(set) var hasLive = false
         /// `.rockbox` without one: the iPod cannot start it.
-        var hasDamagedLive = false
-        var hasNew = false
-        var hasReady = false
-        var hasTrash = false
+        public internal(set) var hasDamagedLive = false
+        /// One that was being built.
+        public internal(set) var hasNew = false
+        /// The `info.folderName` of the copy that is put back in it.
+        public internal(set) var newIsOfCopy: String?
+        /// One that was built and checked.
+        public internal(set) var hasReady = false
+        /// One that was being removed.
+        public internal(set) var hasTrash = false
         /// The other folders that have a `rockbox.ipod`.
-        var parked: [String] = []
+        public internal(set) var parked: [String] = []
         /// `/rockbox.ipod`, which can start when `.rockbox` cannot, and so
         /// hides a fault.
-        var hasRootImage = false
+        public internal(set) var hasRootImage = false
     }
 
     /// There is something to press.
@@ -40,14 +49,19 @@ public struct FirmwareSituation: Equatable, Sendable {
     /// Best first.
     public let offers: [Offer]
     public let hasRootImage: Bool
-    /// The firmware is in place, so an open record means nothing any more.
+    /// The firmware is in place and nothing is unfinished, so an open record
+    /// means nothing any more: close it.
     public let closesRecord: Bool
+    /// The switch whose end the iPod did not confirm was made all the same, and
+    /// nobody has told the owner yet.
+    public let hasSwitched: Bool
 
-    /// Reads names only, so it may be done whenever an iPod is connected.
-    public static func look(volumeRoot: URL) -> Found {
+    /// Reads names and one small note, so it may be done whenever an iPod is
+    /// connected. Throws when the iPod cannot be listed: one that has just gone
+    /// is not one without a firmware.
+    public static func look(volumeRoot: URL) throws -> Found {
         var found = Found()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: volumeRoot.path)) ?? []
-        for name in names.sorted() {
+        for name in try FileManager.default.contentsOfDirectory(atPath: volumeRoot.path).sorted() {
             let type = FirmwareInstallFinder.type(volumeRoot.appendingPathComponent(name))
             if type == .typeRegular, FirmwareTree.key(name) == FirmwareTree.image { found.hasRootImage = true }
             guard type == .typeDirectory, let folder = FirmwareFolderName(name) else { continue }
@@ -56,7 +70,9 @@ public struct FirmwareSituation: Equatable, Sendable {
             case .live:
                 found.hasLive = hasImage
                 found.hasDamagedLive = !hasImage
-            case .new: found.hasNew = true
+            case .new:
+                found.hasNew = true
+                found.newIsOfCopy = FirmwareInstaller.copyBegun(inFolder: volumeRoot.appendingPathComponent(name))
             case .ready: found.hasReady = true
             case .trash: found.hasTrash = true
             default: if hasImage { found.parked.append(name) }
@@ -66,20 +82,30 @@ public struct FirmwareSituation: Equatable, Sendable {
     }
 
     public static func decide(_ found: Found, record: FirmwareRunRecord?) -> FirmwareSituation {
-        let offers = found.hasLive ? offersBesideALiveOne(found) : offersWithoutALiveOne(found, record: record)
+        // The disk first; the Mac may know of a run that did not get that far.
+        let begun = found.newIsOfCopy ?? (record?.kind == .putBack ? record?.copy : nil)
+        let offers = found.hasLive ? offersBesideALiveOne(found, begun: begun)
+            : offersWithoutALiveOne(found, record: record, begun: begun)
+        let closesRecord = found.hasLive && !found.hasNew && !found.hasReady && record != nil
+        // It is live now, so it no longer has the name it had.
+        let hasSwitched = closesRecord && record?.isSwitching == true
+            && !found.parked.contains { $0 == record?.goesLive }
+            && record?.livesOnAs.map(found.parked.contains) ?? true
         return FirmwareSituation(isUnfinished: !offers.isEmpty, offers: offers, hasRootImage: found.hasRootImage,
-                                 closesRecord: found.hasLive && record != nil)
+                                 closesRecord: closesRecord, hasSwitched: hasSwitched)
     }
 
     /// Never Finish: the iPod may have been used since.
-    private static func offersBesideALiveOne(_ found: Found) -> [Offer] {
-        if found.hasNew || found.hasReady { return [.removeUnfinished, .startAgain] }
+    private static func offersBesideALiveOne(_ found: Found, begun: String?) -> [Offer] {
+        if found.hasNew || found.hasReady {
+            return [.removeUnfinished, begun.map(Offer.putBackAgain) ?? .startAgain]
+        }
         return found.hasTrash ? [.finishRemoving] : []
     }
 
     /// Whether a folder passes its checks is only known once it is read, so a
     /// copy from the Mac is always the last thing offered.
-    private static func offersWithoutALiveOne(_ found: Found, record: FirmwareRunRecord?) -> [Offer] {
+    private static func offersWithoutALiveOne(_ found: Found, record: FirmwareRunRecord?, begun: String?) -> [Offer] {
         let hasFolders = found.hasDamagedLive || found.hasNew || found.hasReady || found.hasTrash
             || !found.parked.isEmpty
         // An iPod that never had such a firmware is not unfinished.
@@ -98,6 +124,8 @@ public struct FirmwareSituation: Equatable, Sendable {
         } else if !others.isEmpty {
             offers.append(.choose(others))
         }
+        // Goes on with what is in `-new`, where another copy would begin anew.
+        if let begun { offers.append(.putBackAgain(copy: begun)) }
         offers.append(.putBackCopy)
         if found.hasTrash { offers.append(.finishRemoving) }
         return offers

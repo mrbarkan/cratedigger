@@ -1,8 +1,17 @@
 import Foundation
 
-/// What a run is busy with, for the sheet.
+/// What a run is busy with, for the sheet. When something wrote to the live
+/// folder meanwhile, the run starts over once: then it goes from `switching`,
+/// or from any phase before it, back to `backingUp`, and can be stopped again.
 public enum FirmwarePhase: Equatable, Sendable {
     case downloading, checkingDisk, backingUp, preparing, checking, switching
+    /// A folder the owner removes.
+    case removing
+
+    /// Cancel and Quit wait until this phase is over. The disk check is not
+    /// killed, which could leave the iPod unmounted, so that is up to 10
+    /// minutes and has to be said; the switch takes seconds.
+    public var makesAStopWait: Bool { self == .checkingDisk || self == .switching }
 
     /// How long this phase may go without a sign of life before the iPod
     /// counts as not answering. The disk check says nothing until it is done
@@ -12,7 +21,7 @@ public enum FirmwarePhase: Equatable, Sendable {
         switch self {
         case .downloading: return .infinity
         case .checkingDisk: return 11 * 60
-        case .backingUp, .preparing, .checking, .switching: return 20
+        case .backingUp, .preparing, .checking, .switching, .removing: return 20
         }
     }
 }
@@ -29,6 +38,17 @@ public enum FirmwareStep: Equatable, Sendable {
     /// A file, or a folder that is empty by then.
     case remove(String)
     case flush, remount
+
+    /// How long a step may be silent that is a single call and gives up by
+    /// itself before that; nil: as long as its phase. A new mount is asked for
+    /// more than once, and each answer has 20 s (`MountedFirmwareVolume`).
+    var patience: TimeInterval? {
+        switch self {
+        case .flush: return 30
+        case .remount: return 2 * 60
+        case .makeFolder, .write, .rename, .undoRename, .remove: return nil
+        }
+    }
 }
 
 /// How a run is stopped, and how the app sees that it is alive. One for each
@@ -44,6 +64,8 @@ public final class FirmwareRunToken: @unchecked Sendable {
     private let lock = NSLock()
     private var state = State.running
     private var phase: FirmwarePhase?
+    /// Of the call that is being waited for, when it has its own.
+    private var patience: TimeInterval?
     private var activity = Date()
 
     public init() {}
@@ -61,6 +83,7 @@ public final class FirmwareRunToken: @unchecked Sendable {
     public func checkpoint() throws {
         try lock.withLock {
             activity = Date()
+            patience = nil
             if case .stopped = state { throw CancellationError() }
         }
     }
@@ -87,36 +110,53 @@ public final class FirmwareRunToken: @unchecked Sendable {
 
     /// The iPod has been silent for longer than the present phase explains.
     public func isWithoutAnswer(at now: Date = Date()) -> Bool {
-        lock.withLock { phase.map { now.timeIntervalSince(activity) >= $0.patience } ?? false }
+        lock.withLock { phase.map { now.timeIntervalSince(activity) >= patience ?? $0.patience } ?? false }
+    }
+
+    /// The installer's, right before it makes `step`.
+    func begin(_ step: FirmwareStep) {
+        lock.withLock {
+            activity = Date()
+            patience = step.patience
+        }
     }
 
     /// The installer's, as each phase begins; the app's while it downloads.
     public func enter(_ phase: FirmwarePhase) {
         lock.withLock {
             self.phase = phase
+            patience = nil
             activity = Date()
         }
     }
 }
 
-/// What a switch meant to do, kept on the Mac from right before the renames
-/// until they are done. The folders tell what state the iPod is in; this adds
-/// which of them was to go live.
+/// What a run means to do, kept on the Mac from right before it changes
+/// anything on the iPod until that is done. The folders tell what state the
+/// iPod is in; this adds what was being done, and which of them was to go live.
 public struct FirmwareRunRecord: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case update, switchTo, putBack }
 
     public let volumeUUID: String
     public let startedAt: Date
     public let kind: Kind
+    /// The `info.folderName` of the copy that is put back.
+    public let copy: String?
+    /// The renames have begun. Until then a new folder is being built.
+    public let isSwitching: Bool
     /// The folder that is to become `.rockbox`.
     public let goesLive: String
-    /// What the live folder is to be called; nil when there was none.
+    /// What the live folder is to be called; nil when there is none, or when
+    /// it is not known yet.
     public let livesOnAs: String?
 
-    public init(volumeUUID: String, startedAt: Date, kind: Kind, goesLive: String, livesOnAs: String?) {
+    public init(volumeUUID: String, startedAt: Date, kind: Kind, copy: String? = nil, isSwitching: Bool = true,
+                goesLive: String, livesOnAs: String?) {
         self.volumeUUID = volumeUUID
         self.startedAt = startedAt
         self.kind = kind
+        self.copy = copy
+        self.isSwitching = isSwitching
         self.goesLive = goesLive
         self.livesOnAs = livesOnAs
     }
@@ -186,6 +226,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     case notAnInstall(String)
     /// `-ready` beside a firmware that is in place.
     case outdated(device: String)
+    /// Nothing vouches for this folder. A question for the owner.
+    case unproven(String)
     case unsafeName(String)
     case copyDamaged([String])
     case copyCannotStart
@@ -197,6 +239,14 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     case withoutFirmware(device: String)
     /// The renames may have been made: the iPod did not confirm them.
     case unconfirmed(device: String)
+
+    /// After every other error the live folder is the one it was.
+    public var mayHaveChangedTheFirmware: Bool {
+        switch self {
+        case .withoutFirmware, .unconfirmed: return true
+        default: return false
+        }
+    }
 
     public var errorDescription: String? {
         func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
@@ -219,6 +269,11 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
         case .outdated(let device):
             return "\(device) may have been used since this copy was prepared. "
                 + "Remove the unfinished copy and start again."
+        case .unproven(let name):
+            let isOurs = FirmwareFolderName(name)?.isOurs == true
+            return (isOurs ? "This Mac has no copy of \(name) to compare it with. "
+                           : "\(name) was not made by CrateDigger. ")
+                + "It looks complete, but that cannot be proven. Switch to it only if you want to try it all the same."
         case .unsafeName(let path):
             return "The iPod cannot keep a file of this name safely: \(path). Rename it, then try again."
         case .copyDamaged(let paths):

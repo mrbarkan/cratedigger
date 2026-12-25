@@ -66,7 +66,7 @@ final class FirmwareRunTests: XCTestCase {
             token.isWithoutAnswer(at: token.lastActivity.addingTimeInterval(seconds))
         }
         XCTAssertFalse(isWithoutAnswer(after: 1000), "nothing was asked yet")
-        for phase in [FirmwarePhase.backingUp, .preparing, .checking, .switching] {
+        for phase in [FirmwarePhase.backingUp, .preparing, .checking, .switching, .removing] {
             token.enter(phase)
             XCTAssertFalse(isWithoutAnswer(after: 19))
             XCTAssertTrue(isWithoutAnswer(after: 21), "\(phase)")
@@ -77,6 +77,31 @@ final class FirmwareRunTests: XCTestCase {
         XCTAssertTrue(isWithoutAnswer(after: 700))
         token.enter(.downloading)
         XCTAssertFalse(isWithoutAnswer(after: 5000))
+    }
+
+    /// One call that may take longer than the rest of its phase.
+    func testAFlushAndAMountHaveTheirOwnTime() throws {
+        let token = FirmwareRunToken()
+        func isWithoutAnswer(after seconds: TimeInterval) -> Bool {
+            token.isWithoutAnswer(at: token.lastActivity.addingTimeInterval(seconds))
+        }
+        token.enter(.checking)
+        token.begin(.remount)
+        XCTAssertFalse(isWithoutAnswer(after: 119))
+        XCTAssertTrue(isWithoutAnswer(after: 121))
+        try token.checkpoint()
+        XCTAssertTrue(isWithoutAnswer(after: 21), "it is over")
+        token.begin(.flush)
+        XCTAssertFalse(isWithoutAnswer(after: 29))
+        token.enter(.switching)
+        XCTAssertTrue(isWithoutAnswer(after: 21))
+        token.begin(.write("a"))
+        XCTAssertTrue(isWithoutAnswer(after: 21))
+    }
+
+    func testWhereAStopHasToWait() {
+        let all: [FirmwarePhase] = [.downloading, .checkingDisk, .backingUp, .preparing, .checking, .switching, .removing]
+        XCTAssertEqual(all.filter(\.makesAStopWait), [.checkingDisk, .switching])
     }
 
     func testACheckpointIsASignOfLife() throws {
@@ -140,6 +165,12 @@ final class FirmwareRunTests: XCTestCase {
              "The disk of IPOD has a fault, often from a pulled cable. Repair it with First Aid in Disk Utility, "
              + "then try again."),
             (.writtenWrongly, "What was written does not match. Try another cable or port."),
+            (.unproven(".rockbox-old"),
+             ".rockbox-old was not made by CrateDigger. It looks complete, but that cannot be proven. "
+             + "Switch to it only if you want to try it all the same."),
+            (.unproven(".rockbox-cd-podbox-20261113"),
+             "This Mac has no copy of .rockbox-cd-podbox-20261113 to compare it with. It looks complete, but that "
+             + "cannot be proven. Switch to it only if you want to try it all the same."),
             (.otherFirmware, "CrateDigger cannot switch to another firmware yet."),
         ]
         for (error, text) in expected { XCTAssertEqual(error.localizedDescription, text) }

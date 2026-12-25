@@ -69,8 +69,9 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         public let isFirst: Bool
         /// Names, sizes and dates as the iPod had them, and every hash.
         public let tree: FirmwareTree
-        /// The name the folder got when it was parked right after this copy
-        /// was made: nothing uses it there, so it still has to be the same.
+        /// The name the folder was given when it was parked right after this
+        /// copy was made: nothing uses it there, so it still has to be the same.
+        /// At most one copy of an iPod has a name, the last one parked by it.
         public var parkedAs: String?
     }
 
@@ -165,13 +166,22 @@ public final class FirmwareCopyStore: Sendable {
         }
     }
 
-    /// Notes under which name the folder was parked that `copy` was made of.
-    public func note(_ copy: FirmwareCopy, parkedAs name: String) throws {
-        guard var info = info(of: copy.folder) else {
-            throw FirmwareCopyError.notOurs(copy.folder.lastPathComponent)
+    /// Notes, before it is done, that the folder `copy` was made of is parked
+    /// as `name`. An older copy loses that name: it is of a folder that had it
+    /// before. `copy` is nil for one that is parked without a copy.
+    public func note(parkedAs name: String, of copy: FirmwareCopy?, volumeUUID: String) throws {
+        let all = copies(volumeUUID: volumeUUID)
+        if let copy, !all.contains(where: { $0.info.folderName == copy.info.folderName }) {
+            throw FirmwareCopyError.notOurs(copy.info.folderName)
         }
-        info.parkedAs = name
-        try save(JSONEncoder().encode(info), to: copy.folder.appendingPathComponent(Self.infoName))
+        for other in all {
+            let isIt = other.info.folderName == copy?.info.folderName
+            let parkedAs = isIt ? name : (other.info.parkedAs == name ? nil : other.info.parkedAs)
+            guard parkedAs != other.info.parkedAs else { continue }
+            var info = other.info
+            info.parkedAs = parkedAs
+            try save(JSONEncoder().encode(info), to: other.folder.appendingPathComponent(Self.infoName))
+        }
     }
 
     /// Reads the whole copy again. nil: it is proven. Else the paths that are
@@ -191,22 +201,31 @@ public final class FirmwareCopyStore: Sendable {
     }
 
     /// What may go now. For each iPod the very first copy stays, the newest
-    /// copy of every install still on it, and the two newest besides; one in
-    /// use never goes. `stillThere` names each install on the iPod, also when
-    /// two of them are the same: nothing tells whose their copies are, so all
-    /// of those stay.
+    /// copy of every install still on it, the one made of each folder parked
+    /// there, and the two newest besides. For those two the only copy of an
+    /// install that is not on the iPod any more, one the owner removed among
+    /// them, comes before an older copy of an install that has a newer one. One
+    /// in use never goes.
+    ///
+    /// `stillThere` names each install on the iPod, also when two of them are
+    /// the same: nothing tells whose their copies are, so all of those stay.
+    /// `parkedAs` are the names of the parked folders: one that was damaged no
+    /// longer tells which install it is, and then its copy is the only good one.
     public static func removable(_ copies: [FirmwareCopy], stillThere: [FirmwareCopy.Install],
-                                 inUse: Set<URL>) -> [FirmwareCopy] {
+                                 parkedAs: Set<String> = [], inUse: Set<URL>) -> [FirmwareCopy] {
         let used = Set(inUse.map(\.standardizedFileURL.path))
         let installs = Dictionary(stillThere.map { ($0, 1) }, uniquingKeysWith: +)
         return Dictionary(grouping: copies, by: \.info.volumeUUID).values.flatMap { ofOneIPod in
             var copied: Set<FirmwareCopy.Install> = []
-            let rest = ofOneIPod.sorted { $0.info.createdAt > $1.info.createdAt }.filter { copy in
+            var lastOnes: [FirmwareCopy] = [], older: [FirmwareCopy] = []
+            for copy in ofOneIPod.sorted(by: { $0.info.createdAt > $1.info.createdAt }) {
                 let count = installs[copy.install] ?? 0
                 let isNewest = copied.insert(copy.install).inserted
-                return !copy.info.isFirst && !(count == 1 && isNewest) && count < 2
+                let isOfAFolderThere = copy.info.parkedAs.map(parkedAs.contains) ?? false
+                if copy.info.isFirst || isOfAFolderThere || count > 1 || (count == 1 && isNewest) { continue }
+                if isNewest { lastOnes.append(copy) } else { older.append(copy) }
             }
-            return rest.dropFirst(2).filter { !used.contains($0.folder.standardizedFileURL.path) }
+            return (lastOnes + older).dropFirst(2).filter { !used.contains($0.folder.standardizedFileURL.path) }
         }
     }
 

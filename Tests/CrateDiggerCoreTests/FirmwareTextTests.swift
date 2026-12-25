@@ -32,6 +32,23 @@ final class FirmwareTextTests: XCTestCase {
                        "Unknown Rockbox build · 11 Aug 2026")
     }
 
+    // MARK: A run that failed
+
+    func testAFailureSaysWhatStateTheFirmwareIsIn() {
+        func failure(_ error: Error) -> String { FirmwareText.failure(error, deviceName: "IPOD") }
+        let unchanged = " The firmware on IPOD has not changed."
+        XCTAssertEqual(failure(FirmwareVolumeError.gone),
+                       "The iPod was disconnected. Connect it again. CrateDigger will show what is left to do." + unchanged)
+        XCTAssertEqual(failure(CancellationError()), "Stopped." + unchanged)
+        struct Bare: LocalizedError { let errorDescription: String? = "No room" }
+        XCTAssertEqual(failure(Bare()), "No room." + unchanged)
+        // These say it themselves, and it may have changed.
+        for error in [FirmwareInstallError.withoutFirmware(device: "IPOD"), .unconfirmed(device: "IPOD"),
+                      .noFirmware(device: "IPOD")] {
+            XCTAssertEqual(failure(error), error.localizedDescription)
+        }
+    }
+
     // MARK: The answers
 
     func testEveryAnswer() {

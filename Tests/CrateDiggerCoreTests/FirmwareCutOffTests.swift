@@ -190,7 +190,10 @@ private final class FirmwareCutStart {
         problems += try whatIsWrong(on: bench, outside: outside)
         let now = try bench.folders()[Self.live]
         switch error {
-        case nil: problems.append("the run ended as if all were well")
+        case nil:
+            // The last rename reported an error and was made: the switch is done.
+            if case .rename(_, to: Self.live) = steps[n], how == .failsThoughMade, now != nil, now != live { break }
+            problems.append("the run ended as if all were well")
         case FirmwareInstallError.unconfirmed?: break
         case FirmwareInstallError.withoutFirmware?:
             if now != nil { problems.append("the error says there is no firmware, and there is") }
@@ -210,7 +213,7 @@ private final class FirmwareCutStart {
         guard isNew(try state(of: bench)) else { return (0, problems) }
         let keptRoot = keep.appendingPathComponent("ipod"), keptMac = keep.appendingPathComponent("mac")
         try bench.save(root: keptRoot, mac: keptMac)
-        var buttons = bench.buttons()
+        var buttons = try bench.buttons()
         // An iPod without any firmware folder is not unfinished. The owner is
         // where they were before the run.
         if buttons.isEmpty, now == nil, live == nil { buttons = bench.copyButtons() }
@@ -237,7 +240,7 @@ private final class FirmwareCutStart {
         let copies = bench.copies.copies(volumeUUID: bench.volume.uuid)
             .map { "\($0.info.imageSHA256) \($0.info.parkedAs ?? "")" }
         let record = bench.records.record(volumeUUID: bench.volume.uuid)
-            .map { "\($0.kind) \($0.goesLive) \($0.livesOnAs ?? "")" }
+            .map { "\($0.kind) \($0.isSwitching) \($0.goesLive) \($0.livesOnAs ?? "")" }
         return "\(folders) \(copies) \(record ?? "")"
     }
 
@@ -252,8 +255,14 @@ private final class FirmwareCutStart {
         var pressed = 0
         while let button = next, pressed < 4 {
             do { try bench.press(button) } catch { return ["\(button) ended with \(error)"] }
+            if case .putBack(let name) = button {
+                let copy = bench.copies.copies(volumeUUID: bench.volume.uuid).first { $0.info.folderName == name }
+                if try bench.folders()[Self.live]?["rockbox.ipod"] != copy?.info.imageSHA256 {
+                    return ["another firmware is live than that of \(name)"]
+                }
+            }
             pressed += 1
-            next = bench.buttons().first
+            next = try bench.buttons().first
         }
         return try whatIsWrong(on: bench, outside: outside, isOver: true)
     }
@@ -284,7 +293,7 @@ private final class FirmwareCutStart {
         }
         guard isOver else { return wrong }
 
-        let situation = bench.situation()
+        let situation = try bench.situation()
         if situation.isUnfinished { wrong.append("still offered: \(situation.offers)") }
         let left = Self.unfinished.intersection(found.keys)
         if !left.isEmpty { wrong.append("left behind: \(left.sorted())") }

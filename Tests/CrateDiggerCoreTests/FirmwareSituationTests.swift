@@ -14,11 +14,13 @@ final class FirmwareSituationTests: XCTestCase {
 
     private func assert(_ found: Found, _ record: FirmwareRunRecord? = nil,
                         offers expected: [FirmwareSituation.Offer], closesRecord: Bool = false,
+                        hasSwitched: Bool = false,
                         file: StaticString = #filePath, line: UInt = #line) {
         let situation = FirmwareSituation.decide(found, record: record)
         XCTAssertEqual(situation.offers, expected, file: file, line: line)
         XCTAssertEqual(situation.isUnfinished, !expected.isEmpty, file: file, line: line)
         XCTAssertEqual(situation.closesRecord, closesRecord, file: file, line: line)
+        XCTAssertEqual(situation.hasSwitched, hasSwitched, file: file, line: line)
     }
 
     // MARK: The spec's table
@@ -27,7 +29,7 @@ final class FirmwareSituationTests: XCTestCase {
         assert(Found(hasLive: true), offers: [])
         assert(Found(hasLive: true, parked: [nov, dec]), offers: [])
         assert(Found(hasLive: true, parked: [nov]), record(goesLive: ready, livesOnAs: nov), offers: [],
-               closesRecord: true)
+               closesRecord: true, hasSwitched: true)
     }
 
     /// Never Finish: the iPod may have been used since.
@@ -36,7 +38,34 @@ final class FirmwareSituationTests: XCTestCase {
         assert(Found(hasLive: true, hasNew: true), offers: expected)
         assert(Found(hasLive: true, hasReady: true, parked: [nov]), offers: expected)
         assert(Found(hasLive: true, hasNew: true, hasReady: true, hasTrash: true),
-               record(goesLive: ready, livesOnAs: nov), offers: expected, closesRecord: true)
+               record(goesLive: ready, livesOnAs: nov), offers: expected)
+    }
+
+    /// The last rename got no answer. The folders tell whether it was made.
+    func testWhetherASwitchWasMade() {
+        let back = record(goesLive: nov, livesOnAs: dec)
+        assert(Found(hasLive: true, parked: [dec]), back, offers: [], closesRecord: true, hasSwitched: true)
+        assert(Found(hasLive: true, parked: [nov]), back, offers: [], closesRecord: true)
+        assert(Found(hasLive: true), record(goesLive: ready, livesOnAs: nil), offers: [], closesRecord: true,
+               hasSwitched: true)
+        // Nothing was parked, so it was undone or never begun, and `-ready` removed since.
+        assert(Found(hasLive: true), record(goesLive: ready, livesOnAs: nov), offers: [], closesRecord: true)
+        // It had only begun to build.
+        let building = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .update, isSwitching: false,
+                                         goesLive: ready, livesOnAs: nil)
+        assert(Found(hasLive: true), building, offers: [], closesRecord: true)
+    }
+
+    /// Start Again of a Put Back a Copy is not an update.
+    func testAPutBackIsBegunAgainWithItsOwnCopy() {
+        let putBack = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .putBack, copy: "Copy 1",
+                                        isSwitching: false, goesLive: ready, livesOnAs: nil)
+        assert(Found(hasLive: true, hasNew: true), putBack, offers: [.removeUnfinished, .putBackAgain(copy: "Copy 1")])
+        assert(Found(hasNew: true), putBack, offers: [.putBackAgain(copy: "Copy 1"), .putBackCopy])
+        // What the iPod says of the unfinished folder counts more.
+        assert(Found(hasNew: true, newIsOfCopy: "Copy 2"), putBack,
+               offers: [.putBackAgain(copy: "Copy 2"), .putBackCopy])
+        assert(Found(hasNew: true, newIsOfCopy: "Copy 2"), offers: [.putBackAgain(copy: "Copy 2"), .putBackCopy])
     }
 
     func testNoLiveOneAndTheNextReady() {
@@ -93,9 +122,17 @@ final class FirmwareSituationTests: XCTestCase {
 
     // MARK: Looking
 
+    func testWhichCopyWasBegunIsRead() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        try ipod.addFile(".rockbox-cd-new/\(FirmwareInstaller.marker)", Data("Copy 1".utf8))
+        XCTAssertEqual(try FirmwareSituation.look(volumeRoot: ipod.root).newIsOfCopy, "Copy 1")
+        try ipod.addFile(".rockbox-cd-new/\(FirmwareInstaller.marker)", Data()) // cut off in the middle
+        XCTAssertNil(try FirmwareSituation.look(volumeRoot: ipod.root).newIsOfCopy)
+    }
+
     func testLookingReadsNamesOnly() throws {
         let ipod = try FakeIPod(flavour: .noRockbox)
-        XCTAssertEqual(FirmwareSituation.look(volumeRoot: ipod.root), Found())
+        XCTAssertEqual(try FirmwareSituation.look(volumeRoot: ipod.root), Found())
         try ipod.addFirmware()
         try ipod.addFirmware(nov)
         try ipod.addFirmware(".rockbox-cd-NEW")
@@ -106,16 +143,16 @@ final class FirmwareSituationTests: XCTestCase {
         try ipod.addFile("rockbox.ipod", Data())
         let before = try ipod.manifest()
 
-        XCTAssertEqual(FirmwareSituation.look(volumeRoot: ipod.root),
+        XCTAssertEqual(try FirmwareSituation.look(volumeRoot: ipod.root),
                        Found(hasLive: true, hasNew: true, hasReady: true, hasTrash: true, parked: [nov],
                              hasRootImage: true))
 
         try FileManager.default.removeItem(at: ipod.root.appendingPathComponent(".rockbox/rockbox.ipod"))
-        let damaged = FirmwareSituation.look(volumeRoot: ipod.root)
+        let damaged = try FirmwareSituation.look(volumeRoot: ipod.root)
         XCTAssertFalse(damaged.hasLive)
         XCTAssertTrue(damaged.hasDamagedLive)
         XCTAssertEqual(try ipod.manifest().count, before.count - 1)
         let gone = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")
-        XCTAssertEqual(FirmwareSituation.look(volumeRoot: gone), Found())
+        XCTAssertThrowsError(try FirmwareSituation.look(volumeRoot: gone))
     }
 }

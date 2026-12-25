@@ -25,7 +25,7 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
         case .decoders:
             return "This folder's audio decoders are missing or do not match, so music would not play. \(restore)"
         case .unreadable(let paths):
-            return FirmwareTreeError.unreadable(paths).errorDescription
+            return "\(FirmwareTree.named(paths)) in this folder could not be read, so it may not start. \(restore)"
         case .differsFromReceipt(let paths):
             return "\(FirmwareTree.named(paths)) is not what CrateDigger installed. \(restore)"
         case .differsFromCopy(let paths):
@@ -47,24 +47,29 @@ public struct FirmwareFolderCheck: Sendable {
 
     /// The checks for a folder that is about to go live, with every file read
     /// once. `copy` is the one made when the folder was parked, when this Mac
-    /// has it: then everything in the folder must be as it was.
+    /// has it: then everything in the folder must be as it was. `progress`
+    /// counts the bytes read, of all there are.
     public static func check(folder: URL, target: String, copy: FirmwareCopy?,
+                             progress: (Int64, Int64) -> Void = { _, _ in },
                              checkpoint: () throws -> Void) throws -> FirmwareFolderCheck {
         var imageData = Data(), info = Data()
         var heads: [String: Data] = [:]
         let tree: FirmwareTree
         do {
-            tree = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
-                .hashed(folder: folder, checkpoint: checkpoint) { file, piece in
-                    let key = FirmwareTree.key(file.path)
-                    if key == FirmwareTree.image {
-                        imageData.append(piece)
-                    } else if key == "rockbox-info.txt" {
-                        info.append(piece)
-                    } else if FirmwareUpdateCheck.isCompared(key), heads[key] == nil {
-                        heads[key] = piece.prefix(12)
-                    }
+            let listed = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
+            var done: Int64 = 0
+            tree = try listed.hashed(folder: folder, checkpoint: checkpoint) { file, piece in
+                done += Int64(piece.count)
+                progress(done, listed.bytes)
+                let key = FirmwareTree.key(file.path)
+                if key == FirmwareTree.image {
+                    imageData.append(piece)
+                } else if key == "rockbox-info.txt" {
+                    info.append(piece)
+                } else if FirmwareUpdateCheck.isCompared(key), heads[key] == nil {
+                    heads[key] = Data(piece.prefix(12)) // not the piece it is a part of
                 }
+            }
         } catch FirmwareTreeError.unreadable(let paths) {
             throw FirmwareFolderProblem.unreadable(paths)
         }
