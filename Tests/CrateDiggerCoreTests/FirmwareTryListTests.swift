@@ -128,6 +128,49 @@ final class FirmwareTryListTests: XCTestCase {
         XCTAssertEqual(there?.notes, ["It is on the iPod already."])
     }
 
+    /// Every page after this one goes by what the zip says of itself.
+    func testAPickedZipIsNamedByWhatItSays() throws {
+        let zip = try picked("Target: ipodvideo\nVersion: 3.0.1\nDistribution: RockWheel\n")
+        XCTAssertEqual(list(zip: .read(zip)).rows.last?.notes, [
+            "The zip says it is RockWheel. CrateDigger cannot prove that.",
+            "CrateDigger has not seen RockWheel start on this iPod model."])
+        XCTAssertEqual(list(zip: .read(zip)).rows.last?.press, .add)
+        let rig = try FirmwareRig()
+        let report = try rig.installer().add(package: zip.package, zip: zip.zip, sourceID: nil, packageSHA256: zip.sha256)
+        XCTAssertEqual(report.title, "RockWheel")
+    }
+
+    /// Update is what keeps the owner's settings and plays.
+    func testAZipOfTheFirmwareInUseIsSaid() throws {
+        let zip = try picked("Target: ipodvideo\nVersion: abc-261230\nDistribution: PodBox\n")
+        XCTAssertEqual(list(zip: .read(zip)).rows.last?.notes, [
+            "The zip says it is PodBox, as the one in use is. CrateDigger cannot prove that.",
+            "It starts with settings and plays of its own. To keep yours, use Update… instead."])
+        XCTAssertEqual(list(zip: .read(zip)).rows.last?.press, .add)
+
+        let live = FirmwareInstall.make(receipt: .make(package: zip.sha256.uppercased()))
+        let row = list(live, zip: .read(zip)).rows.last
+        XCTAssertNil(row?.press, "it would be there twice")
+        XCTAssertEqual(row?.text, "This is the firmware in use now.")
+        XCTAssertEqual(row?.notes, [])
+    }
+
+    /// A big file from an external drive was read whole to be refused for its
+    /// size. This one cannot be read at all.
+    func testAFileThatIsFarTooBigIsNotRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FirmwareTry-\(UUID().uuidString)")
+        TestFolders.removeAfterTest(folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("film.zip")
+        try Data("PK".utf8).write(to: file)
+        XCTAssertEqual(truncate(file.path, 1_000_000_000), 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertThrowsError(try FirmwarePickedZip(contentsOf: file, target: "ipodvideo")) {
+            XCTAssertEqual($0 as? FirmwareZipError, .tooLarge)
+        }
+        XCTAssertThrowsError(try FirmwareZip(contentsOf: file)) { XCTAssertEqual($0 as? FirmwareZipError, .tooLarge) }
+    }
+
     func testAZipThatIsNoFirmwareSaysWhy() {
         let row = list(zip: .failed("a.zip", FirmwarePackageError.ownBootloader.localizedDescription)).rows.last
         XCTAssertEqual(row, Row(choice: .zip, title: "a.zip", text: "This firmware needs its own bootloader, which CrateDigger "
@@ -156,6 +199,7 @@ final class FirmwareTryListTests: XCTestCase {
             let row = try XCTUnwrap(list(zip: .read(FirmwarePickedZip(contentsOf: url, target: "ipodvideo"))).rows.last)
             XCTAssertEqual(row.press, .add, sourceID)
             XCTAssertTrue(row.text.contains(" · "), "\(sourceID): \(row.text)")
+            XCTAssertEqual(row.notes.contains { $0.hasPrefix("The zip says it is") }, sourceID != "rockpod", "\(row.notes)")
         }
     }
 

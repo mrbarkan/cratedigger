@@ -37,6 +37,18 @@ final class FirmwareInstallerAddTests: XCTestCase {
         }
     }
 
+    /// It would be there twice, one of them without the owner's settings.
+    func testThePackageInUseIsNotAddedASecondTime() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        let before = try rig.contents("")
+        XCTAssertThrowsError(try rig.installer().add(package: rig.package, zip: rig.zip, sourceID: nil,
+                                                     packageSHA256: FirmwareRig.packageHash.uppercased())) {
+            XCTAssertEqual($0 as? FirmwareInstallError, .alreadyInUse)
+        }
+        XCTAssertEqual(try rig.contents(""), before)
+    }
+
     func testAddingAnother() throws {
         let rig = try FirmwareRig()
         let before = try rig.contents("")

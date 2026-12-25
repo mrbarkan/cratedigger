@@ -25,10 +25,15 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
         self.hasImage = hasImage
         self.hasTools = hasTools
         self.decoderMark = decoderMark
+        sourceID = receipt?.sourceID ?? Self.sourceID(distribution: distribution, flavour: firmware.flavour)
+    }
+
+    /// Without a receipt: what `rockbox-info.txt` says, else PodBox's own layout.
+    static func sourceID(distribution: String?, flavour: RockboxFlavour) -> String? {
         let named = distribution.flatMap { line in
             FirmwareCatalogue.sources.first { line.localizedCaseInsensitiveContains($0.name) }
         }
-        sourceID = receipt?.sourceID ?? named?.id ?? (firmware.flavour == .podBox ? "podbox" : nil)
+        return named?.id ?? (flavour == .podBox ? "podbox" : nil)
     }
 
     public var id: String { folderName }

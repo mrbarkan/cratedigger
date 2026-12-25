@@ -139,8 +139,9 @@ public final class FirmwareInstaller: Sendable {
                     packageSHA256: String?) throws -> FirmwareAddReport {
         try sayingWhenTheIPodWent {
             let iPod = try lookAtTheIPod()
-            _ = try liveThatStarts(on: iPod)
+            let live = try liveThatStarts(on: iPod)
             let hash = packageSHA256?.lowercased()
+            if let hash, live.install.receipt?.packageSHA256?.lowercased() == hash { throw FirmwareInstallError.alreadyInUse }
             if let hash, let there = iPod.folders.first(where: {
                 $0.name.isParked && $0.install.receipt?.packageSHA256?.lowercased() == hash
             }) { throw FirmwareInstallError.alreadyThere(there.name.name) }

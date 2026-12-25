@@ -43,6 +43,19 @@ final class FirmwarePackageTests: XCTestCase {
         XCTAssertEqual(package.build, RockboxBuildInfo(target: "ipodvideo", version: "-261223"))
     }
 
+    /// As the folder will say it once it is on the iPod.
+    func testWhoMadeIt() throws {
+        XCTAssertNil(try open(good).sourceID)
+        let setup = ["default-config.cfg", "trim.config", "docs/settings-help.txt"].map { ZipMaker.Item(".rockbox/\($0)", "a") }
+        XCTAssertEqual(try open(good + setup).sourceID, "podbox")
+        XCTAssertNil(try open(good + setup + [.init(".rockbox/rocks/a.rock", "a")]).sourceID)
+        let named = good.map { item in
+            item.path == ".rockbox/rockbox-info.txt"
+                ? ZipMaker.Item(item.path, "Target: ipodvideo\nVersion: 3.0.1\nDistribution: RockWheel 3\n") : item
+        }
+        XCTAssertEqual(try open(named).sourceID, "rockwheel")
+    }
+
     func testFilesBesideTheFolderAreLeftOut() throws {
         let package = try open(good + [.init("README.txt", "read me"), .init("extra/"), .init("extra/a", "a"),
                                        .init(".rockbox/codecs/._mpa.codec", "twin")])

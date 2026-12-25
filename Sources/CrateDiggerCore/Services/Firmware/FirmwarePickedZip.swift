@@ -14,7 +14,7 @@ public struct FirmwarePickedZip: Equatable, Sendable {
     /// `target` is the iPod's model as `rockbox-info.txt` names it. Reads the
     /// whole file, so not on the main thread.
     public init(contentsOf file: URL, target: String) throws {
-        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        let data = try FirmwareZip.data(contentsOf: file)
         self.file = file
         size = data.count
         zip = try FirmwareZip(data: data)

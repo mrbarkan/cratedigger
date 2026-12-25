@@ -260,6 +260,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     case noRecord(String)
     /// This very package is on the iPod, parked in this folder.
     case alreadyThere(String)
+    /// This very package is the firmware in use.
+    case alreadyInUse
     /// More was written to the live folder since it was copied than may be
     /// read in Apple's disk mode.
     case changedTooMuch(device: String)
@@ -321,6 +323,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
         case .alreadyThere:
             return "This firmware is on the iPod already. Press Switch To… beside it, "
                 + "or remove it first to put it there anew."
+        case .alreadyInUse:
+            return "This firmware is in use on the iPod already, so there is nothing to add."
         case .changedTooMuch(let device):
             return "\(device) wrote too much since its firmware was copied to this Mac. "
                 + "Restart it, connect it again and start the switch from its beginning."

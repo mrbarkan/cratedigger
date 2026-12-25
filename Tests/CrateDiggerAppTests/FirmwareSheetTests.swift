@@ -441,6 +441,28 @@ final class FirmwareSheetTests: XCTestCase {
         XCTAssertFalse(asked.contains("rockpod"))
     }
 
+    /// The project took its release down after the sheet read it. Every Try
+    /// Again began with the same one and failed the same.
+    func testTryAgainAsksAnewForAReleaseThatIsGone() throws {
+        var asked = 0
+        let known = try release(of: try XCTUnwrap(FirmwareCatalogue.source(id: "rockpod")))
+        let sheet = try sheet(.tryAnother) { source, _ in
+            guard source.id == "rockpod" else { throw FirmwareFetchError.offline }
+            let isFirst = await MainActor.run { () -> Bool in asked += 1; return asked == 1 }
+            if isFirst { return known }
+            throw FirmwareFetchError.noRelease("RockPod")
+        }
+        sheet.load()
+        spin { !sheet.answers.values.contains(.reading) }
+        XCTAssertEqual(sheet.answers["rockpod"], .read(known))
+        sheet.debugShow(flow(.add(sourceID: "rockpod")) { $0.show(.downloading, nil) }, job: .add(sourceID: "rockpod"))
+        XCTAssertNil(sheet.ended(.failure(FirmwareFetchError.noRelease("RockPod")), before: nil))
+        sheet.tryAgain()
+        spin { !sheet.answers.values.contains(.reading) }
+        XCTAssertEqual(asked, 2)
+        guard case .failed = sheet.answers["rockpod"] else { return XCTFail("\(String(describing: sheet.answers["rockpod"]))") }
+    }
+
     /// The project replaced its release after the owner chose it.
     func testAReplacedReleaseIsInItsRowBeforeItIsAdded() throws {
         let sheet = try triedAnother()

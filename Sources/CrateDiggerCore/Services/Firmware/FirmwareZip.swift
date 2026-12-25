@@ -65,7 +65,16 @@ public struct FirmwareZip: Sendable {
     /// A zip on the Mac, mapped rather than read: a package is tens of
     /// megabytes, and only the entry being unpacked has to be in memory.
     public init(contentsOf file: URL) throws {
-        try self.init(data: Data(contentsOf: file, options: .mappedIfSafe))
+        try self.init(data: Self.data(contentsOf: file))
+    }
+
+    /// The bytes of a zip on the Mac. A disk that is not the Mac's own is read
+    /// rather than mapped, so the size is looked at first.
+    static func data(contentsOf file: URL) throws -> Data {
+        let path = file.resolvingSymlinksInPath().path
+        let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? Int ?? 0
+        guard size <= maximumArchiveSize else { throw FirmwareZipError.tooLarge }
+        return try Data(contentsOf: file, options: .mappedIfSafe)
     }
 
     /// The entry's bytes, with their size and CRC checked.

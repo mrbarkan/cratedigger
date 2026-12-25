@@ -65,7 +65,7 @@ public struct FirmwareTryList: Equatable, Sendable {
         let target = live.firmware.build?.target ?? ""
         rows = sources.map {
             Self.row(of: $0, answers[$0.id] ?? .reading, target: target, installs: installs, copies: copies)
-        } + (zip.map { [Self.row(of: $0, installs: installs)] } ?? [])
+        } + (zip.map { [Self.row(of: $0, live: live, installs: installs)] } ?? [])
         canReadAgain = sources.contains {
             if case .failed = answers[$0.id] { return true }
             return false
@@ -122,22 +122,40 @@ public struct FirmwareTryList: Equatable, Sendable {
         }
     }
 
-    private static func row(of zip: PickedZip, installs: [FirmwareInstall]) -> Row {
+    private static func row(of zip: PickedZip, live: FirmwareInstall, installs: [FirmwareInstall]) -> Row {
         switch zip {
         case .reading(let name):
             return Row(choice: .zip, title: name, text: "Checking it…", notes: [], press: nil)
         case .failed(let name, let reason):
             return Row(choice: .zip, title: name, text: reason, notes: [], press: nil)
         case .read(let zip):
-            let text = [FirmwareText.buildText(zip.package.build), size(zip.size)].compactMap { $0 }.joined(separator: " · ")
-            let there = installs.first {
-                !$0.isLive && $0.hasImage && $0.receipt?.packageSHA256?.lowercased() == zip.sha256
+            func row(_ text: String, _ notes: [String] = [], _ press: Row.Press? = nil) -> Row {
+                Row(choice: .zip, title: zip.file.lastPathComponent, text: text, notes: notes, press: press)
             }
-            return Row(choice: .zip, title: zip.file.lastPathComponent, text: text,
-                       notes: there != nil ? [isThere] : ["CrateDigger does not know who made this firmware.",
-                                                          "CrateDigger has not seen it start on this iPod model."],
-                       press: there.map { .switchTo($0.folderName) } ?? .add)
+            func isOfThisZip(_ install: FirmwareInstall) -> Bool {
+                install.hasImage && install.receipt?.packageSHA256?.lowercased() == zip.sha256
+            }
+            if isOfThisZip(live) { return row("This is the firmware in use now.") }
+            let text = [FirmwareText.buildText(zip.package.build), size(zip.size)].compactMap { $0 }.joined(separator: " · ")
+            if let there = installs.first(where: { !$0.isLive && isOfThisZip($0) }) {
+                return row(text, [isThere], .switchTo(there.folderName))
+            }
+            return row(text, notes(on: zip, live: live), .add)
         }
+    }
+
+    /// Nobody published a checksum of this one, so its maker is only what it says.
+    private static func notes(on zip: FirmwarePickedZip, live: FirmwareInstall) -> [String] {
+        guard let source = zip.package.sourceID.flatMap(FirmwareCatalogue.source(id:)) else {
+            return ["CrateDigger does not know who made this firmware.", "CrateDigger has not seen it start on this iPod model."]
+        }
+        if source.id == live.sourceID {
+            return ["The zip says it is \(source.name), as the one in use is. CrateDigger cannot prove that.",
+                    "It starts with settings and plays of its own. To keep yours, use Update… instead."]
+        }
+        return ["The zip says it is \(source.name). CrateDigger cannot prove that."]
+            + (source.startsOn.contains(zip.package.build.target ?? "") ? []
+                : ["CrateDigger has not seen \(source.name) start on this iPod model."])
     }
 
     private static func size(_ bytes: Int) -> String {

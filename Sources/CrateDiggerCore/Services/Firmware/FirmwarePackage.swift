@@ -54,6 +54,9 @@ public struct FirmwarePackage: Sendable {
     /// Files of the zip that are not installed, as the zip names them.
     public let leftOut: [String]
     public let build: RockboxBuildInfo
+    /// Who made it, as the zip says and as `FirmwareInstall` will read it from
+    /// the folder. Nothing proves it.
+    public let sourceID: String?
 
     private static let folder = ".rockbox/"
     static let neededDecoders = ["mpa", "aac", "alac", "flac", "vorbis"].map { "codecs/\($0).codec" }
@@ -85,6 +88,7 @@ public struct FirmwarePackage: Sendable {
         }
 
         var build: RockboxBuildInfo?
+        var distribution: String?
         var hasImage = false
         var decoders: [String: RockboxCodecHeader] = [:]
         var damaged: String?
@@ -94,7 +98,9 @@ public struct FirmwarePackage: Sendable {
             }
             let path = file.path.lowercased() // as FAT compares names
             if path == "rockbox-info.txt" {
-                build = DeviceFirmwareProbe.buildInfo(rockboxInfo: String(decoding: contents, as: UTF8.self))
+                let text = String(decoding: contents, as: UTF8.self)
+                build = DeviceFirmwareProbe.buildInfo(rockboxInfo: text)
+                distribution = DeviceFirmwareProbe.configValues(text)["distribution"]
             } else if path == "rockbox.ipod" {
                 hasImage = true
                 if !RockboxImage.isIntact(contents, target: target) { damaged = file.path }
@@ -119,6 +125,13 @@ public struct FirmwarePackage: Sendable {
         self.folders = folders
         self.leftOut = leftOut
         self.build = build
+        // As the probe lists an installed one: the names in the folder, and one below it.
+        let names = Set((files.map(\.path) + folders).map { path in
+            let isHelp = path.lowercased() == "docs/settings-help.txt"
+            return isHelp ? path : String(path.prefix { $0 != "/" })
+        })
+        sourceID = FirmwareInstall.sourceID(
+            distribution: distribution, flavour: DeviceFirmwareProbe.flavour(layout: nil, rockboxEntries: names))
     }
 
     /// No link, no path that leaves its folder or is too long, no name FAT

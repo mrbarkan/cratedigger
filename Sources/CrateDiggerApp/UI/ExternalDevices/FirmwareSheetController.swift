@@ -433,6 +433,9 @@ final class FirmwareSheetModel: ObservableObject {
             answers[changed.release.sourceID] = .read(changed.release)
             load(known: changed.release)
         }
+        // What was read of that project no longer holds, so Try Again asks it anew.
+        if case .add(let sourceID?) = job, case .failure(let error) = result,
+           error is FirmwareFetchError || error is FirmwareDownloadError { answers[sourceID] = nil }
         if case .failure(let error as FirmwareVolumeError) = result {
             hasLostIPod = [.gone, .notMounted, .otherVolume].contains(error)
         } else {
