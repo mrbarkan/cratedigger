@@ -38,37 +38,80 @@ public struct FirmwareRelease: Codable, Equatable, Sendable {
     public let fileDate: Date
 
     public static func parse(_ json: Data, source: FirmwareSource, target: String) throws -> FirmwareRelease {
-        struct Answer: Decodable {
-            struct Asset: Decodable {
-                let name: String
-                let size: Int
-                let digest: String?
-                let updated_at: String
-                let browser_download_url: String
-            }
-            let tag_name: String
-            let name: String?
-            let body: String?
-            let draft: Bool?
-            let assets: [Asset]
-        }
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: json) else {
-            throw FirmwareFetchError.unreadable
-        }
-        guard answer.draft != true else { throw FirmwareFetchError.noRelease(source.name) }
+        let answer = try GitHubRelease(json, name: source.name)
         let wanted = source.assetNames[target] ?? []
-        guard let asset = wanted.lazy.compactMap({ name in answer.assets.first { $0.name == name } }).first else {
+        guard let named = wanted.lazy.compactMap({ name in answer.assets.first { $0.name == name } }).first else {
             throw FirmwareFetchError.noAsset(source.name)
         }
-        guard let date = ISO8601DateFormatter().date(from: asset.updated_at),
-              let url = URL(string: asset.browser_download_url), url.scheme == "https"
-        else { throw FirmwareFetchError.unreadable }
-        let digest = asset.digest.flatMap { $0.hasPrefix("sha256:") ? $0.dropFirst(7).lowercased() : nil }
+        guard let asset = named.asset else { throw FirmwareFetchError.unreadable }
         return FirmwareRelease(
             sourceID: source.id,
             title: answer.name.flatMap { $0.isEmpty ? nil : $0 } ?? answer.tag_name,
             tag: answer.tag_name,
             notes: (answer.body ?? "").replacingOccurrences(of: "\r\n", with: "\n"),
-            assetName: asset.name, assetURL: url, size: asset.size, sha256: digest, fileDate: date)
+            assetName: asset.name, assetURL: asset.url, size: asset.size, sha256: asset.sha256,
+            fileDate: asset.fileDate)
+    }
+}
+
+/// One file of a release, as GitHub lists it.
+public struct FirmwareAsset: Codable, Equatable, Sendable {
+    public let name: String
+    public let url: URL
+    public let size: Int
+    public let sha256: String?
+    /// When the file was published.
+    public let fileDate: Date
+
+    public init(name: String, url: URL, size: Int, sha256: String?, fileDate: Date) {
+        self.name = name
+        self.url = url
+        self.size = size
+        self.sha256 = sha256
+        self.fileDate = fileDate
+    }
+
+    /// One `<theme>.zip` for each theme of a theme repository's release.
+    /// `all-themes.zip` is the same themes over again.
+    static func themes(in json: Data, repository: String) throws -> [FirmwareAsset] {
+        try GitHubRelease(json, name: repository).assets.compactMap(\.asset).filter { asset in
+            let name = asset.name.lowercased()
+            return name.hasSuffix(".zip") && name != "all-themes.zip"
+        }
+    }
+}
+
+/// The parts of GitHub's answer about a release that are read.
+private struct GitHubRelease: Decodable {
+    struct Asset: Decodable {
+        let name: String
+        let size: Int
+        let digest: String?
+        let updated_at: String
+        let browser_download_url: String
+
+        /// nil when its date or its address cannot be used.
+        var asset: FirmwareAsset? {
+            guard let date = ISO8601DateFormatter().date(from: updated_at),
+                  let url = URL(string: browser_download_url), url.scheme == "https"
+            else { return nil }
+            let sha256 = digest.flatMap { $0.hasPrefix("sha256:") ? $0.dropFirst(7).lowercased() : nil }
+            return FirmwareAsset(name: name, url: url, size: size, sha256: sha256, fileDate: date)
+        }
+    }
+
+    let tag_name: String
+    let name: String?
+    let body: String?
+    let draft: Bool?
+    let assets: [Asset]
+
+    /// `name` says whose release it is, for the message.
+    init(_ json: Data, name: String) throws {
+        guard let answer = try? JSONDecoder().decode(Self.self, from: json) else {
+            throw FirmwareFetchError.unreadable
+        }
+        guard answer.draft != true else { throw FirmwareFetchError.noRelease(name) }
+        self = answer
     }
 }
