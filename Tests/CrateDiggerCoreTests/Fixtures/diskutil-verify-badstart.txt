@@ -1,0 +1,23 @@
+Started file system verification on disk7s1 (CDTEST)
+Verifying file system
+Volume is already unmounted
+Performing fsck_msdos -n /dev/rdisk7s1
+** /dev/rdisk7s1
+** Phase 1 - Preparing FAT
+** Phase 2 - Checking Directories
+Warning: /B.BIN starts with cluster out of range (129522)
+Truncate?
+: no
+Warning: size of /B.BIN is 12000, should at most be 0
+Truncate?
+: no
+** Phase 3 - Checking for Orphan Clusters
+Warning: Found orphan cluster(s)
+Fix?
+: no
+Warning: Found 24 orphaned clusters
+Warning: 6 files, 64472 KiB free (128944 clusters)
+File system check exit code is 206
+Restoring the original state found as unmounted
+Error: -69845: File system verify or repair failed
+Underlying error: 206

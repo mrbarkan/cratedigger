@@ -1,0 +1,16 @@
+Started file system verification on disk7s1 (CDTEST)
+Verifying file system
+Volume is already unmounted
+Performing fsck_msdos -n /dev/rdisk7s1
+** /dev/rdisk7s1
+** Phase 1 - Preparing FAT
+** Phase 2 - Checking Directories
+** Phase 3 - Checking for Orphan Clusters
+Warning: 6 files, 64472 KiB free (128944 clusters)
+MARK FILE SYSTEM CLEAN?
+: no
+Warning: 
+***** FILE SYSTEM IS LEFT MARKED AS DIRTY *****
+File system check exit code is 0
+Restoring the original state found as unmounted
+Finished file system verification on disk7s1 (CDTEST)

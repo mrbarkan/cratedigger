@@ -1,0 +1,26 @@
+Started file system verification on disk7s1 (CDTEST)
+Verifying file system
+Volume is already unmounted
+Performing fsck_msdos -n /dev/rdisk7s1
+** /dev/rdisk7s1
+** Phase 1 - Preparing FAT
+** Phase 2 - Checking Directories
+Warning: /B.BIN: Cluster chain starting at 46 is cross-linked at cluster 7
+Truncate?
+: no
+Warning: size of /B.BIN is 12000, should at most be 512
+Truncate?
+: no
+** Phase 3 - Checking for Orphan Clusters
+Warning: Found orphan cluster(s)
+Fix?
+: no
+Warning: Found 3 orphaned clusters
+Warning: Free space in FSInfo block (128941) not correct (128964)
+Fix?
+: no
+Warning: 6 files, 64482 KiB free (128964 clusters)
+File system check exit code is 206
+Restoring the original state found as unmounted
+Error: -69845: File system verify or repair failed
+Underlying error: 206
