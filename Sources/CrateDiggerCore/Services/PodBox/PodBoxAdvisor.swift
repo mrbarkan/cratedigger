@@ -2,8 +2,8 @@ import Foundation
 
 /// One piece of advice about what the player will make of the music on it,
 /// shown as a caption in Preferences ▸ Devices.
-public struct PodBoxNote: Identifiable, Hashable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable {
+public struct PodBoxNote: Identifiable, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
         case macFiles, artistArtOff, musicNotScanned, playLogOff, unnameableArtists,
              symbolNamesNeedUpdate, pathTooLong, compilationWithoutAlbumArtist, embeddedArtOnly, newerLayout, notBooted
     }
@@ -42,10 +42,12 @@ public enum PodBoxAdvisor {
         let music = "/" + DeviceArtTree.trimmedSlashes(musicSubpath)
         if podBox, !config.scanPaths.contains(where: { covers($0, music) }) {
             notes.append(PodBoxNote(kind: .musicNotScanned,
-                                    text: "This player only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear."))
+                                    text: "This player only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear.",
+                                    menuPath: "Settings ▸ Library ▸ Database ▸ Select Directories to Scan" + everythingMode))
         }
         if podBox, config.playLogMode == .off {
-            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported."))
+            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported.",
+                                    menuPath: "Settings ▸ Playback Settings ▸ Logging" + everythingMode))
         }
         if podBox {
             let names = ArtistOnDevice.all(in: catalog, volumeRoot: volumeRoot).map(\.name).sorted()
@@ -100,6 +102,10 @@ public enum PodBoxAdvisor {
     }
 
     // MARK: - Private
+
+    /// PodBox hides these two rows until Settings Mode, near the foot of its
+    /// Settings menu, is set to Everything.
+    private static let everythingMode = " (Settings Mode: Everything)"
 
     private static func count(_ number: Int, _ one: String, _ many: String) -> String {
         "\(number) \(number == 1 ? one : many)"

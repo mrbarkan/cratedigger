@@ -23,7 +23,7 @@ struct FirmwareSection: View {
         return FirmwareActions.available(
             installs: state.installs, record: state.currentRecord, previous: state.previous, copies: state.copies,
             situation: state.situation, passed: context.preferences.passedChecks,
-            isMatchedByUUID: isKnown)
+            isMatchedByUUID: isKnown, isIPod: profile?.kind == .rockboxIPod)
     }
 
     var body: some View {

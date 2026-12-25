@@ -43,27 +43,32 @@ public struct FirmwareActions: Equatable, Sendable {
     public private(set) var parked: [String: [Button]] = [:]
     /// In place of the firmware in use, when there is none.
     public private(set) var emptyLine: String?
+    /// false when the device could not be looked at, and `caption` says so.
+    public private(set) var wasLookedAt = true
     /// One line under the buttons: why they are off, or what is the matter.
     public private(set) var caption: String?
 
     /// `installs` and `previous` (the folders the live one may have been built
     /// from) as `FirmwareInstallFinder` gives them, `record` the check of the
     /// live one, `copies` those of this iPod. `situation` is nil when the iPod
-    /// could not be looked at, which says nothing about its firmware.
+    /// could not be looked at, which says nothing about its firmware. PodBox also
+    /// runs on players that are not iPods, hence `isIPod`, for the words.
     public static func available(installs: [FirmwareInstall], record: FirmwareCheckRecord?, previous: [String],
                                  copies: [FirmwareCopy], situation: FirmwareSituation?, passed: Set<String>,
-                                 isMatchedByUUID: Bool) -> FirmwareActions {
+                                 isMatchedByUUID: Bool, isIPod: Bool) -> FirmwareActions {
         var actions = FirmwareActions()
         guard let situation else {
-            actions.caption = FirmwareText.couldNotLook
+            actions.wasLookedAt = false
+            actions.caption = FirmwareText.couldNotLook(isIPod: isIPod)
             return actions
         }
-        let unknown = "CrateDigger knows this iPod only by its name, so it does not change its firmware. "
+        let noun = isIPod ? "iPod" : "device"
+        let unknown = "CrateDigger knows this \(noun) only by its name, so it does not change its firmware. "
             + "Choose its mounted root again under Device."
         guard !situation.isUnfinished else {
             // Whatever the check says: this is how the iPod gets a firmware back.
             actions.finish = Button(action: .finish, title: "See What Is Left to Do…", isOn: isMatchedByUUID)
-            actions.caption = isMatchedByUUID ? "The firmware on this iPod is not finished." : unknown
+            actions.caption = isMatchedByUUID ? "The firmware on this \(noun) is not finished." : unknown
             return actions
         }
 
@@ -95,7 +100,7 @@ public struct FirmwareActions: Equatable, Sendable {
                 actions.tryAnother = Button(action: .tryAnother, title: "Try Another Firmware…", isOn: mayInstall)
             }
         } else {
-            actions.emptyLine = "This iPod has no Rockbox or PodBox in place."
+            actions.emptyLine = "This \(noun) has no Rockbox or PodBox in place."
         }
         if !putBackable(copies).isEmpty {
             actions.putBackACopy = Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: mayInstall)
@@ -104,7 +109,7 @@ public struct FirmwareActions: Equatable, Sendable {
         if !isMatchedByUUID {
             if actions.hasButtons { actions.caption = unknown }
         } else if actions.hasButtonsThatAreOff {
-            actions.caption = "CrateDigger can only install once you have checked that this iPod still connects to "
+            actions.caption = "CrateDigger can only install once you have checked that this \(noun) still connects to "
                 + "the Mac without its firmware folder."
         }
         return actions

@@ -10,13 +10,15 @@ final class FirmwareActionsTests: XCTestCase {
     private func available(_ installs: [FirmwareInstall], answer: FirmwareUpdateAnswer? = nil,
                            release: FirmwareRelease = FirmwareFixtures.release(), previous: [String] = [],
                            copies: [FirmwareCopy] = [], situation: FirmwareSituation? = .calm,
-                           passed: Set<String> = ["M16a"], isMatchedByUUID: Bool = true) -> FirmwareActions {
+                           passed: Set<String> = ["M16a"], isMatchedByUUID: Bool = true,
+                           isIPod: Bool = true) -> FirmwareActions {
         let record = answer.map {
             FirmwareCheckRecord(checkedAt: Date(), installKey: installs.first?.installKey ?? "", answer: $0,
                                 release: release)
         }
         return FirmwareActions.available(installs: installs, record: record, previous: previous, copies: copies,
-                                         situation: situation, passed: passed, isMatchedByUUID: isMatchedByUUID)
+                                         situation: situation, passed: passed, isMatchedByUUID: isMatchedByUUID,
+                                         isIPod: isIPod)
     }
 
     // MARK: Update
@@ -177,6 +179,24 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertNil(actions.putBackACopy)
         XCTAssertEqual(actions.caption, "CrateDigger could not look at the firmware folders on this iPod. "
                        + "Disconnect it and connect it again.")
+        XCTAssertFalse(actions.wasLookedAt)
+        XCTAssertTrue(available([.make()]).wasLookedAt)
+    }
+
+    /// PodBox also runs on other players.
+    func testAnotherPlayerIsNotCalledAnIPod() {
+        let unfinished = FirmwareSituation.decide(.init(parked: [nov]), record: nil)
+        let texts = [
+            available([.make()], situation: nil, isIPod: false).caption,
+            available([.make(nov)], situation: unfinished, isIPod: false).caption,
+            available([.make(nov)], situation: unfinished, isMatchedByUUID: false, isIPod: false).caption,
+            available([.make()], answer: .newer, passed: [], isIPod: false).caption,
+            available([], situation: .empty, isIPod: false).emptyLine,
+        ]
+        for text in texts {
+            XCTAssertEqual(text?.contains("this device") ?? false || text?.contains("This device") ?? false, true, text ?? "nil")
+            XCTAssertEqual(text?.contains("iPod"), false, text ?? "nil")
+        }
     }
 }
 

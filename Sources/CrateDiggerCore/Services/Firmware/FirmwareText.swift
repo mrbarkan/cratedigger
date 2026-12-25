@@ -72,8 +72,10 @@ public enum FirmwareText {
 
     /// `FirmwareSituation` is nil: nothing is known, least of all that there
     /// is no firmware.
-    static let couldNotLook = "CrateDigger could not look at the firmware folders on this iPod. "
-        + "Disconnect it and connect it again."
+    static func couldNotLook(isIPod: Bool = true) -> String {
+        "CrateDigger could not look at the firmware folders on this \(isIPod ? "iPod" : "device"). "
+            + "Disconnect it and connect it again."
+    }
 
     /// Up to the switch this is what every end of a run has to say.
     static func unchanged(_ deviceName: String) -> String { "The firmware on \(deviceName) has not changed." }
