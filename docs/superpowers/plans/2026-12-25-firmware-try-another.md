@@ -135,7 +135,7 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
 - Before a switch with plays not yet imported: **Import Plays First**, as now.
 - `FirmwareScenario` learns `add <source>|<zip>`, `diskmode`, `back <usb name>`, for a disk image, where the USB name is told by the script. DEBUG only.
 
-- [ ] Build, app tests, then a run on screen on a FAT image. Commit.
+- [x] Build, app tests, then a run on screen on a FAT image. Commit.
 
 ### Task 6: Checks and papers
 
