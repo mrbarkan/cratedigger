@@ -96,6 +96,12 @@ final class FirmwareRig {
             try ipod.addFile(".rockbox/docs/help.txt", Data("old help".utf8))
             try ipod.addFile(".rockbox/fonts/big.fnt", Data((0..<(5 << 19)).map { UInt8($0 % 251) })) // 2.5 MB
             try ipod.addFile(".rockbox/codecs/old.codec", FirmwareFixtures.codec())
+            // One day in whole seconds, the 13th of November 2026: a date with
+            // a fraction can come back from a copy rounded to another one.
+            for path in ipod.allRelativePaths(under: ".rockbox") {
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_794_528_000)],
+                                                      ofItemAtPath: ipod.root.appendingPathComponent(path).path)
+            }
         }
         try ipod.addFile("Music/A/B/song.m4a", Data("music".utf8))
         try ipod.addFile("Playlists/mine.m3u8", Data("list".utf8))

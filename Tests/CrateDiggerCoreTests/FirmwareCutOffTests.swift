@@ -197,6 +197,11 @@ private final class FirmwareCutStart {
         case let error?:
             if now != live { problems.append("the error does not say that the firmware changed: \(error)") }
         }
+        if let live, now != live {
+            let copies = try bench.copies.copies(volumeUUID: bench.volume.uuid)
+                .map { try FirmwareCutBench.contents($0.firmwareFolder) }
+            if !copies.contains(live) { problems.append("the live folder was parked before it was copied") }
+        }
         if !how.isPulled, live != nil, now == nil {
             problems.append("an iPod that answers was left without a firmware")
         }

@@ -83,7 +83,11 @@ struct FirmwareCutScenario {
         try rig.ipod.addFirmware(ready)
         try FileManager.default.removeItem(at: rig.url("\(live)/rockbox.ipod"))
     }, run: putBackTheFirst)
-    static let remove = FirmwareCutScenario(name: "remove", prepare: updated) { try $1.remove(folderName: nov) }
+    /// On another Mac than the one that parked it, which has no copy yet.
+    static let remove = FirmwareCutScenario(name: "remove", prepare: { rig in
+        try updated(rig)
+        try FileManager.default.removeItem(at: rig.copies.root)
+    }) { try $1.remove(folderName: nov) }
 
     static let all = [update, updateAgain, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged, remove]
 }
