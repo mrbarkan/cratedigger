@@ -49,7 +49,10 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
                                    text: "From its beginning. What the last run left is removed first.",
                                    press: .open(.update)))
             case .tryAgain:
-                continue // There is no Try Another to open yet.
+                guard mayInstall, !FirmwareTryList.sources(for: live).isEmpty else { continue }
+                steps.append(.init(title: "Add the Other Firmware Again…",
+                                   text: "From its beginning. What the last run left is removed first.",
+                                   press: .open(.tryAnother)))
             case .finish(let folder):
                 steps.append(.init(title: name(folder).map { "Finish the Switch to \($0)" } ?? "Finish",
                                    text: "The one that was about to be used takes its place. " + checked,

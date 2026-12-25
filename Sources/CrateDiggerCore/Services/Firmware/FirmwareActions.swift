@@ -4,7 +4,7 @@ import Foundation
 /// firmware sheet; none starts anything by itself.
 public enum FirmwareAction: Hashable, Sendable {
     case update
-    /// Another build of the live firmware, parked in this folder.
+    /// The firmware parked in this folder, of whatever maker.
     case switchTo(String)
     /// The one the live firmware was built from.
     case goBack(String)
@@ -34,6 +34,9 @@ public struct FirmwareActions: Equatable, Sendable {
     public private(set) var main: Button?
     public private(set) var goBack: Button?
     public private(set) var putBackACopy: Button?
+    /// Only beside a firmware that works, and for a model somebody else makes
+    /// one for.
+    public private(set) var tryAnother: Button?
     /// The first thing to do when a run was cut off, and then the only one.
     public private(set) var finish: Button?
     /// Those of each parked folder.
@@ -82,11 +85,14 @@ public struct FirmwareActions: Equatable, Sendable {
             }
             for install in installs where !install.isLive {
                 var buttons = [Button(action: .remove([install.folderName]), title: "Remove…", isOn: isMatchedByUUID)]
-                if install.hasImage, let source = install.sourceID, source == live.sourceID {
+                if install.hasImage {
                     buttons.insert(Button(action: .switchTo(install.folderName), title: "Switch To…", isOn: mayInstall),
                                    at: 0)
                 }
                 actions.parked[install.folderName] = buttons
+            }
+            if !FirmwareTryList.sources(for: live).isEmpty {
+                actions.tryAnother = Button(action: .tryAnother, title: "Try Another Firmware…", isOn: mayInstall)
             }
         } else {
             actions.emptyLine = "This iPod has no Rockbox or PodBox in place."
@@ -133,7 +139,7 @@ public struct FirmwareActions: Equatable, Sendable {
     }
 
     private var buttons: [Button] {
-        [main, goBack, putBackACopy, finish].compactMap { $0 } + parked.values.flatMap { $0 }
+        [main, goBack, putBackACopy, tryAnother, finish].compactMap { $0 } + parked.values.flatMap { $0 }
     }
     private var hasButtons: Bool { !buttons.isEmpty }
     private var hasButtonsThatAreOff: Bool { buttons.contains { !$0.isOn } }

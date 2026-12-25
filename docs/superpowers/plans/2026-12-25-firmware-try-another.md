@@ -113,7 +113,7 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
 - Ready only when it was seen away after the eject, and is back as a *new* USB device that does not give a firmware's name. Back with a firmware's name: "IPOD started PodBox again. Eject it…" and the wait begins anew.
 - The device is the USB device's registry ID, found by walking up from the disk; never blocks on the iPod.
 
-- [ ] Tests: the table of sightings, the same device twice, a disguised PodBox (name `iPod`) that did not leave the bus. A read-only look at the connected iPod may be made by hand, not by a test. Commit.
+- [x] Tests: the table of sightings, the same device twice, a disguised PodBox (name `iPod`) that did not leave the bus. A read-only look at the connected iPod may be made by hand, not by a test. Commit.
 
 ### Task 4: Actions, flow and words
 
@@ -124,7 +124,7 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
 - `FirmwareJob` gains `.add`, `.prepareSwitch(folder, acceptsUnproven:)`, `.finishSwitch(folder)`. After `.add` comes `.prepareSwitch` of the folder it made; after that the stage `.diskMode(folder)`, in which nothing runs and the sheet can be closed; Continue starts `.finishSwitch`. Two builds of one firmware go on as today.
 - Words as in the spec: the four lines of Try Another, the three steps, the end ("Press Eject, then hold Menu + Select until the logo shows."), the source's `musicNote`, and how to come back: "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod and press Switch To… beside PodBox." A picked zip: "CrateDigger does not know who made this firmware."
 
-- [ ] Tests first for every new state, row and text; the flow's stop, sleep and no-answer in each new stage. Commit.
+- [x] Tests first for every new state, row and text; the flow's stop, sleep and no-answer in each new stage. Commit.
 
 ### Task 5: The app
 

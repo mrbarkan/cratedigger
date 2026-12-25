@@ -55,16 +55,31 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertNil(available(installs, previous: [nov, dec]).goBack, "the owner chooses among the rows")
     }
 
-    func testAParkedOneOfAnotherMakerIsNotSwitchedTo() {
+    /// Whoever made it: another firmware goes live by way of disk mode.
+    func testEveryParkedOneThatCanStartIsSwitchedTo() {
         let august = FirmwareInstall.make(".rockbox_old", "-260811", flavour: .unknownRockbox)
         let actions = available([.make(), .make(nov), august])
         XCTAssertEqual(actions.parked[nov], [Button(action: .switchTo(nov), title: "Switch To…", isOn: true),
                                              Button(action: .remove([nov]), title: "Remove…", isOn: true)])
-        XCTAssertEqual(actions.parked[august.folderName]?.map(\.action), [.remove([august.folderName])])
-        // Two whose maker nobody knows are not of one maker.
+        XCTAssertEqual(actions.parked[august.folderName]?.map(\.action),
+                       [.switchTo(august.folderName), .remove([august.folderName])])
         let unknown = FirmwareInstall.make(".rockbox", "-260811", flavour: .unknownRockbox)
         XCTAssertEqual(available([unknown, august]).parked[august.folderName]?.map(\.action),
-                       [.remove([august.folderName])])
+                       [.switchTo(august.folderName), .remove([august.folderName])])
+    }
+
+    // MARK: Try Another
+
+    func testTryAnotherNeedsAFirmwareInUseAndOthersForTheModel() {
+        let button = Button(action: .tryAnother, title: "Try Another Firmware…", isOn: true)
+        XCTAssertEqual(available([.make()]).tryAnother, button)
+        XCTAssertEqual(available([.make(".rockbox", "-260811", flavour: .unknownRockbox)]).tryAnother, button)
+        XCTAssertNil(available([.make(target: "ipod6g")]).tryAnother, "nobody CrateDigger knows makes one")
+        XCTAssertNil(available([], situation: .empty).tryAnother)
+        XCTAssertNil(available([.make()], situation: .decide(.init(hasLive: true, hasNew: true), record: nil)).tryAnother)
+        XCTAssertNil(available([.make()], situation: nil).tryAnother)
+        XCTAssertEqual(available([.make()], passed: []).tryAnother?.isOn, false)
+        XCTAssertEqual(available([.make()], isMatchedByUUID: false).tryAnother?.isOn, false)
     }
 
     func testADamagedParkedOneCanOnlyBeRemoved() {
@@ -77,7 +92,7 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertNil(available([.make()]).putBackACopy)
         XCTAssertNil(available([.make()], copies: [.make(image: "")]).putBackACopy)
         XCTAssertNil(available([.make()], copies: [.make(source: "rockpod")]).putBackACopy,
-                     "another firmware is a switch, which is not built")
+                     "it is another firmware's: that one has to be in use first")
         XCTAssertEqual(available([.make()], copies: [.make()]).putBackACopy,
                        Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: true))
     }
@@ -139,7 +154,7 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertEqual(actions.parked[nov]?.map(\.isOn), [false, true], "nothing goes live when one is removed")
         XCTAssertEqual(actions.caption, "CrateDigger can only install once you have checked that this iPod still "
                        + "connects to the Mac without its firmware folder.")
-        XCTAssertNil(available([.make()], passed: []).caption, "there is no button to explain")
+        XCTAssertNil(available([.make(target: "ipod6g")], passed: []).caption, "there is no button to explain")
     }
 
     func testAnIPodThatIsNotKnownForCertainIsLeftAlone() {
@@ -185,17 +200,17 @@ extension FirmwareSituation {
 
 extension FirmwareInstall {
     static func make(_ folder: String = ".rockbox", _ version: String? = "-261113", flavour: RockboxFlavour = .podBox,
-                     receipt: FirmwareReceipt? = nil, hasImage: Bool = true) -> FirmwareInstall {
+                     receipt: FirmwareReceipt? = nil, hasImage: Bool = true, target: String = "ipodvideo") -> FirmwareInstall {
         FirmwareInstall(folderName: folder,
                         firmware: DeviceFirmware(flavour: flavour, layout: nil,
-                                                 build: RockboxBuildInfo(target: "ipodvideo", version: version)),
+                                                 build: RockboxBuildInfo(target: target, version: version)),
                         receipt: receipt, hasImage: hasImage)
     }
 }
 
 extension FirmwareReceipt {
-    static func make(package: String?) -> FirmwareReceipt {
-        FirmwareReceipt(installID: UUID(), sourceID: "podbox", build: "-261223", packageSHA256: package,
+    static func make(package: String?, source: String? = "podbox") -> FirmwareReceipt {
+        FirmwareReceipt(installID: UUID(), sourceID: source, build: "-261223", packageSHA256: package,
                         imageSHA256: "00", builtFrom: nil, builtFromImageSHA256: nil, files: [])
     }
 }

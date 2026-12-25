@@ -112,6 +112,12 @@ public enum FirmwareSheetText {
         }
     }
 
+    /// Beside Choose a Zip…, with the page of `FirmwareTryList.rockboxPage`.
+    public static func officialRockbox(for live: FirmwareInstall) -> String {
+        "CrateDigger does not download official Rockbox itself. Get the zip for the "
+            + "\((live.firmware.build ?? RockboxBuildInfo(target: nil, version: nil)).modelName) from its page, then choose it here."
+    }
+
     // MARK: The rows of an update
 
     /// What the owner asked for by name.

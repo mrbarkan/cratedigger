@@ -42,11 +42,18 @@ final class FirmwareFinishStepTests: XCTestCase {
     }
 
     /// Never as an update of the firmware in use.
-    func testAnUnfinishedAddCanBeRemoved() {
+    func testAnUnfinishedAddCanBeRemovedOrBegunAnew() {
         let record = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .add, isSwitching: false,
                                        goesLive: ready, livesOnAs: nil)
-        assert(steps(.init(hasLive: true, hasNew: true), record: record),
-               [("Remove the Unfinished One", .run(.removeUnfinished))])
+        let found = steps(.init(hasLive: true, hasNew: true), record: record)
+        assert(found, [("Remove the Unfinished One", .run(.removeUnfinished)),
+                       ("Add the Other Firmware Again…", .open(.tryAnother))])
+        XCTAssertEqual(found[1].text, "From its beginning. What the last run left is removed first.")
+        // Where there is no Try Another either.
+        for steps in [steps(.init(hasLive: true, hasNew: true), record: record, mayInstall: false),
+                      steps(.init(hasLive: true, hasNew: true), record: record, installs: [.make(target: "ipod6g")])] {
+            assert(steps, [("Remove the Unfinished One", .run(.removeUnfinished))])
+        }
     }
 
     func testWithoutAFirmwareInPlace() {

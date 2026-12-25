@@ -140,6 +140,11 @@ public enum FirmwareText {
         return install.firmware.build?.version.map { "version \($0)" }
     }
 
+    /// The same for a zip that is not installed yet.
+    static func buildText(_ build: RockboxBuildInfo) -> String? {
+        build.buildDay.flatMap(day(ofISO:)).map { "build of " + day($0, "d MMM yyyy") } ?? build.version.map { "version \($0)" }
+    }
+
     /// Why there is no looking for a newer build of this install; nil when there is.
     public static func notCheckedLine(_ install: FirmwareInstall) -> String? {
         guard install.updateSource == nil else { return nil }
@@ -231,8 +236,16 @@ public enum FirmwareText {
         guard FirmwareCatalogue.source(id: release.sourceID)?.buildMark == .version else {
             return day(release.fileDate, dayFormat)
         }
-        return release.tag.hasPrefix("v") ? String(release.tag.dropFirst()) : release.tag
+        return number(release.tag)
     }
+
+    /// "5.5"; nil for a project that keeps replacing one release.
+    static func version(of release: FirmwareRelease) -> String? {
+        guard case .newest = FirmwareCatalogue.source(id: release.sourceID)?.tag else { return nil }
+        return number(release.tag)
+    }
+
+    private static func number(_ tag: String) -> String { tag.hasPrefix("v") ? String(tag.dropFirst()) : tag }
 
     /// A build's day is a day in UTC.
     private static func buildDay(_ install: FirmwareInstall) -> Date? {
