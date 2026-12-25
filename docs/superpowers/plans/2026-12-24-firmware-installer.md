@@ -267,3 +267,5 @@ Decisions:
 ## Left for the next plan
 
 Another firmware (RockPod, RockWheel, a picked zip, the August build): the disk-mode sheet, the USB rule for Continue, the up-to-20 MB re-copy, Try Another Firmware.
+
+Built since, on 2026-12-25: `2026-12-25-firmware-try-another.md`. M16b steps 1 to 7 passed on the owner's iPod that day; steps 8 to 11 are open.

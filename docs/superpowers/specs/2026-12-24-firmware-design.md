@@ -14,16 +14,23 @@ day and changed how a switch is done ("Going back, switching, trying"). Branch `
 To between installs of one firmware, Remove, Put Back a Copy, and what is offered
 after a run that was cut off). Tested on a fake iPod and on a FAT image, cut off
 after every single step, and gone through on screen with a copy of the owner's
-folder and the real release of 2026-12-23. **Not yet run on an iPod: M16b, by the
-owner, comes before any release.** Not seen on screen: an iPod that really hangs,
+folder and the real release of 2026-12-23. **M16b is half done:** on 2026-12-25
+its steps 1 to 7 passed on the owner's iPod (update from PodBox of 13 Nov to 25
+Dec; all 265 files as published, nothing of the owner's missing, the old folder
+parked). Steps 8 to 11, a day of use, Go Back and forward again, are open and
+come before any release. Not seen on screen: an iPod that really hangs,
 a Mac that really sleeps, a release that is replaced in the middle, the questions
 answered with Yes, Import Plays First.
 
 **Step 4 was built the same day** (Try Another Firmware, a picked zip, the switch
 in two halves) and went through an attack review, whose 22 findings changed what
 is said below. Tested on a fake iPod, on a FAT image and with the real zips of
-the three projects. **Never run on an iPod: M17, by the owner, comes before any
-release.** Not built: step 5.
+the three projects, and gone through on screen on a FAT image (which found one
+more bug, fixed). The whole Core and App suites passed with the FAT classes on
+2026-12-25. **Another firmware has never been run on an iPod: M17, by the owner,
+comes before any release.** On real hardware still unproven: the USB names,
+eject, disk mode, the buttons, and whether RockPod or RockWheel start. Not built:
+step 5.
 
 PodBox facts were read from its source at `a03f3dd4` and its release of
 2026-12-23, other projects from their release pages the same week, FAT facts
@@ -592,8 +599,10 @@ Each starts with a fresh proven copy on the Mac and a word to the owner.
   hold Menu + Select, then Select + Play.
 - **M16b. Before release.** Update, use it a day: settings, EQ, highest volume and
   volume steps, Jive, menus, playlists, plays, playing, video. Go Back, then forward.
-- **M17. Before release of step 4.** The August build, swapped in disk mode, play a
-  song, switch back: PodBox has its plays and settings.
+  **The update itself passed on 2026-12-25; the rest is open.**
+- **M17. Before release of step 4.** PodBox to PodBox and back, then RockPod and
+  back, RockWheel if wanted, and the August build. After each return PodBox has its
+  plays and settings. The steps are in `docs/PODBOX_CHECKS.md`.
 
 ## Left to the builder
 

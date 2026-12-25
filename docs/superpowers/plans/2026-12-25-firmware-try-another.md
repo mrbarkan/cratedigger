@@ -141,6 +141,6 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
 
 - [x] Attack review: the installer's two new halves; the USB wait and the flow; the texts read as an owner would. Each finding proven with a failing test, then fixed.
 - [x] On screen, on a FAT image holding a copy of the owner's folder: add RockPod, switch, back; add RockWheel; a picked zip; a wrong zip; close in the disk mode stage; pull the image at Continue; the August-like folder. Light and dark.
-- [ ] Whole suites: Core, App, FAT classes.
-- [ ] `docs/PODBOX_CHECKS.md` M17 as steps an owner can follow; the spec's Status; the installer plan's note.
+- [x] Whole suites: Core, App, FAT classes.
+- [x] `docs/PODBOX_CHECKS.md` M17 as steps an owner can follow; the spec's Status; the installer plan's note.
 - [ ] Report to the owner. M16b and M17 are theirs, before any release.
