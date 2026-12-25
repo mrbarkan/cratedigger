@@ -55,6 +55,8 @@ final class PodBoxAdvisorTests: XCTestCase {
         let found = try XCTUnwrap(note(.musicNotScanned,
                                        in: notes(firmware("database scan paths: /Podcasts:/Mus\n"))))
         XCTAssertEqual(found.text, "This player only scans /Podcasts, /Mus. Music in /Music will not appear.")
+        XCTAssertEqual(found.menuPath,
+                       "Settings ▸ Library ▸ Database ▸ Select Directories to Scan (Settings Mode: Everything)")
     }
 
     func testScanRootCoversEverything() {
@@ -67,6 +69,7 @@ final class PodBoxAdvisorTests: XCTestCase {
     func testPlayLogOff() throws {
         let found = try XCTUnwrap(note(.playLogOff, in: notes(firmware("play log: off\n"))))
         XCTAssertEqual(found.text, "The play log is off on this player, so plays cannot be imported.")
+        XCTAssertEqual(found.menuPath, "Settings ▸ Playback Settings ▸ Logging (Settings Mode: Everything)")
         XCTAssertNil(note(.playLogOff, in: notes(firmware("play log: last.fm\n"))))
     }
 

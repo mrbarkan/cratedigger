@@ -1,0 +1,363 @@
+import XCTest
+@testable import CrateDiggerCore
+
+/// What the Overview page says is waiting on a device, worst first.
+final class DeviceOverviewTests: XCTestCase {
+    private typealias Level = DeviceCard.Level
+    /// 24 Dec 2026 at noon UTC.
+    private let seenAt = Date(timeIntervalSince1970: 1_798_113_600)
+    private let dec = ".rockbox-cd-podbox-20261223"
+
+    private func facts(connected: Bool = true, matched: Bool = true,
+                       kind: ExternalDeviceKind = .rockboxIPod) -> DeviceOverviewFacts {
+        DeviceOverviewFacts(kind: kind, deviceName: "IPOD", isConnected: connected, isMatchedByUUID: matched)
+    }
+
+    private func lastSeen(unfinished: Bool = false, notes: [PodBoxNote] = []) -> DeviceLastSeen {
+        var seen = DeviceLastSeen()
+        seen.connected = .init(.init(model: nil, firmwareName: "PodBox", firmwareBuildDay: nil, otherFirmwares: [],
+                                     hasRockboxFolder: true, hasFirmwareCopy: false, hasUnfinishedFirmware: unfinished,
+                                     videoLimit: nil, notes: notes),
+                               at: seenAt, volumeUUID: "DISK-A")
+        return seen
+    }
+
+    private func note(_ kind: PodBoxNote.Kind, menuPath: String? = nil) -> PodBoxNote {
+        PodBoxNote(kind: kind, text: "About \(kind.rawValue).", menuPath: menuPath)
+    }
+
+    private func firmware(_ facts: inout DeviceOverviewFacts, answer: FirmwareUpdateAnswer = .newer,
+                          installs: [FirmwareInstall] = [.make()], situation: FirmwareSituation = .calm,
+                          passed: Set<String> = [FirmwareActions.m16aCheck]) {
+        let record = FirmwareCheckRecord(checkedAt: seenAt, installKey: installs.first?.installKey ?? "",
+                                         answer: answer, release: FirmwareFixtures.release())
+        facts.firmwareRecord = record
+        facts.firmwareActions = FirmwareActions.available(
+            installs: installs, record: record, previous: [], copies: [], situation: situation, passed: passed,
+            isMatchedByUUID: facts.isMatchedByUUID)
+    }
+
+    private var cutOff: FirmwareSituation { .decide(.init(hasLive: true, hasNew: true), record: nil) }
+
+    private func cards(_ facts: DeviceOverviewFacts) -> [DeviceCard] { DeviceOverview(facts).cards }
+
+    private func onlyCard(_ facts: DeviceOverviewFacts, file: StaticString = #filePath,
+                          line: UInt = #line) throws -> DeviceCard {
+        let found = cards(facts)
+        XCTAssertEqual(found.count, 1, "\(found.map(\.id))", file: file, line: line)
+        return try XCTUnwrap(found.first, file: file, line: line)
+    }
+
+    // MARK: One card per level
+
+    func testCutOffFirmwareWork() throws {
+        var facts = facts()
+        firmware(&facts, situation: cutOff)
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertEqual(card.key, "See What Is Left to Do…")
+        XCTAssertEqual(card.action, .firmware(.finish))
+        XCTAssertEqual(card.text, facts.firmwareActions?.caption)
+        XCTAssertTrue(card.needsDevice)
+    }
+
+    func testCutOffWorkOnAnIPodKnownByNameHasNoKey() throws {
+        var facts = facts(matched: false)
+        firmware(&facts, situation: cutOff)
+        let card = try XCTUnwrap(cards(facts).first)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertNil(card.key)
+        XCTAssertNil(card.action)
+        XCTAssertEqual(card.text, facts.firmwareActions?.caption)
+    }
+
+    func testCutOffWorkIsStillSaidWhileUnplugged() throws {
+        var facts = facts(connected: false)
+        facts.lastSeen = lastSeen(unfinished: true)
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertNil(card.key)
+        XCTAssertTrue(card.needsDevice)
+    }
+
+    func testAnIPodKnownByNameOnly() throws {
+        let card = try onlyCard(facts(matched: false))
+        XCTAssertEqual(card.level, .knownByName)
+        XCTAssertEqual(card.key, "Choose…")
+        XCTAssertEqual(card.action, .chooseRoot)
+        XCTAssertTrue(card.needsDevice)
+    }
+
+    func testSyncThatCannotRemoveGivesTheFirstReasonAndCountsTheOthers() throws {
+        var facts = facts()
+        facts.stops = [.libraryDisconnected]
+        let first = DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD")
+        var card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .syncCannotRemove)
+        XCTAssertEqual(card.text, first)
+        XCTAssertEqual(card.key, "Open Music")
+        XCTAssertEqual(card.action, .openPage(.music))
+
+        facts.stops = [.libraryDisconnected, .catalogOutOfDate]
+        card = try onlyCard(facts)
+        XCTAssertEqual(card.text, first + " There is 1 more reason.")
+        facts.stops = [.libraryDisconnected, .catalogOutOfDate, .ticksIncomplete]
+        card = try onlyCard(facts)
+        XCTAssertEqual(card.text, first + " There are 2 more reasons.")
+    }
+
+    func testANoteThatStopsSomething() throws {
+        var facts = facts()
+        facts.notes = [note(.playLogOff, menuPath: "Settings ▸ Somewhere")]
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .featureStopped)
+        XCTAssertEqual(card.text, "About playLogOff.")
+        XCTAssertEqual(card.menuPath, "Settings ▸ Somewhere")
+        XCTAssertEqual(card.key, "Open iPod Settings")
+        XCTAssertEqual(card.action, .openPage(.settings))
+        XCTAssertFalse(card.needsDevice)
+    }
+
+    func testMacFilesAreClearedFromTheCard() throws {
+        var facts = facts()
+        facts.notes = [note(.macFiles)]
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.key, "Clear Now…")
+        XCTAssertEqual(card.action, .cleanUpMacFiles)
+        XCTAssertTrue(card.needsDevice)
+    }
+
+    func testAFirmwareUpdate() throws {
+        var facts = facts()
+        firmware(&facts)
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .firmwareUpdate)
+        XCTAssertEqual(card.title, "A firmware update")
+        XCTAssertEqual(card.text, FirmwareText.answerLine(.newer, sourceName: "PodBox",
+                                                          release: FirmwareFixtures.release()))
+        XCTAssertEqual(card.key, "Update…")
+        XCTAssertEqual(card.action, .firmware(.update))
+        XCTAssertTrue(card.needsDevice)
+    }
+
+    func testAReleaseAlreadyOnTheIPodIsSwitchedTo() throws {
+        var facts = facts()
+        firmware(&facts, installs: [.make(), .make(dec, "-261223", receipt: .make(package: "aa11"))])
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.key, "Switch to 23 Dec 2026…")
+        XCTAssertEqual(card.action, .firmware(.switchTo(dec)))
+    }
+
+    func testBeforeTheFirmwareTryTheKeyShowsHow() throws {
+        var facts = facts()
+        firmware(&facts, passed: [])
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.key, "Show Me How")
+        XCTAssertEqual(card.action, .showFirmwareTry)
+        XCTAssertTrue(card.text.hasSuffix(try XCTUnwrap(facts.firmwareActions?.caption)), card.text)
+    }
+
+    func testAnUpdateOnAnIPodKnownByNameHasNoKey() throws {
+        var facts = facts(matched: false)
+        firmware(&facts)
+        let card = try XCTUnwrap(cards(facts).first { $0.level == .firmwareUpdate })
+        XCTAssertNil(card.key)
+        XCTAssertNil(card.action)
+        XCTAssertTrue(card.text.hasSuffix(try XCTUnwrap(facts.firmwareActions?.caption)), card.text)
+    }
+
+    func testAnIncompleteBuildIsNamedSo() throws {
+        var facts = facts()
+        firmware(&facts, answer: .incomplete)
+        XCTAssertEqual(try onlyCard(facts).title, "Some sound files do not match")
+    }
+
+    func testNoCardForAFirmwareThatIsUpToDate() {
+        var facts = facts()
+        firmware(&facts, answer: .upToDate)
+        XCTAssertEqual(cards(facts), [])
+    }
+
+    func testPlaysWaiting() throws {
+        var facts = facts()
+        facts.newPlays = 1
+        var card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .playsWaiting)
+        XCTAssertEqual(card.text, "1 new play waiting to be imported.")
+        XCTAssertEqual(card.key, "Import…")
+        XCTAssertEqual(card.action, .importPlays)
+        XCTAssertTrue(card.needsDevice)
+        facts.newPlays = 38
+        card = try onlyCard(facts)
+        XCTAssertEqual(card.text, "38 new plays waiting to be imported.")
+    }
+
+    func testAFirstTryOnlyForWhatIsSwitchedOn() {
+        var facts = facts()
+        facts.takesPlaylists = true
+        XCTAssertEqual(cards(facts), [])
+
+        facts.preferences.artistPictures = .artworkFolder
+        facts.preferences.keptPlaylists = [KeptPlaylist(kind: .playlist, name: "Road")]
+        let all = cards(facts)
+        XCTAssertEqual(all.map(\.id), ["firstTry.M5", "firstTry.M7", "firstTry.M15"])
+        XCTAssertEqual(all.map(\.action), [.openPage(.artwork), .openPage(.music), .openPage(.music)])
+        XCTAssertEqual(Set(all.map(\.key)), ["Show Me How"])
+        XCTAssertEqual(Set(all.map(\.level)), [.firstTry])
+
+        facts.preferences.passedChecks = [ArtistPictureSession.m5Check, DevicePlaylistPlanner.m7Check,
+                                          DeviceKeepPlanner.m15Check]
+        XCTAssertEqual(cards(facts), [])
+    }
+
+    func testNoPlaylistTryOnADeviceThatTakesNone() {
+        var facts = facts(kind: .sdCard)
+        facts.preferences.keptPlaylists = [KeptPlaylist(kind: .playlist, name: "Road")]
+        XCTAssertEqual(cards(facts).map(\.id), ["firstTry.M15"])
+    }
+
+    func testAStepLeftOnTheIPodHasNoKey() throws {
+        var facts = facts()
+        facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .stepOnIPod)
+        XCTAssertEqual(card.menuPath, facts.nextStep)
+        XCTAssertNil(card.key)
+        XCTAssertNil(card.action)
+    }
+
+    // MARK: Order and the line on top
+
+    private func everything(matched: Bool) -> DeviceOverviewFacts {
+        var facts = facts(matched: matched)
+        facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
+        facts.preferences.artistPictures = .artworkFolder
+        facts.newPlays = 3
+        facts.notes = [note(.musicNotScanned), note(.pathTooLong), note(.playLogOff)]
+        facts.stops = [.notMatchedByVolumeID]
+        return facts
+    }
+
+    func testWorstFirst() {
+        var facts = everything(matched: false)
+        firmware(&facts)
+        XCTAssertEqual(cards(facts).map(\.level),
+                       [.knownByName, .syncCannotRemove, .featureStopped, .featureStopped, .firmwareUpdate,
+                        .playsWaiting, .firstTry, .stepOnIPod])
+        XCTAssertEqual(cards(facts).filter { $0.level == .featureStopped }.map(\.id),
+                       ["note.musicNotScanned", "note.playLogOff"])
+
+        facts = everything(matched: true)
+        firmware(&facts, situation: cutOff)
+        XCTAssertEqual(cards(facts).map(\.level),
+                       [.cutOffFirmware, .syncCannotRemove, .featureStopped, .featureStopped, .playsWaiting,
+                        .firstTry, .stepOnIPod])
+        XCTAssertEqual(Set(cards(facts).map(\.id)).count, cards(facts).count)
+        XCTAssertEqual(cards(facts).map(\.level), cards(facts).map(\.level).sorted())
+    }
+
+    func testNothingWaiting() {
+        XCTAssertEqual(DeviceOverview(facts()).line, "Your iPod is fine. Nothing is waiting.")
+    }
+
+    func testWhatNeedsTheOwnerIsNeverCalledFine() {
+        var cut = facts()
+        firmware(&cut, answer: .upToDate, situation: cutOff)
+        var stopped = facts()
+        stopped.stops = [.libraryDisconnected]
+        var noted = facts()
+        noted.notes = [note(.playLogOff)]
+        for facts in [cut, facts(matched: false), stopped, noted] {
+            XCTAssertEqual(DeviceOverview(facts).line, "1 thing on your iPod needs you.")
+        }
+        noted.stops = [.libraryDisconnected]
+        noted.newPlays = 2
+        XCTAssertEqual(DeviceOverview(noted).line, "2 things on your iPod need you.")
+    }
+
+    func testWhatCanWaitLeavesTheIPodFine() {
+        var facts = facts()
+        facts.newPlays = 2
+        XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine. 1 thing is waiting.")
+        firmware(&facts)
+        XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine. 2 things are waiting.")
+    }
+
+    func testAnIPodHeldByFirmwareWorkShowsItsLine() {
+        var facts = facts()
+        facts.firmwareHoldLine = "Keep it plugged in"
+        XCTAssertEqual(DeviceOverview(facts).line, "Keep it plugged in")
+    }
+
+    // MARK: Unplugged, and not an iPod
+
+    func testUnpluggedLeavesOutWhatNeedsTheIPodAsItIsNow() {
+        var facts = everything(matched: false)
+        facts.isConnected = false
+        facts.nextStep = nil
+        facts.preferences = PodBoxPreferences()
+        firmware(&facts)
+        facts.notes = [note(.musicNotScanned)]
+        facts.lastSeen = lastSeen(notes: [note(.playLogOff), note(.pathTooLong)])
+        XCTAssertEqual(cards(facts).map(\.id), ["note.playLogOff"])
+        XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is not connected. Last seen 24 Dec.")
+    }
+
+    func testNeverSeen() {
+        let overview = DeviceOverview(facts(connected: false))
+        XCTAssertEqual(overview.line, "Your iPod is not connected. Connect it to see this.")
+        XCTAssertEqual(overview.cards, [])
+    }
+
+    func testWhatIsNotAnIPodIsADevice() {
+        XCTAssertEqual(DeviceOverview(facts(kind: .sdCard)).line, "Your device is fine. Nothing is waiting.")
+        XCTAssertEqual(DeviceOverview(facts(connected: false, kind: .sdCard)).line,
+                       "Your device is not connected. Connect it to see this.")
+        var facts = facts(matched: false, kind: .directFilePlayer)
+        facts.takesPlaylists = true
+        facts.newPlays = 1
+        facts.nextStep = "Settings"
+        facts.preferences.artistPictures = .artworkFolder
+        facts.preferences.keptArtists = ["Air"]
+        facts.preferences.keptPlaylists = [KeptPlaylist(kind: .playlist, name: "Road")]
+        facts.notes = [note(.musicNotScanned), note(.playLogOff), note(.artistArtOff), note(.macFiles)]
+        let overview = DeviceOverview(facts)
+        XCTAssertEqual(overview.line, "5 things on your device need you.")
+        for card in overview.cards {
+            XCTAssertFalse(card.title.contains("iPod"), card.title)
+            XCTAssertFalse(card.text.contains("iPod"), card.text)
+        }
+    }
+
+    // MARK: Where the notes go
+
+    func testWhereEachNoteGoes() {
+        typealias Row = (plain: Bool, switchedOn: Bool, pages: [DevicePage])
+        let rows: [PodBoxNote.Kind: Row] = [
+            .macFiles: (true, true, [.setup]),
+            .musicNotScanned: (true, true, [.settings, .music]),
+            .playLogOff: (true, true, [.settings, .music]),
+            .notBooted: (true, true, [.firmware]),
+            .newerLayout: (true, true, [.firmware]),
+            .artistArtOff: (false, true, [.artwork]),
+            .embeddedArtOnly: (false, true, [.artwork]),
+            .unnameableArtists: (false, false, [.artwork]),
+            .symbolNamesNeedUpdate: (false, false, [.artwork]),
+            .pathTooLong: (false, false, [.music]),
+            .compilationWithoutAlbumArtist: (false, false, [.music]),
+        ]
+        XCTAssertEqual(Set(rows.keys), Set(PodBoxNote.Kind.allCases))
+        var pictures = PodBoxPreferences()
+        pictures.artistPictures = .artistFolders
+        for (kind, row) in rows {
+            XCTAssertEqual(DeviceNotePlaces.isCard(kind, preferences: PodBoxPreferences(), writesCoverJPG: false),
+                           row.plain, "\(kind)")
+            XCTAssertEqual(DeviceNotePlaces.isCard(kind, preferences: pictures, writesCoverJPG: true),
+                           row.switchedOn, "\(kind)")
+            XCTAssertEqual(DeviceNotePlaces.pages(kind), row.pages, "\(kind)")
+        }
+        // Each of the two switches counts only for its own note.
+        XCTAssertFalse(DeviceNotePlaces.isCard(.artistArtOff, preferences: PodBoxPreferences(), writesCoverJPG: true))
+        XCTAssertFalse(DeviceNotePlaces.isCard(.embeddedArtOnly, preferences: pictures, writesCoverJPG: false))
+    }
+}
