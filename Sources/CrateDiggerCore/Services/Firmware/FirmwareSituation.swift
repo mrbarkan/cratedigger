@@ -8,6 +8,8 @@ public struct FirmwareSituation: Equatable, Sendable {
         /// The update again, from its beginning. Also when nothing on this Mac
         /// says what was being done.
         case startAgain
+        /// Opens Try Another: a firmware was being added.
+        case tryAgain
         /// Put Back a Copy again, with the copy of this `info.folderName`. This
         /// Mac may not have it: another one may have begun.
         case putBackAgain(copy: String)
@@ -84,7 +86,7 @@ public struct FirmwareSituation: Equatable, Sendable {
     public static func decide(_ found: Found, record: FirmwareRunRecord?) -> FirmwareSituation {
         // The disk first; the Mac may know of a run that did not get that far.
         let begun = found.newIsOfCopy ?? (record?.kind == .putBack ? record?.copy : nil)
-        let offers = found.hasLive ? offersBesideALiveOne(found, begun: begun)
+        let offers = found.hasLive ? offersBesideALiveOne(found, begun: begun, wasAdding: record?.kind == .add)
             : offersWithoutALiveOne(found, record: record, begun: begun)
         let closesRecord = found.hasLive && !found.hasNew && !found.hasReady && record != nil
         // It is live now, so it no longer has the name it had.
@@ -96,9 +98,9 @@ public struct FirmwareSituation: Equatable, Sendable {
     }
 
     /// Never Finish: the iPod may have been used since.
-    private static func offersBesideALiveOne(_ found: Found, begun: String?) -> [Offer] {
+    private static func offersBesideALiveOne(_ found: Found, begun: String?, wasAdding: Bool) -> [Offer] {
         if found.hasNew || found.hasReady {
-            return [.removeUnfinished, begun.map(Offer.putBackAgain) ?? .startAgain]
+            return [.removeUnfinished, begun.map(Offer.putBackAgain) ?? (wasAdding ? .tryAgain : .startAgain)]
         }
         return found.hasTrash ? [.finishRemoving] : []
     }

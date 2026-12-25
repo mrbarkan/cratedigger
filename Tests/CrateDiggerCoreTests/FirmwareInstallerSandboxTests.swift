@@ -83,6 +83,26 @@ final class FirmwareInstallerSandboxTests: FirmwareSandboxTestCase {
         try assertOurs(root, image: image.folder.appendingPathComponent("fat.dmg"))
     }
 
+    /// As they are published, with every name on FAT and read back from it.
+    func testRealPackages() throws {
+        _ = try FirmwareFixtures.realZips()
+        let rig = try FirmwareRig()
+        let image = try image(megabytes: 400)
+        for name in try FileManager.default.contentsOfDirectory(atPath: rig.ipod.root.path) { // onto our image
+            try FileManager.default.copyItem(at: rig.url(name), to: image.mountPoint.appendingPathComponent(name))
+        }
+        let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)
+        try FirmwareFixtures.addRealZips(to: image.mountPoint, with: {
+            FirmwareInstaller(volume: volume, copies: rig.copies, packages: rig.packages, records: rig.records,
+                              target: "ipodvideo", deviceName: "IPOD", token: FirmwareRunToken(),
+                              progress: { _, _ in })
+        }, copies: { rig.copies.copies(volumeUUID: image.uuid) })
+        let names = AppleDoubleSweeper.entryNames(inFolder: image.mountPoint.path) ?? ["._?"]
+        XCTAssertEqual(names.filter { $0.hasPrefix("._.rockbox") || $0.hasPrefix(".rockbox-cd-new") }, [])
+        XCTAssertEqual(try volume.checkDisk(), .clean)
+        try assertOurs(image.mountPoint, image: image.folder.appendingPathComponent("fat.dmg"))
+    }
+
     /// The iPod is unplugged during the backup, and another one with the same
     /// ID is connected: nothing is written to that one.
     func testARunNeverGoesOnWithAnotherIPodOfTheSameID() throws {

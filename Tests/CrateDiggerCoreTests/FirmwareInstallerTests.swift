@@ -88,23 +88,7 @@ final class FirmwareInstallerTests: XCTestCase {
     /// The cut-off test is only as good as these announcements.
     func testEveryChangeIsAnnouncedAndNoneIsInTheLiveFolder() throws {
         let rig = try FirmwareRig()
-        var unannounced: [String] = []
-        var known = Set(rig.ipod.allRelativePaths())
-        var last: FirmwareStep?
-        try rig.update(rig.installer { step in
-            // What the step before this one changed is what it said.
-            let now = Set(rig.ipod.allRelativePaths())
-            let changed = now.symmetricDifference(known)
-            known = now
-            switch last {
-            case .makeFolder(let path), .write(let path), .remove(let path):
-                if changed != [path] { unannounced.append("\(String(describing: last)): \(changed)") }
-            case .rename: break
-            default: if !changed.isEmpty { unannounced.append("\(String(describing: last)): \(changed)") }
-            }
-            last = step
-        })
-        XCTAssertEqual(unannounced, [])
+        XCTAssertEqual(try rig.changesNobodyAnnounced { try rig.update($0) }, [])
 
         let steps = rig.steps.all
         for step in steps {

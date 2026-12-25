@@ -82,6 +82,10 @@ final class FirmwareRig {
     let package: FirmwarePackage
     let release: FirmwareRelease
     static let packageHash = String(repeating: "ab", count: 32)
+    /// Another firmware, a RockPod of 1 Aug 2026.
+    let otherZip: FirmwareZip
+    let otherPackage: FirmwarePackage
+    static let otherHash = String(repeating: "ef", count: 32)
 
     /// The steps of the last installer made here.
     private(set) var steps = Steps()
@@ -126,6 +130,9 @@ final class FirmwareRig {
         records = FirmwareRunRecordStore(folder: mac.appendingPathComponent("Runs", isDirectory: true))
         (zip, package) = try Self.package()
         release = FirmwareFixtures.release(sha256: Self.packageHash)
+        (otherZip, otherPackage) = try Self.package(
+            info: "Target: ipodvideo\nVersion: 0a3446e729-260801\n", image: RockboxImageTests.image(code: [3, 3, 3, 3]),
+            extra: ["config.cfg": "its own", "docs/rockpod.txt": "about it", "wps/a/b.bmp": "picture"])
     }
 
     deinit { try? FileManager.default.removeItem(at: mac) }
@@ -177,7 +184,35 @@ final class FirmwareRig {
                                                    keepsDefaults: keepsDefaults)
     }
 
+    @discardableResult
+    func add(_ installer: FirmwareInstaller? = nil, sourceID: String? = "rockpod",
+             sha256: String? = FirmwareRig.otherHash) throws -> FirmwareAddReport {
+        try (installer ?? self.installer()).add(package: otherPackage, zip: otherZip, sourceID: sourceID,
+                                                packageSHA256: sha256)
+    }
+
     // MARK: Looking
+
+    /// What changed on the iPod in `run` without a step that said so.
+    func changesNobodyAnnounced(_ run: (FirmwareInstaller) throws -> Void) throws -> [String] {
+        var unannounced: [String] = []
+        var known = Set(ipod.allRelativePaths())
+        var last: FirmwareStep?
+        try run(installer { step in
+            // What the step before this one changed is what it said.
+            let now = Set(self.ipod.allRelativePaths())
+            let changed = now.symmetricDifference(known)
+            known = now
+            switch last {
+            case .makeFolder(let path), .write(let path), .remove(let path):
+                if changed != [path] { unannounced.append("\(String(describing: last)): \(changed)") }
+            case .rename: break
+            default: if !changed.isEmpty { unannounced.append("\(String(describing: last)): \(changed)") }
+            }
+            last = step
+        })
+        return unannounced
+    }
 
     /// Every file and folder under a folder in the root, "" for all of it:
     /// path inside it to "dir" or the hash and date.

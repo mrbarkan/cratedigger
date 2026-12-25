@@ -658,6 +658,38 @@ final class FirmwareInstallPlanTests: XCTestCase {
         }
     }
 
+    // MARK: - Another firmware
+
+    func testAFreshFolderIsThePackageAlone() throws {
+        let (zip, package) = try Make.package(["config.cfg": "its own", "library/a.txt": "a", "wps/x/y.bmp": "y"],
+                                              folders: ["eqs", "fonts/big"])
+        let plan = try FirmwareInstallPlan.fresh(package)
+        XCTAssertEqual(Set(plan.items.map(\.path)), Set(package.files.map(\.path) + ["database.ignore"]))
+        XCTAssertEqual(plan.items.count, package.files.count + 1)
+        XCTAssertEqual(plan.folders, ["codecs", "eqs", "fonts", "fonts/big", "library", "wps", "wps/x"])
+        XCTAssertEqual(plan.addedDefaults, [])
+        XCTAssertEqual(plan.notes, [])
+        for item in plan.items {
+            guard case .package(let index) = item.origin else {
+                XCTAssertEqual(item.origin, .text(Data()))
+                XCTAssertEqual(item.path, "database.ignore")
+                continue
+            }
+            XCTAssertEqual(package.files[index].path, item.path)
+            XCTAssertEqual(try zip.contents(of: package.files[index].entry).count, Int(item.size))
+        }
+    }
+
+    func testAFreshFolderKeepsThePackagesOwnIgnoreFile() throws {
+        let (_, package) = try Make.package(["Database.ignore": "x"])
+        let plan = try FirmwareInstallPlan.fresh(package)
+        XCTAssertEqual(plan.items.map(\.path).filter { $0.lowercased() == "database.ignore" }, ["Database.ignore"])
+        let (_, folder) = try Make.package(["database.ignore/a": "x"])
+        XCTAssertThrowsError(try FirmwareInstallPlan.fresh(folder)) {
+            XCTAssertEqual($0 as? FirmwarePackageError, .unsafeName("database.ignore"))
+        }
+    }
+
     // MARK: - A real folder and package, when they are at hand
 
     /// `CRATEDIGGER_FIRMWARE_REHEARSAL=<old folder>:<package zip>[:<theme zip>…]`.

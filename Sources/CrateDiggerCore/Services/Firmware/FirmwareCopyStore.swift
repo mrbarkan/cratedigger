@@ -69,8 +69,9 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         public let isFirst: Bool
         /// Names, sizes and dates as the iPod had them, and every hash.
         public let tree: FirmwareTree
-        /// The name the folder was given when it was parked right after this
-        /// copy was made: nothing uses it there, so it still has to be the same.
+        /// The name of the parked folder this is a copy of, made right before it
+        /// was parked or, of one that was added, right after: nothing uses it
+        /// there, so it still has to be the same.
         /// At most one copy of an iPod has a name, the last one parked by it.
         public var parkedAs: String?
     }

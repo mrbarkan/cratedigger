@@ -68,6 +68,19 @@ final class FirmwareSituationTests: XCTestCase {
         assert(Found(hasNew: true, newIsOfCopy: "Copy 2"), offers: [.putBackAgain(copy: "Copy 2"), .putBackCopy])
     }
 
+    /// Start Again is an update of the firmware in use, which nobody asked for.
+    func testAnUnfinishedAddIsTriedAgain() {
+        let add = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .add, isSwitching: false,
+                                    goesLive: ready, livesOnAs: nil)
+        assert(Found(hasLive: true, hasNew: true), add, offers: [.removeUnfinished, .tryAgain])
+        assert(Found(hasLive: true, hasReady: true, parked: [nov]), add, offers: [.removeUnfinished, .tryAgain])
+        // It was parked and the iPod did not confirm it: nothing went live.
+        assert(Found(hasLive: true, parked: [".rockbox-cd-rockpod-20260801"]), add, offers: [], closesRecord: true)
+        // The folder says that a copy was put back in it since.
+        assert(Found(hasLive: true, hasNew: true, newIsOfCopy: "Copy 1"), add,
+               offers: [.removeUnfinished, .putBackAgain(copy: "Copy 1")])
+    }
+
     func testNoLiveOneAndTheNextReady() {
         assert(Found(hasReady: true, parked: [nov]), record(goesLive: ready, livesOnAs: nov),
                offers: [.finish(ready), .putBack(nov), .putBackCopy])

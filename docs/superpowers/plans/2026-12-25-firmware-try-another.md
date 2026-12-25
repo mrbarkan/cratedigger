@@ -52,7 +52,7 @@ All of the installer plan's constraints hold, in short:
 
 **Produces:**
 ```swift
-extension FirmwareInstallPlan { public static func fresh(_ package: FirmwarePackage) -> FirmwareInstallPlan }  // the package alone, `database.ignore` always
+extension FirmwareInstallPlan { public static func fresh(_ package: FirmwarePackage) throws -> FirmwareInstallPlan }  // the package alone, `database.ignore` always
 public struct FirmwareAddReport: Equatable, Sendable { public let folderName, title, build: String; public let notes: [String] }
 // FirmwareInstaller
 public func add(package: FirmwarePackage, zip: FirmwareZip, sourceID: String?, packageSHA256: String?) throws -> FirmwareAddReport
@@ -64,9 +64,9 @@ func refreshed(_ copy: FirmwareCopy, from folder: URL, limit: Int64, …) throws
 - `add`: needs a live firmware that starts; removes leftovers; room on the iPod and, for the copy, on the Mac, before anything is written; builds and reads back exactly as an update does (`build`), receipt without `builtFrom`; `-ready` → free parked name, flush; then a Mac copy with `parkedAs`. A failure of that copy is a note, not an error. The live folder is neither copied nor touched. An install of the very same package that is already parked is refused before writing: `alreadyThere(folder)`.
 - `-new`/`-ready` left by an `add` offer Remove and Try Again, never Start Again.
 
-- [ ] Tests first: whole folder equals the zip plus receipt and `database.ignore`; live and everything outside `.rockbox*` byte for byte the same; each refusal once; cut off after every step → live untouched and the offers lead to a tidy iPod; `refreshed` with one changed, one new, one gone file, over the limit, a file changing while it is read, and the old copy intact after a failure.
-- [ ] Build it. The two real zips go through `FirmwarePackage` and `add` on a temp folder and on a FAT image (a test that skips when they are not there).
-- [ ] `scripts/test.sh --filter Firmware` passes. Commit.
+- [x] Tests first: whole folder equals the zip plus receipt and `database.ignore`; live and everything outside `.rockbox*` byte for byte the same; each refusal once; cut off after every step → live untouched and the offers lead to a tidy iPod; `refreshed` with one changed, one new, one gone file, over the limit, a file changing while it is read, and the old copy intact after a failure.
+- [x] Build it. The two real zips go through `FirmwarePackage` and `add` on a temp folder and on a FAT image (a test that skips when they are not there).
+- [x] `scripts/test.sh --filter Firmware` passes. Commit.
 
 ### Task 2: The switch in two halves
 

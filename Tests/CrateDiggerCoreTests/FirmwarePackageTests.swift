@@ -143,6 +143,13 @@ final class FirmwarePackageTests: XCTestCase {
                refusedAs: .decoderMissing("flac.codec"))
     }
 
+    /// Nor the one that says which copy an unfinished folder is of.
+    func testAMarkerInTheZipIsLeftOut() throws {
+        let package = try open(good + [.init(".rockbox/CrateDigger-Copy.txt", "a copy")])
+        XCTAssertEqual(package.leftOut, [".rockbox/CrateDigger-Copy.txt"])
+        XCTAssertEqual(package.files.count, 7)
+    }
+
     /// Without the limit on the whole path this one name takes twenty seconds.
     func testAVeryDeepPathIsRefusedAtOnce() {
         let deep = ".rockbox/" + String(repeating: "a/", count: 30_000) + "a"

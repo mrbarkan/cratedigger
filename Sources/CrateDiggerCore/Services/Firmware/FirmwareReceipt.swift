@@ -23,14 +23,16 @@ public struct FirmwareReceipt: Codable, Equatable, Sendable {
     private static let imageCap = 32 * 1024 * 1024
 
     public let installID: UUID
-    /// nil in a copy put back of a build CrateDigger does not know.
+    /// nil when CrateDigger does not know the build: a copy put back of one, or
+    /// a zip the owner picked.
     public let sourceID, build: String?
     /// nil when the package is not known.
     public let packageSHA256: String?
     /// Of the `rockbox.ipod` this receipt was written beside.
     public let imageSHA256: String
     /// The install this one took the place of, which Go Back returns to: its
-    /// receipt's ID or, when that had none, the hash of its `rockbox.ipod`.
+    /// receipt's ID or, when that had none, the hash of its `rockbox.ipod`. nil
+    /// for one that was added beside the live one.
     public let builtFrom: UUID?
     public let builtFromImageSHA256: String?
     public let files: [File]

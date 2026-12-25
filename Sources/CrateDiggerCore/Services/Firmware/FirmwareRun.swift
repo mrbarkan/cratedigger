@@ -135,7 +135,7 @@ public final class FirmwareRunToken: @unchecked Sendable {
 /// anything on the iPod until that is done. The folders tell what state the
 /// iPod is in; this adds what was being done, and which of them was to go live.
 public struct FirmwareRunRecord: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case update, switchTo, putBack }
+    public enum Kind: String, Codable, Sendable { case update, switchTo, putBack, add }
 
     public let volumeUUID: String
     public let startedAt: Date
@@ -144,7 +144,8 @@ public struct FirmwareRunRecord: Codable, Equatable, Sendable {
     public let copy: String?
     /// The renames have begun. Until then a new folder is being built.
     public let isSwitching: Bool
-    /// The folder that is to become `.rockbox`.
+    /// The folder that is to become `.rockbox`. After an `add`, which makes
+    /// none live, the one that is to be parked.
     public let goesLive: String
     /// What the live folder is to be called; nil when there is none, or when
     /// it is not known yet.
@@ -213,6 +214,23 @@ public struct FirmwareRunReport: Equatable, Sendable {
         self.notes = notes
         self.wasWithoutLive = wasWithoutLive
         self.removable = removable
+    }
+}
+
+/// What adding a firmware beside the live one leaves.
+public struct FirmwareAddReport: Equatable, Sendable {
+    /// Where it is parked.
+    public let folderName: String
+    /// As in `FirmwareRunReport`.
+    public let title, build: String
+    /// Sentences for the owner.
+    public let notes: [String]
+
+    public init(folderName: String, title: String, build: String, notes: [String]) {
+        self.folderName = folderName
+        self.title = title
+        self.build = build
+        self.notes = notes
     }
 }
 

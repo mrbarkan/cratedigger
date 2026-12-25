@@ -1,4 +1,5 @@
-import Foundation
+import CryptoKit
+import XCTest
 @testable import CrateDiggerCore
 
 /// Shared by the firmware tests: the three release answers (cut to the fields
@@ -19,6 +20,64 @@ enum FirmwareFixtures {
         FirmwareRelease(sourceID: sourceID, title: "Latest build", tag: tag, notes: "", assetName: "rockbox.zip",
                         assetURL: URL(string: "https://github.com/a/b/releases/download/latest/rockbox.zip")!,
                         size: size, sha256: sha256, fileDate: ISO8601DateFormatter().date(from: fileDate)!)
+    }
+
+    /// Real packages, when they are at hand: `CRATEDIGGER_FIRMWARE_ZIPS` names a
+    /// folder with one for each source in it, such as `rockpod/<name>.zip`.
+    static func realZips() throws -> [(sourceID: String, url: URL)] {
+        let named = ProcessInfo.processInfo.environment["CRATEDIGGER_FIRMWARE_ZIPS"] ?? ""
+        guard !named.isEmpty else { throw XCTSkip("CRATEDIGGER_FIRMWARE_ZIPS names no folder of packages") }
+        let root = URL(fileURLWithPath: named, isDirectory: true)
+        let found = FirmwareCatalogue.sources.flatMap { source in
+            let folder = root.appendingPathComponent(source.id, isDirectory: true)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            return names.filter { $0.hasSuffix(".zip") }.sorted().map { (source.id, folder.appendingPathComponent($0)) }
+        }
+        return try XCTUnwrap(found.isEmpty ? nil : found, "\(named) holds no package")
+    }
+
+    /// Adds each real package to the iPod at `root` and compares what is there
+    /// then with the zip, and all else with what was there.
+    static func addRealZips(to root: URL, with installer: () -> FirmwareInstaller,
+                            copies: () -> [FirmwareCopy]) throws {
+        func tree(_ folder: URL) throws -> FirmwareTree {
+            try FirmwareTree.read(folder: folder).hashed(folder: folder, checkpoint: {})
+        }
+        for (sourceID, url) in try realZips() {
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let zip = try FirmwareZip(data: data)
+            let package = try FirmwarePackage(zip: zip, target: "ipodvideo")
+            let names = try FileManager.default.contentsOfDirectory(atPath: root.path).filter {
+                FirmwareInstallFinder.type(root.appendingPathComponent($0)) == .typeDirectory && !$0.hasPrefix(".fsevents")
+            }
+            let before = try names.map { ($0, try tree(root.appendingPathComponent($0))) }
+            let start = Date()
+            let hash = try DeviceFileIO.sha256(of: url)
+
+            let report = try installer().add(package: package, zip: zip, sourceID: sourceID, packageSHA256: hash)
+
+            print("real package: \(report.folderName), \(report.title) \(report.build), \(package.files.count) files, "
+                  + String(format: "%.1f s", Date().timeIntervalSince(start)))
+            XCTAssertEqual(report.title, source(sourceID).name)
+            XCTAssertEqual(report.notes, [])
+            for (name, was) in before {
+                let now = try tree(root.appendingPathComponent(name))
+                XCTAssertTrue(now.hasSameListing(as: was), name)
+                XCTAssertEqual(now.differences(from: was), [], name)
+            }
+            let added = root.appendingPathComponent(report.folderName)
+            let found = try tree(added)
+            var expected = try Dictionary(uniqueKeysWithValues: package.files.map {
+                ($0.path, SHA256.hash(data: try zip.contents(of: $0.entry)).hexString)
+            })
+            expected["database.ignore"] = expected["database.ignore"] ?? SHA256.hash(data: Data()).hexString
+            XCTAssertEqual(found.files.filter { $0.path != FirmwareReceipt.fileName }
+                .reduce(into: [:]) { $0[$1.path] = $1.sha256 }, expected)
+            XCTAssertEqual(found.files.count, expected.count + 1)
+            let copy = copies().first { $0.info.parkedAs == report.folderName }
+            XCTAssertTrue(try FirmwareFolderCheck.check(folder: added, target: "ipodvideo", copy: try XCTUnwrap(copy),
+                                                        checkpoint: {}).isProven)
+        }
     }
 
     /// The header of a `.codec` file; "RCOD" is a decoder, "RENC" an encoder.

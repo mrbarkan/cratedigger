@@ -20,6 +20,8 @@ enum FirmwareCut: String, CaseIterable {
 /// A run to be cut off, and the state it starts from.
 struct FirmwareCutScenario {
     let name: String
+    /// The run may not touch what is live, nor anything that is parked.
+    var onlyAdds = false
     let prepare: (FirmwareRig) throws -> Void
     let run: (FirmwareCutBench, FirmwareInstaller) throws -> Void
 
@@ -89,13 +91,21 @@ struct FirmwareCutScenario {
         try rig.ipod.addFirmware(ready)
         try FileManager.default.removeItem(at: rig.url("\(live)/rockbox.ipod"))
     }, run: putBackTheFirst)
+    static let add = FirmwareCutScenario(name: "add", onlyAdds: true, prepare: updated) { try $0.add($1) }
+    /// Also with a parked folder that has the name it would get.
+    static let addAgain = FirmwareCutScenario(name: "add over leftovers", onlyAdds: true, prepare: { rig in
+        try rig.ipod.addFirmware(ready)
+        try rig.ipod.addFirmware(".rockbox-cd-rockpod-20260801")
+        for folder in ["new", "trash"] { try rig.ipod.addFile(".rockbox-cd-\(folder)/docs/a", Data("a".utf8)) }
+    }) { try $0.add($1) }
     /// On another Mac than the one that parked it, which has no copy yet.
     static let remove = FirmwareCutScenario(name: "remove", prepare: { rig in
         try updated(rig)
         try FileManager.default.removeItem(at: rig.copies.root)
     }) { try $1.remove(folderName: nov) }
 
-    static let all = [update, updateAgain, updateAfterGoingBack, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged, remove]
+    static let all = [update, updateAgain, updateAfterGoingBack, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged,
+                      add, addAgain, remove]
 }
 
 /// An iPod and a Mac on which one run is cut off or one button is pressed:
@@ -124,7 +134,7 @@ final class FirmwareCutBench {
 
     /// One thing the owner can press, with what it is pressed for.
     enum Button: Equatable {
-        case removeUnfinished, startAgain, switchTo(String), putBack(copy: String)
+        case removeUnfinished, startAgain, tryAgain, switchTo(String), putBack(copy: String)
     }
 
     let root, mac: URL
@@ -187,6 +197,11 @@ final class FirmwareCutBench {
     func update(_ installer: FirmwareInstaller) throws {
         _ = try installer.update(package: rig.package, zip: rig.zip, release: rig.release, themes: [],
                                  keepsDefaults: true)
+    }
+
+    func add(_ installer: FirmwareInstaller) throws {
+        _ = try installer.add(package: rig.otherPackage, zip: rig.otherZip, sourceID: "rockpod",
+                              packageSHA256: FirmwareRig.otherHash)
     }
 
     /// Runs `body` to its end and notes its steps.
@@ -291,6 +306,7 @@ final class FirmwareCutBench {
             switch offer {
             case .removeUnfinished, .finishRemoving: return [.removeUnfinished]
             case .startAgain: return [.startAgain]
+            case .tryAgain: return [.tryAgain]
             case .putBackAgain(let copy): return copyButtons().filter { $0 == .putBack(copy: copy) }
             case .finish(let name), .putBack(let name): return [.switchTo(name)]
             case .choose(let names): return names.map(Button.switchTo)
@@ -310,6 +326,7 @@ final class FirmwareCutBench {
         switch button {
         case .removeUnfinished: try installer.removeUnfinished()
         case .startAgain: try update(installer)
+        case .tryAgain: try add(installer)
         case .switchTo(let name):
             do {
                 _ = try installer.switchTo(folderName: name)
@@ -344,8 +361,17 @@ final class FirmwareCutBench {
 
     /// Everything else, with the dates of its files.
     func outside() throws -> [String: String] {
+        try dated { !$0.hasPrefix(".rockbox") || $0 == ".rockbox_backup" }
+    }
+
+    /// The live folder and the parked ones, with the dates of their files.
+    func installs() throws -> [String: String] {
+        try dated { FirmwareFolderName($0).map { $0 == .live || $0.isParked } ?? false }
+    }
+
+    private func dated(_ isWanted: (String) -> Bool) throws -> [String: String] {
         var result: [String: String] = [:]
-        for name in try Self.names(root) where !name.hasPrefix(".rockbox") || name == ".rockbox_backup" {
+        for name in try Self.names(root) where isWanted(name) {
             let folder = root.appendingPathComponent(name)
             let tree = try FirmwareTree.read(folder: folder).hashed(folder: folder, checkpoint: {})
             result[name] = "folder"

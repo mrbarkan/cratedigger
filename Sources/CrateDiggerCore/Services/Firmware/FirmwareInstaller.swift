@@ -5,8 +5,9 @@ import Foundation
 /// (rule F1 of the firmware design), always because the owner pressed for it.
 ///
 /// A new firmware folder is built beside the live one, read back from the disk
-/// after a new mount, and only then takes its place with two renames. The live
-/// folder is copied to the Mac before and stays whole under another name, and
+/// after a new mount, and only then takes its place with two renames, or, when
+/// it is another firmware, a name of its own beside it. A live folder that is
+/// replaced is copied to the Mac before and stays whole under another name, and
 /// nothing is ever written into it. So up to the renames an error, a stop or a
 /// pulled cable leaves the iPod with the firmware it had, and at worst a folder
 /// of ours beside it, which `FirmwareSituation` finds.
@@ -83,10 +84,7 @@ public final class FirmwareInstaller: Sendable {
                        themes: [FirmwareTheme], keepsDefaults: Bool) throws -> FirmwareRunReport {
         try sayingWhenTheIPodWent {
             let iPod = try lookAtTheIPod()
-            guard let live = iPod.live else { throw FirmwareInstallError.noFirmware(device: deviceName) }
-            guard live.hasImage else { throw FirmwareFolderProblem.noImage }
-            // It may not start, and then `-ready` may be the only one that does.
-            guard live.starts else { throw FirmwareTreeError.unreadable([FirmwareTree.image]) }
+            let live = try liveThatStarts(on: iPod)
             guard live.install.sourceID == release.sourceID else { throw FirmwareInstallError.otherFirmware }
             let changed = FirmwareCatalogue.source(id: release.sourceID)?.changedDefaults ?? []
             let defaults = keepsDefaults ? changed : []
@@ -119,6 +117,49 @@ public final class FirmwareInstaller: Sendable {
                 try build(plan, from: supplies, receipt: receipt, goesOn: false)
                 return try swap(.update, incoming: .ready, with: live, saved: saved, in: iPod, notes: plan.notes)
             }
+        }
+    }
+
+    /// Try Another: builds the package beside the live firmware, without a file
+    /// of the owner's, reads it back and parks it. Nothing goes live, and the
+    /// live folder is not even copied. `sourceID` and `packageSHA256` are nil
+    /// when they are not known. Also Try Again: what an unfinished run left is
+    /// removed first.
+    ///
+    /// Once the folder is parked the work is done. The Mac gets a copy of it
+    /// too, which says what the folder has to hold when it is switched to. When
+    /// that fails, or is stopped, the report says so.
+    public func add(package: FirmwarePackage, zip: FirmwareZip, sourceID: String?,
+                    packageSHA256: String?) throws -> FirmwareAddReport {
+        try sayingWhenTheIPodWent {
+            let iPod = try lookAtTheIPod()
+            _ = try liveThatStarts(on: iPod)
+            let hash = packageSHA256?.lowercased()
+            if let hash, let there = iPod.folders.first(where: {
+                $0.name.isParked && $0.install.receipt?.packageSHA256?.lowercased() == hash
+            }) { throw FirmwareInstallError.alreadyThere(there.name.name) }
+
+            enter(.preparing)
+            let plan = try FirmwareInstallPlan.fresh(package)
+            let sizes = plan.items.map(\.size)
+            try needRoomOnTheMac(for: sizes.reduce(0, +))
+            try removeLeftovers(besidesALiveOne: true)
+            try needRoomOnTheIPod(sizes: sizes, folders: plan.folders.count)
+
+            let supplies = Supplies(copy: nil, package: package, zip: zip)
+            let brought = try supplies.brought(by: plan)
+            let receipt = FirmwareReceipt(
+                installID: UUID(), sourceID: sourceID, build: package.build.version, packageSHA256: hash,
+                imageSHA256: imageHash(of: brought), builtFrom: nil, builtFromImageSHA256: nil, files: brought)
+            let built = try build(plan, from: supplies, receipt: receipt, goesOn: false)
+            let added = try park(imageSHA256: receipt.imageSHA256)
+
+            let now = OnTheIPod(folders: iPod.folders.filter { $0.name != .ready } + [added], notes: iPod.notes)
+            let note = noteAfterCopying(added, in: now, expecting: built)
+            tidyPackages(stillThere: now.folders)
+            return FirmwareAddReport(folderName: added.name.name, title: added.install.title,
+                                     build: FirmwareText.buildText(added.install) ?? "",
+                                     notes: now.notes + [note].compactMap { $0 })
         }
     }
 
@@ -336,6 +377,15 @@ public final class FirmwareInstaller: Sendable {
         return OnTheIPod(folders: folders, notes: notes)
     }
 
+    /// For a run that builds beside the live one: that one has to work.
+    private func liveThatStarts(on iPod: OnTheIPod) throws -> Folder {
+        guard let live = iPod.live else { throw FirmwareInstallError.noFirmware(device: deviceName) }
+        guard live.hasImage else { throw FirmwareFolderProblem.noImage }
+        // It may not start, and then `-ready` may be the only one that does.
+        guard live.starts else { throw FirmwareTreeError.unreadable([FirmwareTree.image]) }
+        return live
+    }
+
     private func list(_ folder: URL) throws -> FirmwareTree {
         try FirmwareTree.read(folder: folder, isCancelled: { (try? token.checkpoint()) == nil })
     }
@@ -360,9 +410,7 @@ public final class FirmwareInstaller: Sendable {
         enter(.backingUp, 0)
         let url = try at(folder.name, under: try volume.root()).url
         let listed = try list(url)
-        if let free = freeOnMac(copies.root), free < listed.bytes + Self.marginOnTheMac {
-            throw FirmwareInstallError.noRoomOnMac(missing: listed.bytes + Self.marginOnTheMac - free)
-        }
+        try needRoomOnTheMac(for: listed.bytes)
         let build = folder.install.firmware.build
         let about = FirmwareCopy.About(
             volumeUUID: volume.uuid, deviceName: deviceName, title: folder.install.title,
@@ -386,24 +434,51 @@ public final class FirmwareInstaller: Sendable {
         }
     }
 
+    /// The copy of a folder that was just built and parked. It has to be what
+    /// was built, or it would vouch for something else. Gives a sentence for
+    /// the owner when there is none: the folder on the iPod is good without it.
+    private func noteAfterCopying(_ folder: Folder, in iPod: OnTheIPod, expecting built: FirmwareTree) -> String? {
+        do {
+            let saved = try startingOverOnce { try backUp(folder, in: iPod) }
+            let wrong = saved.info.tree.differences(from: built)
+            guard wrong.isEmpty else {
+                try copies.remove(saved)
+                throw FirmwareCopyError.mismatch(wrong)
+            }
+            try noteOnTheCopy(saved, parkedAs: folder.name)
+            return nil
+        } catch {
+            AppLog.library.warning("Firmware: no copy of the new folder: \(error.localizedDescription, privacy: .private)")
+            let missing = "\(FirmwareText.name(of: folder.install)) is complete on \(deviceName), but this Mac has no "
+                + "copy of it yet."
+            return error is CancellationError ? missing : missing + " " + error.localizedDescription
+        }
+    }
+
     // MARK: - Steps 2 and 3: a new folder, built and read back
 
-    /// Where the bytes of a new folder come from, all of it on the Mac.
+    /// Where the bytes of a new folder come from, all of it on the Mac: a copy
+    /// that is put back, a package that is added, or for an update both.
     private struct Supplies {
-        let copy: FirmwareCopy
+        let copy: FirmwareCopy?
         let package: FirmwarePackage?
         let zip: FirmwareZip?
         let themes: [FirmwareTheme]
         /// The copy's files by the exact bytes of their names.
         private let listed: [Data: FirmwareTree.File]
 
-        init(copy: FirmwareCopy, package: FirmwarePackage? = nil, zip: FirmwareZip? = nil,
+        init(copy: FirmwareCopy?, package: FirmwarePackage? = nil, zip: FirmwareZip? = nil,
              themes: [FirmwareTheme] = []) {
             self.copy = copy
             self.package = package
             self.zip = zip
             self.themes = themes
-            listed = Dictionary(copy.info.tree.files.map { (Data($0.path.utf8), $0) }) { first, _ in first }
+            listed = Dictionary((copy?.info.tree.files ?? []).map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        }
+
+        var kind: FirmwareRunRecord.Kind {
+            if package == nil { return .putBack }
+            return copy == nil ? .add : .update
         }
 
         func file(_ path: String) throws -> FirmwareTree.File {
@@ -481,15 +556,16 @@ public final class FirmwareInstaller: Sendable {
     }
 
     /// Writes `-new`, reads all of it back from the disk after a new mount, and
-    /// only when it is exactly what was planned calls it `-ready`.
+    /// only when it is exactly what was planned calls it `-ready`. Gives what
+    /// the folder holds.
     ///
     /// `goesOn`: there is no firmware that starts, so the iPod is in Apple's
     /// disk mode, which may stop answering. Then what an earlier run wrote of
     /// the same copy stays, and what reads back wrong is written once more.
+    @discardableResult
     private func build(_ plan: FirmwareInstallPlan, from supplies: Supplies, receipt: FirmwareReceipt,
-                       goesOn: Bool) throws {
+                       goesOn: Bool) throws -> FirmwareTree {
         enter(.preparing, 0)
-        let isPuttingBack = supplies.package == nil
         // `database.ignore` first, so that the player never scans half a folder
         // for music. The receipt and `rockbox.ipod` last: without those it is
         // no install.
@@ -508,10 +584,11 @@ public final class FirmwareInstaller: Sendable {
 
         var root = try volume.root()
         for path in plan.folders + items.map(\.path) { _ = try at(.new, path, under: root) }
-        try note(isPuttingBack ? .putBack : .update, copy: isPuttingBack ? supplies.copy : nil, isSwitching: false,
+        try note(supplies.kind, copy: supplies.kind == .putBack ? supplies.copy : nil, isSwitching: false,
                  goesLive: .ready, parking: nil)
 
-        let begun = goesOn ? try unfinishedFolder(of: supplies.copy, under: root) : nil
+        let copyToGoOnWith = goesOn ? supplies.copy : nil
+        let begun = try copyToGoOnWith.flatMap { try unfinishedFolder(of: $0, under: root) }
         if begun == nil {
             try removeLeftovers([.trash, .new] + (goesOn ? [] : [.ready]))
         }
@@ -521,7 +598,9 @@ public final class FirmwareInstaller: Sendable {
 
         if begun == nil {
             try makeFolder(try at(.new, under: root))
-            if goesOn { try writeFile(try at(.new, Self.marker, under: root), Data(supplies.copy.info.folderName.utf8)) }
+            if let copyToGoOnWith {
+                try writeFile(try at(.new, Self.marker, under: root), Data(copyToGoOnWith.info.folderName.utf8))
+            }
         }
         var done: Int64 = 0
         let total = missing.reduce(0) { $0 + $1.size }
@@ -563,6 +642,32 @@ public final class FirmwareInstaller: Sendable {
         // An older `-ready` was the only other hope until now.
         if goesOn { try removeLeftovers([.trash, .ready]) }
         try renameFolder(.new, to: .ready, under: root)
+        return expected
+    }
+
+    /// Gives `-ready` a free name of its own beside the live one.
+    private func park(imageSHA256: String) throws -> Folder {
+        let root = try volume.root()
+        guard let install = FirmwareInstallFinder.describe(folderNamed: FirmwareFolderName.ready.name, volumeRoot: root)
+        else { throw FirmwareInstallError.notAnInstall(FirmwareFolderName.ready.name) }
+        let name = try freeName(for: install, under: root)
+        // An older copy is of a folder that had this name before.
+        try noteOnTheCopy(nil, parkedAs: name)
+        do {
+            try renameFolder(.ready, to: name, under: root)
+        } catch {
+            // A rename can report an error and be made all the same.
+            func isThere(_ name: FirmwareFolderName) -> Bool? {
+                try? DeviceFileIO.isThere(at(name, under: volume.root()).url)
+            }
+            guard isThere(name) == true, isThere(.ready) == false else { throw error }
+        }
+        try flushDisk()
+        records.close(volumeUUID: volume.uuid)
+        AppLog.library.info("Firmware: another one was added")
+        guard let parked = FirmwareInstallFinder.describe(folderNamed: name.name, volumeRoot: try volume.root())
+        else { throw FirmwareInstallError.notAnInstall(name.name) }
+        return Folder(name: name, install: parked, imageSHA256: imageSHA256)
     }
 
     /// What is in `-new`, when it was begun from this very copy. One that
@@ -616,10 +721,11 @@ public final class FirmwareInstaller: Sendable {
             return try writeFile(place, try supplies.contents(of: item.origin) ?? Data(), wrote: wrote)
         }
         let file = try supplies.file(path)
+        guard let copy = supplies.copy else { throw supplies.damaged(path) }
         let isImage = FirmwareTree.key(item.path) == FirmwareTree.image
         var hash = ""
         try writeFile(place, modified: isImage ? nil : file.modified) { write in
-            hash = try FirmwareTree.readFile(supplies.copy.firmwareFolder.appendingPathComponent(path),
+            hash = try FirmwareTree.readFile(copy.firmwareFolder.appendingPathComponent(path),
                                              checkpoint: token.checkpoint) {
                 try write($0)
                 wrote(Int64($0.count))
@@ -846,6 +952,12 @@ public final class FirmwareInstaller: Sendable {
     }
 
     // MARK: - Room
+
+    private func needRoomOnTheMac(for bytes: Int64) throws {
+        if let free = freeOnMac(copies.root), free < bytes + Self.marginOnTheMac {
+            throw FirmwareInstallError.noRoomOnMac(missing: bytes + Self.marginOnTheMac - free)
+        }
+    }
 
     private func needRoomOnTheIPod(sizes: [Int64], folders: Int) throws {
         let needed = FirmwareTree.room(sizes: sizes, folders: folders, clusterSize: try volume.clusterSize())

@@ -175,6 +175,22 @@ public struct FirmwareInstallPlan: Sendable {
                                  + "with the previous one."] : [])
     }
 
+    /// Try Another: the package alone, with nothing of the owner's, who may
+    /// have settings this firmware does not understand. Throws when the package
+    /// has a folder where `database.ignore` has to be.
+    public static func fresh(_ package: FirmwarePackage) throws -> FirmwareInstallPlan {
+        var builder = Builder()
+        for folder in package.folders { _ = try builder.addFolder(folder) }
+        for (index, file) in package.files.enumerated() {
+            try builder.add(file.path, size: Int64(file.entry.size), origin: .package(index))
+        }
+        guard builder.folders[ignoreMarker] == nil else { throw FirmwarePackageError.unsafeName(ignoreMarker) }
+        if builder.items[ignoreMarker] == nil {
+            try builder.add(ignoreMarker, size: 0, origin: .text(Data()))
+        }
+        return builder.plan(addedDefaults: [], notes: [])
+    }
+
     /// Put Back a Copy: the folder as it was, without its receipt, which the
     /// installer writes anew.
     public static func copy(_ tree: FirmwareTree) -> FirmwareInstallPlan {

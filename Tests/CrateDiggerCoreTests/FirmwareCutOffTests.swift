@@ -37,18 +37,22 @@ final class FirmwareCutOffTests: XCTestCase {
     }
 }
 
-/// The same for 12 cuts on FAT32 disks that are really unmounted and checked.
+/// The same for 16 cuts on FAT32 disks that are really unmounted and checked.
 /// Four disks at a time: each run checks its disk and mounts it anew. A pulled
 /// cable is an unmount here, so what macOS had not yet written is not lost.
 final class FirmwareCutOffSandboxTests: FirmwareSandboxTestCase {
-    func testTwelveCutsOnFAT() throws {
+    func testSixteenCutsOnFAT() throws {
         let place = try Place()
         /// A step counted from the start, or from the end when negative.
         let cuts: [[(FirmwareCutScenario, Int, FirmwareCut)]] = [
-            [(.update, 1, .pulled), (.update, -4, .pulledThoughMade), (.putBackWithoutLive, 20, .pulled)],
-            [(.update, 25, .pulled), (.goBack, -2, .pulled), (.putBack, -2, .failsThoughMade)],
-            [(.update, -6, .pulledThoughMade), (.goBack, -4, .pulledThoughMade), (.putBackWithoutLive, -6, .pulled)],
-            [(.update, -2, .fails), (.putBack, 30, .pulledThoughMade), (.putBackWithoutLive, -2, .pulledThoughMade)],
+            [(.update, 1, .pulled), (.update, -4, .pulledThoughMade), (.putBackWithoutLive, 20, .pulled),
+             (.add, 12, .pulled)],
+            [(.update, 25, .pulled), (.goBack, -2, .pulled), (.putBack, -2, .failsThoughMade),
+             (.add, -2, .pulledThoughMade)],
+            [(.update, -6, .pulledThoughMade), (.goBack, -4, .pulledThoughMade), (.putBackWithoutLive, -6, .pulled),
+             (.add, -1, .pulled)],
+            [(.update, -2, .fails), (.putBack, 30, .pulledThoughMade), (.putBackWithoutLive, -2, .pulledThoughMade),
+             (.addAgain, -3, .pulledThoughMade)],
         ]
         let images = try cuts.map { _ in try image(megabytes: 128) }
 
@@ -72,7 +76,7 @@ final class FirmwareCutOffSandboxTests: FirmwareSandboxTestCase {
                 }
             }
         }
-        print("12 cuts, \(found.count) buttons pressed")
+        print("16 cuts, \(found.count) buttons pressed")
         XCTAssertEqual(found.problems.count, 0, found.problems.sorted().prefix(12).joined(separator: "\n"))
         for image in images { try assertOurs(image.mountPoint, image: image.folder.appendingPathComponent("fat.dmg")) }
     }
@@ -182,19 +186,22 @@ private final class FirmwareCutStart {
         let cut = "\(scenario.name), step \(n) \(steps[n]), \(how.rawValue)"
         var problems: [String] = []
         try bench.fill(root: rig.ipod.root, mac: rig.mac)
-        let outside = try bench.outside()
+        let outside = try bench.outside(), installs = scenario.onlyAdds ? try bench.installs() : [:]
 
         let error = try bench.cut(at: n, how, like: reference) { try scenario.run(bench, $0) }
 
         if bench.steps.count <= n || bench.steps[n] != steps[n] { problems.append("another step was cut") }
-        problems += try whatIsWrong(on: bench, outside: outside)
+        problems += try whatIsWrong(on: bench, outside: outside, installs: installs)
         let now = try bench.folders()[Self.live]
         switch error {
         case nil:
             // The last rename reported an error and was made: the switch is done.
             if case .rename(_, to: Self.live) = steps[n], how == .failsThoughMade, now != nil, now != live { break }
+            // The same of the one that gives a new firmware its own name.
+            if scenario.onlyAdds, case .rename(".rockbox-cd-ready", to: let name) = steps[n], how == .failsThoughMade,
+               FirmwareFolderName(name)?.isParked == true, try bench.folders()[name] != nil { break }
             problems.append("the run ended as if all were well")
-        case FirmwareInstallError.unconfirmed?: break
+        case FirmwareInstallError.unconfirmed? where !scenario.onlyAdds: break
         case FirmwareInstallError.withoutFirmware?:
             if now != nil { problems.append("the error says there is no firmware, and there is") }
         case let error?:
@@ -208,6 +215,9 @@ private final class FirmwareCutStart {
         if !how.isPulled, live != nil, now == nil {
             problems.append("an iPod that answers was left without a firmware")
         }
+        // Start Again would replace the live one, which this run was not about.
+        if scenario.onlyAdds, bench.steps.contains(.makeFolder(".rockbox-cd-new")),
+           try bench.situation().offers.contains(.startAgain) { problems.append("an update is offered") }
         problems = problems.map { "\(cut): \($0)" }
 
         guard isNew(try state(of: bench)) else { return (0, problems) }
@@ -219,10 +229,10 @@ private final class FirmwareCutStart {
         if buttons.isEmpty, now == nil, live == nil { buttons = bench.copyButtons() }
         for (index, button) in buttons.enumerated() {
             if index > 0 { try bench.fill(root: keptRoot, mac: keptMac) }
-            problems += try afterPressing(button, on: bench, outside: outside).map { "\(cut), then \(button): \($0)" }
+            problems += try afterPressing(button, on: bench, outside: outside, installs: installs).map { "\(cut), then \(button): \($0)" }
         }
         if buttons.isEmpty {
-            problems += try whatIsWrong(on: bench, outside: outside, isOver: true)
+            problems += try whatIsWrong(on: bench, outside: outside, installs: installs, isOver: true)
                 .map { "\(cut), nothing offered: \($0)" }
         }
         if case .faulty(let faults) = try bench.volume.checkDisk() { problems.append("\(cut): disk faults: \(faults)") }
@@ -250,10 +260,12 @@ private final class FirmwareCutStart {
 
     /// Presses a button, and then the first one offered until none is.
     private func afterPressing(_ button: FirmwareCutBench.Button, on bench: FirmwareCutBench,
-                               outside: [String: String]) throws -> [String] {
+                               outside: [String: String], installs: [String: String]) throws -> [String] {
+        var installs = installs
         var next: FirmwareCutBench.Button? = button
         var pressed = 0
         while let button = next, pressed < 4 {
+            if button == .startAgain { installs = [:] } // an update, which does replace the live one
             do { try bench.press(button) } catch { return ["\(button) ended with \(error)"] }
             if case .putBack(let name) = button {
                 let copy = bench.copies.copies(volumeUUID: bench.volume.uuid).first { $0.info.folderName == name }
@@ -264,17 +276,21 @@ private final class FirmwareCutStart {
             pressed += 1
             next = try bench.buttons().first
         }
-        return try whatIsWrong(on: bench, outside: outside, isOver: true)
+        return try whatIsWrong(on: bench, outside: outside, installs: installs, isOver: true)
     }
 
+    /// `installs` are those that have to be as they were, dates and all.
     /// `isOver`: nothing may be left to do either.
-    private func whatIsWrong(on bench: FirmwareCutBench, outside: [String: String],
+    private func whatIsWrong(on bench: FirmwareCutBench, outside: [String: String], installs: [String: String],
                              isOver: Bool = false) throws -> [String] {
         var wrong: [String] = []
         let found = try bench.folders()
         let copies = bench.copies.copies(volumeUUID: bench.volume.uuid)
 
         if try bench.outside() != outside { wrong.append("something outside the firmware folders changed") }
+        if try installs != bench.installs().filter({ installs[$0.key] != nil }) {
+            wrong.append("an install that was there changed")
+        }
         for (name, contents) in found where name != ".rockbox-cd-new" && name != ".rockbox-cd-trash" {
             if !complete.contains(Self.essential(contents)) { wrong.append("\(name) is not a complete install") }
         }

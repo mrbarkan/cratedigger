@@ -41,6 +41,14 @@ final class FirmwareFinishStepTests: XCTestCase {
                [("Remove the Unfinished One", .run(.removeUnfinished))])
     }
 
+    /// Never as an update of the firmware in use.
+    func testAnUnfinishedAddCanBeRemoved() {
+        let record = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .add, isSwitching: false,
+                                       goesLive: ready, livesOnAs: nil)
+        assert(steps(.init(hasLive: true, hasNew: true), record: record),
+               [("Remove the Unfinished One", .run(.removeUnfinished))])
+    }
+
     func testWithoutAFirmwareInPlace() {
         let record = FirmwareRunRecord(volumeUUID: "UUID-1", startedAt: Date(), kind: .update, goesLive: ready,
                                        livesOnAs: nov)
