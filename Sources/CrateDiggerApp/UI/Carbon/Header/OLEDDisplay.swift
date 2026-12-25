@@ -1133,7 +1133,8 @@ private struct OLEDProgressLine: View {
 
 /// The scan / sync / cd / devices path ticker (dsp-ticker): a prefix label + a
 /// breadcrumb path (leaf lit) + optional trailing meta, above the cell rail.
-private struct DSPTicker: View {
+/// Internal rather than private so that a test can render it.
+struct DSPTicker: View {
     let prefix: String
     let path: AttributedString
     var meta: String? = nil
@@ -1152,6 +1153,9 @@ private struct DSPTicker: View {
             Text(path)
                 .font(CarbonFont.mono(10))
                 .tracking(0.4)
+                // For the parts without a colour of their own: the window's
+                // text colour is dark in the light appearance, the glass is not.
+                .foregroundStyle(oledFGo(0.85))
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
