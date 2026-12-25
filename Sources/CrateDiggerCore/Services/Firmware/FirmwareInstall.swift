@@ -37,6 +37,21 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
         sourceID.flatMap(FirmwareCatalogue.source(id:))?.name ?? "Unknown Rockbox build"
     }
 
+    /// Two builds of one known maker. Two whose maker nobody knows can be
+    /// anything.
+    func isSameFirmware(as other: FirmwareInstall) -> Bool { sourceID != nil && sourceID == other.sourceID }
+
+    /// It was added and has not run yet: the copy that was made of the folder
+    /// when it was parked holds nothing but what its package brought, and a
+    /// firmware writes files of its own as soon as it runs.
+    func isUnused(copies: [FirmwareCopy]) -> Bool {
+        guard !isLive, let receipt, let copy = copies.first(where: { $0.info.parkedAs == folderName }),
+              copy.info.installID == receipt.installID else { return false }
+        let brought = Set(receipt.files.map { FirmwareTree.key($0.path) })
+            .union([FirmwareReceipt.fileName, FirmwareInstallPlan.ignoreMarker])
+        return copy.info.tree.files.allSatisfy { brought.contains(FirmwareTree.key($0.path)) }
+    }
+
     /// Where to look for a newer build: nil when the maker is unknown or has
     /// no file for this model. Its files are in the order that suits this install.
     public var updateSource: FirmwareSource? {

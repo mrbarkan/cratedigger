@@ -281,7 +281,7 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
             return "The disk of \(device) has a fault, often from a pulled cable. "
                 + "Repair it with First Aid in Disk Utility, then try again."
         case let .noRoom(device, missing):
-            return "\(device) needs \(size(missing)) more for a second copy of the firmware. "
+            return "\(device) needs \(size(missing)) more for this firmware. "
                 + "Remove an older firmware or some music, then try again."
         case .noRoomOnMac(let missing):
             return "This Mac needs \(size(missing)) more for a full copy of the firmware. "
@@ -312,8 +312,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
             return "What was written does not match. Try another cable or port."
         case .noRecord(let reason):
             return "CrateDigger could not note on this Mac what it was about to do. \(reason)"
-        case .alreadyThere(let name):
-            return "This firmware is on the iPod already, in \(name). Switch to that one, "
+        case .alreadyThere:
+            return "This firmware is on the iPod already. Press Switch To… beside it, "
                 + "or remove it first to put it there anew."
         case .changedTooMuch(let device):
             return "\(device) wrote too much since its firmware was copied to this Mac. "

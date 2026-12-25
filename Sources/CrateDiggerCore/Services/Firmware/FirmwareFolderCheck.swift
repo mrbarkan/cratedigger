@@ -10,28 +10,38 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
     case differsFromReceipt([String])
     case differsFromCopy([String])
 
-    public var errorDescription: String? {
-        let restore = "Put back a copy from this Mac instead."
+    /// What is wrong, without what to do about it.
+    var finding: String {
         switch self {
         case .noImage:
-            return "This firmware folder has no rockbox.ipod, so the iPod could not start it. \(restore)"
+            return "This firmware folder has no rockbox.ipod, so the iPod could not start it."
         case .damagedImage:
-            return "rockbox.ipod in this folder is damaged, so the iPod could not start it. \(restore)"
+            return "rockbox.ipod in this folder is damaged, so the iPod could not start it."
         case .otherModel(""):
-            return "This folder does not say which iPod its firmware is for. \(restore)"
+            return "This folder does not say which iPod its firmware is for."
         case .otherModel(let target):
-            let model = RockboxBuildInfo(target: target, version: nil).modelName
-            return "This firmware is for the \(model), not for this iPod. Choose another one."
+            return "This firmware is for the \(RockboxBuildInfo(target: target, version: nil).modelName), not for this iPod."
         case .decoders:
-            return "This folder's audio decoders are missing or do not match, so music would not play. \(restore)"
+            return "This folder's audio decoders are missing or do not match, so music would not play."
         case .unreadable(let paths):
-            return "\(FirmwareTree.named(paths)) in this folder could not be read, so it may not start. \(restore)"
+            return "\(FirmwareTree.named(paths)) in this folder could not be read, so it may not start."
         case .differsFromReceipt(let paths):
-            return "\(FirmwareTree.named(paths)) is not what CrateDigger installed. \(restore)"
+            return "\(FirmwareTree.named(paths)) is not what CrateDigger installed."
         case .differsFromCopy(let paths):
-            return "\(FirmwareTree.named(paths)) changed since CrateDigger copied this folder to the Mac. "
-                + "Put back that copy instead."
+            return "\(FirmwareTree.named(paths)) changed since CrateDigger copied this folder to the Mac."
         }
+    }
+
+    /// The folder is damaged, rather than of another iPod.
+    var isOfTheFolder: Bool {
+        if case .otherModel(let target) = self { return target.isEmpty }
+        return true
+    }
+
+    public var errorDescription: String? {
+        if !isOfTheFolder { return finding + " Choose another one." }
+        if case .differsFromCopy = self { return finding + " Put back that copy instead." }
+        return finding + " Put back a copy from this Mac instead."
     }
 }
 

@@ -220,6 +220,15 @@ extension LibraryViewModel {
                 return .removed(try installer.remove(folderName: folder, acceptsNoCopy: acceptsNoCopy))
             case .removeUnfinished:
                 return .removed(try installer.removeUnfinished())
+            case .add:
+                // The sheet offers it once it can hand over a package.
+                throw FirmwareFetchError.unreadable
+            case .prepareSwitch(let folder, let acceptsUnproven):
+                let isRunning = FirmwareUSB.sighting(volumeRoot: volumeRoot)?.isFirmware == true
+                return .prepared(try installer.prepareSwitch(folderName: folder, acceptsUnproven: acceptsUnproven,
+                                                             isFirmwareRunning: isRunning))
+            case .finishSwitch(let folder):
+                return .switched(try installer.finishSwitch(folderName: folder))
             }
         }
     }

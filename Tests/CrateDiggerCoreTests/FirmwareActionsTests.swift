@@ -204,12 +204,13 @@ extension FirmwareCopy {
     static func make(_ name: String = "IPOD PodBox 2026-11-13", source: String? = "podbox", title: String = "PodBox",
                      day: String? = "2026-11-13", build: String? = nil, image: String = "00", bytes: Int64 = 166_000_000,
                      createdAt: Date = Date(timeIntervalSince1970: 1_798_200_000),
-                     parkedAs: String? = nil) -> FirmwareCopy {
-        let file = FirmwareTree.File(path: "rockbox.ipod", size: bytes, modified: createdAt)
+                     parkedAs: String? = nil, installID: UUID? = nil,
+                     files: [String] = ["rockbox.ipod"]) -> FirmwareCopy {
+        let files = files.map { FirmwareTree.File(path: $0, size: bytes, modified: createdAt) }
         var info = FirmwareCopy.Info(
             folderName: name, volumeUUID: "UUID-1", deviceName: "IPOD", title: title, sourceID: source, build: build,
-            buildDay: day, installID: nil, imageSHA256: image, createdAt: createdAt, isFirst: true,
-            tree: FirmwareTree(files: [file], folders: []))
+            buildDay: day, installID: installID, imageSHA256: image, createdAt: createdAt, isFirst: true,
+            tree: FirmwareTree(files: files, folders: []))
         info.parkedAs = parkedAs
         return FirmwareCopy(folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true), info: info)
     }

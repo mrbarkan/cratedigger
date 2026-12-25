@@ -177,6 +177,7 @@ final class FirmwareScenario {
         case .asking: return "asking"
         case .running: return "running"
         case .question: return "question"
+        case .diskMode: return "diskmode"
         case .done: return "done"
         case .failed: return "failed"
         }
@@ -200,6 +201,7 @@ final class FirmwareScenario {
                          sheet.flow.isWithoutAnswer ? "no answer" : "", "busy \(model.isDeviceBusy)",
                          "playing \(model.nowPlayingTrack != nil)"]
             case .question(let question): parts = ["question", "\(question)"]
+            case .diskMode(let folder): parts = ["diskmode", folder]
             case .done(let ending):
                 parts = ["done", ending.title] + ending.lines + ending.notes + ["older \(ending.removable)"]
             case .failed(let problem): parts = ["failed", problem]

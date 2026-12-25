@@ -20,6 +20,8 @@ public enum FirmwareText {
             for install in alike {
                 if install.isLive {
                     marks[install.folderName] = "in use now"
+                } else if install.isUnused(copies: copies) {
+                    marks[install.folderName] = "not used yet"
                 } else if let copy = copies.first(where: { $0.info.parkedAs == install.folderName }) {
                     marks[install.folderName] = "used until "
                         + day(copy.info.createdAt, "d MMM yyyy, HH:mm", timeZone: timeZone)
@@ -94,25 +96,36 @@ public enum FirmwareText {
     /// For `FirmwareSituation.hasSwitched`; `live` is the one in place now.
     public static func hasSwitchedLine(_ live: FirmwareInstall) -> String {
         "The switch was made, though the iPod did not confirm it: \(installLine(live)) is in place now. "
-            + "Eject the iPod to start it."
+            + "Eject the iPod to start it. If it does not start by itself, hold Menu + Select until the logo shows."
     }
 
     /// Why a run of the installer ended, and in what state the firmware is.
     /// `removed` older ones went before it, in a row of removals.
-    public static func failure(_ error: Error, deviceName: String, removed: Int = 0) -> String {
-        let state = state(on: deviceName, removed: removed)
+    public static func failure(_ error: Error, deviceName: String, removed: Int = 0, of job: FirmwareJob? = nil) -> String {
+        // One that is gone or hangs is not there to be ejected.
+        let isLost = [.gone, .notMounted, .otherVolume, .noAnswer].contains(error as? FirmwareVolumeError)
+        let state = state(on: deviceName, removed: removed, of: isLost ? nil : job)
         switch error {
         case is CancellationError: return "Stopped. " + state
         // These say themselves what is in place.
         case FirmwareInstallError.withoutFirmware, FirmwareInstallError.unconfirmed, FirmwareInstallError.noFirmware:
             return error.localizedDescription
+        case let problem as FirmwareFolderProblem where job?.isToAnotherFirmware == true && problem.isOfTheFolder:
+            // Its copy can only be put back while that firmware is in use.
+            return problem.finding + " " + state + " To have that firmware again, remove the damaged one, add it anew "
+                + "with Try Another Firmware… and switch to it. After that its copy on this Mac can be put back."
         default:
             let reason = error.localizedDescription
             return reason + (reason.hasSuffix(".") ? " " : ". ") + state
         }
     }
 
-    static func state(on deviceName: String, removed: Int) -> String {
+    static func state(on deviceName: String, removed: Int, of job: FirmwareJob? = nil) -> String {
+        if case .finishSwitch = job {
+            // In Apple's disk mode it does not start by itself.
+            return unchanged(deviceName)
+                + " To start it as before, eject the iPod, then hold Menu + Select until the logo shows."
+        }
         guard removed > 0 else { return unchanged(deviceName) }
         return "\(removed) older firmware\(removed == 1 ? " was" : "s were") removed from \(deviceName) before that. "
             + "The one in use was not touched."

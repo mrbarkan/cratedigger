@@ -36,6 +36,27 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertEqual(FirmwareText.marks([install(), install("-260811", folder: old)], copies: copies), [:])
     }
 
+    /// Adding one makes a copy too, of a folder nobody has used.
+    func testAnInstallThatWasOnlyAddedWasNotUsedUntilThen() throws {
+        let rig = try FirmwareRig()
+        let added = try rig.add().folderName
+        func mark() throws -> String? {
+            let installs = FirmwareInstallFinder.installs(volumeRoot: rig.ipod.root)
+            let one = try XCTUnwrap(installs.first { $0.folderName == added })
+            // Another of the same name, as after Put Back a Copy.
+            let other = FirmwareInstall(folderName: added + "-2", firmware: one.firmware, receipt: nil, distribution: "RockPod")
+            return FirmwareText.marks([one, other], copies: rig.copies.copies(volumeUUID: rig.volume.uuid))[added]
+        }
+        XCTAssertEqual(try mark(), "not used yet")
+        // Used, and parked again under the name it had.
+        try rig.installer().prepareSwitch(folderName: added, isFirmwareRunning: true)
+        let podBox = try XCTUnwrap(try rig.installer().finishSwitch(folderName: added).parkedAs)
+        try rig.ipod.addFile(".rockbox/.resume.cfg", Data("resume".utf8))
+        try rig.installer().prepareSwitch(folderName: podBox, isFirmwareRunning: true)
+        XCTAssertEqual(try rig.installer().finishSwitch(folderName: podBox).parkedAs, added)
+        XCTAssertEqual(try mark()?.hasPrefix("used until "), true)
+    }
+
     func testAVersionWithoutADateIsShownAsItIs() {
         XCTAssertEqual(FirmwareText.installLine(install("3.0.1")), "PodBox · version 3.0.1")
     }
@@ -62,6 +83,14 @@ final class FirmwareTextTests: XCTestCase {
                       .noFirmware(device: "IPOD")] {
             XCTAssertEqual(failure(error), error.localizedDescription)
         }
+    }
+
+    /// In disk mode an eject alone starts nothing.
+    func testASwitchTheIPodDidNotConfirm() {
+        XCTAssertEqual(FirmwareText.hasSwitchedLine(install()),
+                       "The switch was made, though the iPod did not confirm it: PodBox · build of 13 Nov 2026 is in place "
+                       + "now. Eject the iPod to start it. If it does not start by itself, hold Menu + Select until the logo "
+                       + "shows.")
     }
 
     // MARK: The answers

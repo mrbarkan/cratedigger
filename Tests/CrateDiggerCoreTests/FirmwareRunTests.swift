@@ -159,8 +159,7 @@ final class FirmwareRunTests: XCTestCase {
     func testMessagesSayWhatToDo() {
         let expected: [(FirmwareInstallError, String)] = [
             (.noRoom(device: "IPOD", missing: 40_000_000),
-             "IPOD needs 40 MB more for a second copy of the firmware. Remove an older firmware or some music, "
-             + "then try again."),
+             "IPOD needs 40 MB more for this firmware. Remove an older firmware or some music, then try again."),
             (.diskFault(device: "IPOD"),
              "The disk of IPOD has a fault, often from a pulled cable. Repair it with First Aid in Disk Utility, "
              + "then try again."),
@@ -172,8 +171,7 @@ final class FirmwareRunTests: XCTestCase {
              "This Mac has no copy of .rockbox-cd-podbox-20261113 to compare it with. It looks complete, but that "
              + "cannot be proven. Switch to it only if you want to try it all the same."),
             (.alreadyThere(".rockbox-cd-rockpod-20260801"),
-             "This firmware is on the iPod already, in .rockbox-cd-rockpod-20260801. Switch to that one, or remove it "
-             + "first to put it there anew."),
+             "This firmware is on the iPod already. Press Switch To… beside it, or remove it first to put it there anew."),
             (.changedTooMuch(device: "IPOD"),
              "IPOD wrote too much since its firmware was copied to this Mac. Restart it, connect it again and start "
              + "the switch from its beginning."),

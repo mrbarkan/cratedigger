@@ -11,6 +11,8 @@ public enum FirmwareAction: Hashable, Sendable {
     /// These parked folders.
     case remove([String])
     case putBackACopy
+    /// Another firmware beside the live one, and then a switch to it.
+    case tryAnother
     /// See what a run that was cut off left.
     case finish
 }

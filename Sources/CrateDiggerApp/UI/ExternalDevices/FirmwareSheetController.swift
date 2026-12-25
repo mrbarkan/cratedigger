@@ -159,7 +159,7 @@ final class FirmwareSheetModel: ObservableObject {
     /// Offered before another firmware, with a play log of its own, takes over.
     var playsLine: String? {
         switch action {
-        case .goBack, .switchTo, .putBackACopy:
+        case .goBack, .switchTo, .putBackACopy, .tryAnother:
             return FirmwareSheetText.playsLine(library?.devicePlays[profileID]?.newPlays ?? 0)
         case .update, .remove, .finish:
             return nil
@@ -173,7 +173,8 @@ final class FirmwareSheetModel: ObservableObject {
         case .update: return offer != nil && loading == .done
         case .putBackACopy: return copies.contains { $0.info.folderName == chosenCopy }
         case .goBack, .switchTo, .remove: return true
-        case .finish: return false
+        // There is no list to choose from in the sheet yet.
+        case .finish, .tryAnother: return false
         }
     }
 
@@ -221,12 +222,12 @@ final class FirmwareSheetModel: ObservableObject {
         guard canStart else { return }
         switch action {
         case .update: start(.update)
-        case .goBack(let folder), .switchTo(let folder): start(.switchTo(folder))
+        case .goBack(let folder), .switchTo(let folder): start(.switching(to: folder, installs: state.installs))
         case .remove(let folders):
             if let first = folders.first { start(.remove(first, then: Array(folders.dropFirst()))) }
         case .putBackACopy:
             if let chosenCopy { start(.putBack(chosenCopy)) }
-        case .finish: break
+        case .finish, .tryAnother: break
         }
     }
 
@@ -429,6 +430,7 @@ struct FirmwareSheetView: View {
         case .asking: return sheet.asking.title
         case .running: return sheet.job.map { FirmwareSheetText.runningTitle($0, deviceName: sheet.deviceName) } ?? ""
         case .question(let question): return words(question).title
+        case .diskMode: return FirmwareSheetText.diskMode(.restarting, deviceName: sheet.deviceName).title
         case .done(let ending): return ending.title
         case .failed: return "The firmware run has ended"
         }
@@ -445,6 +447,8 @@ struct FirmwareSheetView: View {
         case .asking: asking
         case .running: running
         case .question(let question): lines(words(question).lines)
+        // The app does not eject and watch for the iPod yet, so there is no Continue.
+        case .diskMode: lines([FirmwareSheetText.diskMode(.restarting, deviceName: sheet.deviceName).closing])
         case .done(let ending):
             VStack(alignment: .leading, spacing: 12) {
                 lines(ending.lines)
@@ -618,7 +622,8 @@ struct FirmwareSheetView: View {
                 note(stop, isLit: true)
             } else {
                 note(sheet.flow.phase.map {
-                    FirmwareSheetText.sentence($0, hasLive: sheet.state.live != nil, withThemes: !sheet.chosenThemes.isEmpty)
+                    FirmwareSheetText.sentence($0, hasLive: sheet.state.live != nil, withThemes: !sheet.chosenThemes.isEmpty,
+                                               of: sheet.job)
                 } ?? "Letting go of the iPod first.")
             }
             // An iPod that hangs has to be unplugged, which is said above.
@@ -674,6 +679,9 @@ struct FirmwareSheetView: View {
             Spacer(minLength: 0)
             Button(words.yes) { sheet.answer(goesOn: true) }
             safeButton(words.no) { sheet.answer(goesOn: false) }
+        case .diskMode:
+            Spacer(minLength: 0)
+            safeButton("Close", action: onClose)
         case .done(let ending):
             if !ending.removable.isEmpty {
                 Button("Remove Older Ones…") { sheet.open(.remove(ending.removable)) }

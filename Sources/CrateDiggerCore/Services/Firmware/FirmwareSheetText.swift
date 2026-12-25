@@ -16,6 +16,15 @@ public enum FirmwareSheetText {
     static let staysBeside = "What is in use now is copied to this Mac first and stays on the iPod beside it, "
         + "with its settings and plays."
 
+    static let emptyLibrary = "It starts with its own settings and an empty library of its own."
+
+    /// For a firmware that may not start: with the buttons of the iPod to the
+    /// state in which the Mac sees it, and from there with `press`.
+    static func wayBack(_ press: String) -> String {
+        "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod and "
+            + press + " in Preferences > Devices."
+    }
+
     public static func asking(_ action: FirmwareAction, installs: [FirmwareInstall], copies: [FirmwareCopy],
                               situation: FirmwareSituation?, deviceName: String) -> Asking {
         let live = installs.first(where: \.isLive)
@@ -23,12 +32,22 @@ public enum FirmwareSheetText {
             FirmwareText.name(of: folder, among: installs, copies: copies) ?? "the other firmware"
         }
         let copied = "A full copy of what is in use goes to this Mac first."
+        let restart = "Then CrateDigger ejects the iPod, and this sheet shows how to restart it for the switch."
         let untouched = "Music and playlists are not touched. Keep the iPod plugged in."
         /// Each of the two has its own.
         func settingsStay() -> String {
             let present = live.map { name($0.folderName) } ?? "the one in use"
             return "It has the settings and plays it had when it was last in use. Those of \(present) stay with that "
                 + "one, and are there again when you switch back."
+        }
+        /// One that never ran has none yet.
+        func ownSettings(of folder: String) -> String {
+            guard let install = installs.first(where: { $0.folderName == folder }), install.isUnused(copies: copies)
+            else { return settingsStay() }
+            let music = install.sourceID.flatMap(FirmwareCatalogue.source(id:))?.musicNote
+            return (music.map { "It starts with its own settings. " + $0 } ?? emptyLibrary)
+                + " Settings and plays of \(live.map { name($0.folderName) } ?? "the one in use") stay with that one, and "
+                + "are there again when you switch back."
         }
         /// Which it is not after an older copy was put back.
         func isOlder(_ folder: String) -> Bool {
@@ -49,8 +68,18 @@ public enum FirmwareSheetText {
                                   : settingsStay(), copied, untouched],
                           button: "Go Back")
         case .switchTo(let folder):
-            return Asking(title: "Switch to \(name(folder))?", lines: [settingsStay(), copied, untouched],
-                          button: "Switch")
+            var lines = [ownSettings(of: folder), copied, untouched]
+            if FirmwareJob.switching(to: folder, installs: installs).isToAnotherFirmware { lines.insert(restart, at: 2) }
+            return Asking(title: "Switch to \(name(folder))?", lines: lines, button: "Switch")
+        case .tryAnother:
+            // What belongs to one of them is in its row (`FirmwareTryList`).
+            let present = live.flatMap { $0.sourceID == nil ? nil : $0.title }
+            return Asking(title: "Try another firmware on \(deviceName)?",
+                          lines: [emptyLibrary, "Your music and playlists are shared by every firmware.",
+                                  "\(present ?? "What is in use now") stays on the iPod as it is. Switch back at any time.",
+                                  "It is put on the iPod beside \(present ?? "what is in use now") first. " + restart,
+                                  "Keep the iPod plugged in."],
+                          button: "Add and Switch")
         case .remove(let folders):
             let safe = " goes to this Mac first, so it can be put back. The firmware in use is not touched."
             guard folders.count > 1 else {
@@ -186,6 +215,14 @@ public enum FirmwareSheetText {
             + FirmwareText.day(copy.info.createdAt, "d MMM yyyy, HH:mm", timeZone: timeZone)
     }
 
+    /// Why some of `copies` are not among those to put back.
+    public static func leftOutLine(_ copies: [FirmwareCopy], live: FirmwareInstall?) -> String? {
+        let count = FirmwareActions.putBackable(copies, live: nil).count - FirmwareActions.putBackable(copies, live: live).count
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 copy is of another firmware. To put it back, switch to that firmware first."
+            : "\(count) copies are of other firmwares. To put one back, switch to its firmware first."
+    }
+
     // MARK: The run
 
     public static func runningTitle(_ job: FirmwareJob, deviceName: String) -> String {
@@ -195,6 +232,9 @@ public enum FirmwareSheetText {
         case .putBack: return "Putting Back a Copy on \(deviceName)"
         case .remove: return "Removing a Firmware from \(deviceName)"
         case .removeUnfinished: return "Tidying \(deviceName)"
+        case .add: return "Adding a Firmware to \(deviceName)"
+        case .prepareSwitch: return "Preparing the Switch on \(deviceName)"
+        case .finishSwitch: return "Switching the Firmware on \(deviceName)"
         }
     }
 
@@ -210,8 +250,18 @@ public enum FirmwareSheetText {
         }
     }
 
-    /// `withThemes`: the newest version of some comes too.
-    public static func sentence(_ phase: FirmwarePhase, hasLive: Bool, withThemes: Bool = false) -> String {
+    /// `withThemes`: the newest version of some comes too. What a phase does
+    /// is not the same in every `job`.
+    public static func sentence(_ phase: FirmwarePhase, hasLive: Bool, withThemes: Bool = false,
+                                of job: FirmwareJob? = nil) -> String {
+        switch (phase, job) {
+        case (.downloading, .add): return "The firmware comes to this Mac first."
+        case (.preparing, .add): return "The other firmware is put together beside the one in use."
+        case (.checking, .prepareSwitch): return "The other firmware is checked before anything changes."
+        case (.checking, .finishSwitch): return "The other firmware is compared with its copy on this Mac."
+        case (.backingUp, .finishSwitch): return "What the iPod wrote since then goes to this Mac too."
+        default: break
+        }
         switch phase {
         case .downloading:
             return withThemes ? "The new version and the themes you ticked come to this Mac first."
@@ -250,6 +300,70 @@ public enum FirmwareSheetText {
         }
     }
 
+    // MARK: The wait for disk mode
+
+    /// The sheet between the two halves of a switch, while the owner restarts
+    /// the iPod.
+    public struct DiskMode: Equatable, Sendable {
+        public enum Press: Equatable, Sendable { case goOn, ejectAgain }
+        public struct Step: Equatable, Sendable {
+            public let text: String
+            public let state: FirmwareRunFlow.Row.State
+        }
+
+        public let title: String
+        public let steps: [Step]
+        /// What CrateDigger sees, and what to do about it.
+        public let line: String
+        public let press: Press
+        /// The words on the button for `press`, and whether it can be pressed.
+        public let button: String
+        public let isOn: Bool
+        /// What it means to close the sheet here.
+        public let closing: String
+    }
+
+    public static func diskMode(_ step: FirmwareDiskModeWait.Step, deviceName: String) -> DiskMode {
+        /// The one of the three steps that the owner is at.
+        let now: Int
+        let line: String
+        var ejectsAgain = false
+        switch step {
+        case .ejecting:
+            now = 0
+            line = "CrateDigger is ejecting \(deviceName)."
+        case .restarting:
+            now = 1
+            line = "Waiting for \(deviceName) to come back. If nothing happens for a minute, do step 2 again."
+        case .stillFirmware(let name):
+            now = 0
+            line = "\(deviceName) started \(name) again, so nothing was switched. Press Eject Again and go through the "
+                + "steps once more. Hold Select + Play as soon as the logo shows."
+            ejectsAgain = true
+        case .gaveUpEject(let problem):
+            now = 0
+            line = "\(deviceName) was not ejected. " + problem + (problem.hasSuffix(".") ? "" : ".")
+            ejectsAgain = true
+        case .ready:
+            now = 2
+            // PodBox can give Apple's USB name too, so the owner looks as well.
+            line = "\(deviceName) is connected again. Press Continue if it shows “Do not disconnect”. "
+                + "If it shows anything else, do step 2 again."
+        }
+        let steps = ["CrateDigger ejects the iPod. Wait until it shows its menu, or that it can be disconnected.",
+                     "Hold Menu + Select until the logo shows, then hold Select + Play.",
+                     "The iPod shows “Do not disconnect”. Press Continue."]
+        return DiskMode(
+            title: "Restart \(deviceName) for the switch",
+            steps: steps.enumerated().map { index, text in
+                .init(text: text, state: index < now ? .done : index == now ? .now : .waiting)
+            },
+            line: line, press: ejectsAgain ? .ejectAgain : .goOn, button: ejectsAgain ? "Eject Again" : "Continue",
+            isOn: ejectsAgain || step == .ready,
+            closing: "The firmware on \(deviceName) has not changed yet, so you can close this and switch another time. "
+                + "To use the iPod then, eject it if it is connected, and hold Menu + Select until the logo shows.")
+    }
+
     // MARK: The questions
 
     public struct Question: Equatable, Sendable {
@@ -275,14 +389,11 @@ public enum FirmwareSheetText {
                 + "CrateDigger cannot tell whether it is undamaged."
             guard installs.contains(where: \.isLive) else {
                 return Question(title: "Use it without proof?",
-                                lines: [unproven, "If it does not start: hold Menu + Select until the logo shows, "
-                                        + "connect the iPod, and choose something else in Preferences > Devices."],
+                                lines: [unproven, wayBack("choose something else")],
                                 no: "Do Not Use It", yes: "Use It All the Same")
             }
             return Question(title: "Switch to it without proof?",
-                            lines: [unproven,
-                                    "If it does not start: hold Menu + Select until the logo shows, connect the iPod, "
-                                    + "and press Switch To… beside the one you have now in Preferences > Devices."],
+                            lines: [unproven, wayBack("press Switch To… beside the one you have now")],
                             no: "Keep the One in Use", yes: "Switch All the Same")
         case .damagedLive(let files):
             return Question(title: "Go on without a full copy?",
