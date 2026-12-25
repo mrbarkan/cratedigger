@@ -126,6 +126,25 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "gives it its own name there once it is whole"),
         ("ExternalDevices/VideosSheetController.swift", "try? FileManager.default.removeItem(at: stagingRoot)",
          "removes a video run's staging folder, always made in the Mac's temporary folder"),
+        // The copies of firmware folders: the iPod is only read, and everything
+        // written, moved or removed is in the store's folder on the Mac.
+        ("Firmware/FirmwareCopyStore.swift", "try FileManager.default.moveItem(at: part, to: finished)",
+         "gives a proven copy its name, inside the store on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift",
+         "try? FileManager.default.removeItem(at: finished.appendingPathComponent(Self.marker))",
+         "drops the unfinished mark from the copy just named, on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift", "open(target.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)",
+         "writes one file of the copy, in the store's `.part` folder on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift",
+         "try FileManager.default.setAttributes([.modificationDate: file.modified], ofItemAtPath: target.path)",
+         "gives the copied file on the Mac the original's date"),
+        ("Firmware/FirmwareCopyStore.swift",
+         "try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)",
+         "makes the store and the folders of a copy, on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift", "try data.write(to: url, options: .atomic)",
+         "writes copy.json and the unfinished mark, on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift", "try FileManager.default.removeItem(at: folder)",
+         "removes one folder directly in the store on the Mac (`discard` refuses any other)"),
         // Covers: a device run passes DeviceTransferDoor.writeCover; only an
         // ordinary conversion's cover takes this default.
         ("Services/FolderCoverArtWriter.swift", "try data.write(to: destination, options: .atomic)",

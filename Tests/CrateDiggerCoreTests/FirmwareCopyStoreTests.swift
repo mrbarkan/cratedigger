@@ -1,0 +1,270 @@
+import CryptoKit
+import XCTest
+@testable import CrateDiggerCore
+
+final class FirmwareCopyStoreTests: XCTestCase {
+    private var base: URL!
+    private var ipod: FakeIPod!
+    private var store: FirmwareCopyStore!
+    private var live: URL { ipod.root.appendingPathComponent(".rockbox", isDirectory: true) }
+
+    private let about = FirmwareCopy.About(volumeUUID: "UUID-1", deviceName: "IPOD", title: "PodBox",
+                                           sourceID: "podbox", build: "-261113", buildDay: "2026-11-13",
+                                           installID: nil)
+    private let noon = Date(timeIntervalSince1970: 1_798_113_600)
+
+    override func setUpWithError() throws {
+        base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Copies-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        // Not made yet: the store makes it.
+        store = FirmwareCopyStore(root: base.appendingPathComponent("Firmware", isDirectory: true))
+        ipod = try FakeIPod(flavour: .noRockbox)
+        try ipod.addFirmware()
+    }
+
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+
+    @discardableResult
+    private func make(_ about: FirmwareCopy.About? = nil, at now: Date? = nil,
+                      checkpoint: () throws -> Void = {}) throws -> FirmwareCopy {
+        try store.makeCopy(of: live, about: about ?? self.about, now: now ?? noon,
+                           progress: { _, _ in }, checkpoint: checkpoint)
+    }
+
+    private func namesInStore() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: store.root.path)) ?? []).sorted()
+    }
+
+    private func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func testACopyIsByteForByteWithItsDates() throws {
+        try ipod.addFile(".rockbox/._config.cfg", FakeIPod.appleDoubleBytes())
+        try ipod.addFile(".rockbox/fonts/big.fnt", Data((0..<(3 << 20)).map { UInt8($0 % 251) }))
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: live.appendingPathComponent("config.cfg").path)
+        let before = try ipod.manifest()
+        var done: [Int64] = []
+        var total: Int64 = 0
+
+        let copy = try store.makeCopy(of: live, about: about, now: noon,
+                                      progress: { done.append($0); total = $1 }, checkpoint: {})
+
+        XCTAssertEqual(try ipod.manifest(), before)
+        let source = try FirmwareTree.read(folder: live)
+        XCTAssertTrue(copy.info.tree.hasSameListing(as: source))
+        let copied = try FirmwareTree.read(folder: copy.firmwareFolder)
+        XCTAssertEqual(copied.files.map(\.path), source.files.map(\.path))
+        XCTAssertEqual(copied.folders, source.folders)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: copy.firmwareFolder.appendingPathComponent("._config.cfg").path))
+        for file in copy.info.tree.files {
+            let data = try Data(contentsOf: copy.firmwareFolder.appendingPathComponent(file.path))
+            XCTAssertEqual(data, try Data(contentsOf: live.appendingPathComponent(file.path)), file.path)
+            XCTAssertEqual(file.sha256, hash(data), file.path)
+            let date = try XCTUnwrap(copied.files.first { $0.path == file.path }).modified
+            XCTAssertEqual(date.timeIntervalSince1970, file.modified.timeIntervalSince1970, accuracy: 0.001)
+        }
+        XCTAssertEqual(done, done.sorted())
+        XCTAssertEqual(done.last, total)
+        XCTAssertGreaterThan(total, source.bytes)
+    }
+
+    func testWhatIsNotedAboutACopy() throws {
+        let first = try make()
+
+        XCTAssertEqual(first.info.volumeUUID, "UUID-1")
+        XCTAssertEqual(first.info.title, "PodBox")
+        XCTAssertEqual(first.info.sourceID, "podbox")
+        XCTAssertEqual(first.info.build, "-261113")
+        XCTAssertEqual(first.info.imageSHA256, hash(RockboxImageTests.image()))
+        XCTAssertEqual(first.info.createdAt, noon)
+        XCTAssertTrue(first.info.isFirst)
+        XCTAssertTrue(first.folder.lastPathComponent.hasPrefix("IPOD PodBox 2026-11-13 2026-12-"),
+                      first.folder.lastPathComponent)
+        XCTAssertEqual(first.folder.deletingLastPathComponent().path, store.root.path)
+
+        // In the same second, so the name is taken.
+        let second = try make()
+        XCTAssertEqual(second.folder.lastPathComponent, first.folder.lastPathComponent + " 2")
+        XCTAssertFalse(second.info.isFirst)
+        let later = try make(at: noon.addingTimeInterval(60))
+
+        let listed = store.copies(volumeUUID: "UUID-1")
+        XCTAssertEqual(listed.map(\.folder.lastPathComponent),
+                       [later, second, first].map(\.folder.lastPathComponent))
+        XCTAssertEqual(listed.last?.info, first.info)
+        XCTAssertTrue(try XCTUnwrap(listed.last).info.tree.hasSameListing(as: FirmwareTree.read(folder: live)),
+                      "the dates survive copy.json")
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-2"), [])
+    }
+
+    func testAnotherIPodHasItsOwnFirstCopy() throws {
+        try make()
+        let other = FirmwareCopy.About(volumeUUID: "UUID-2", deviceName: "A/B: iPod?", title: "Unknown",
+                                       sourceID: nil, build: nil, buildDay: nil, installID: nil)
+        let copy = try make(other)
+        XCTAssertTrue(copy.info.isFirst)
+        XCTAssertTrue(copy.folder.lastPathComponent.hasPrefix("A-B- iPod Unknown 2026-"),
+                      copy.folder.lastPathComponent)
+    }
+
+    /// Whether the unfinished copy has this file yet, to act at a point of the copy.
+    private func isBeingCopied(_ path: String) -> Bool {
+        guard let part = namesInStore().first(where: { $0.hasSuffix(".part") }) else { return false }
+        return FileManager.default.fileExists(atPath: store.root.appendingPathComponent("\(part)/.rockbox/\(path)").path)
+    }
+
+    private func assertRefusedAsChanged(checkpoint: () throws -> Void, line: UInt = #line) {
+        XCTAssertThrowsError(try make(checkpoint: checkpoint), line: line) {
+            XCTAssertEqual($0 as? FirmwareCopyError, .changed(device: "IPOD"), line: line)
+            XCTAssertEqual($0.localizedDescription,
+                           "Something else is writing to IPOD. Close it and try again.", line: line)
+        }
+        XCTAssertEqual(namesInStore(), [], line: line)
+    }
+
+    func testAFileWrittenToTheSourceDuringTheCopyLeavesNoCopy() throws {
+        var added = false
+        assertRefusedAsChanged {
+            guard !added, isBeingCopied("config.cfg") else { return }
+            try ipod.addFile(".rockbox/config.cfg.new", Data("volume: -30\n".utf8))
+            added = true
+        }
+        XCTAssertTrue(added)
+    }
+
+    /// The listing is the same before and after, but what was copied was not that.
+    func testAFileThatWasLongerWhileItWasCopiedLeavesNoCopy() throws {
+        let config = live.appendingPathComponent("config.cfg")
+        let original = try Data(contentsOf: config)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        func write(_ data: Data) throws {
+            try data.write(to: config)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: config.path)
+        }
+        try write(original)
+        var longer = false
+        assertRefusedAsChanged {
+            if !longer, isBeingCopied("codecs/vorbis.codec") {
+                try write(original + original)
+                longer = true
+            } else if longer, isBeingCopied("rockbox.ipod") {
+                try write(original)
+            }
+        }
+        XCTAssertTrue(longer)
+    }
+
+    func testACopyThatReadsBackDifferentlyGetsNoName() throws {
+        var spoilt = false
+        XCTAssertThrowsError(try make(checkpoint: {
+            guard !spoilt, let part = namesInStore().first(where: { $0.hasSuffix(".part") }) else { return }
+            // The first file of the copy, once all of it is written.
+            let file = store.root.appendingPathComponent(part + "/.rockbox/codecs/aac.codec")
+            guard (try? Data(contentsOf: file))?.count == 12 else { return }
+            try Data("not the same".utf8).write(to: file)
+            spoilt = true
+        })) { XCTAssertEqual($0 as? FirmwareCopyError, .mismatch(["codecs/aac.codec"])) }
+        XCTAssertTrue(spoilt)
+        XCTAssertEqual(namesInStore(), [])
+    }
+
+    func testCancellingLeavesNoCopyAndKeepsTheOlderOnes() throws {
+        let older = try make()
+        var asked = 0
+        XCTAssertThrowsError(try make(at: noon.addingTimeInterval(60), checkpoint: {
+            asked += 1
+            if asked == 25 { throw CancellationError() }
+        })) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(namesInStore(), [older.folder.lastPathComponent])
+        XCTAssertNil(store.problems(in: older))
+    }
+
+    func testOnlyOurOwnFoldersAreListedOrRemoved() throws {
+        let fm = FileManager.default
+        func add(_ path: String, _ text: String = "x") throws {
+            let url = store.root.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        try add("IPOD PodBox 2026-11-13/.rockbox/rockbox.ipod") // made by hand
+        try add("manifest.json")
+        try add("half.part/part.json", "{}")
+        try add("half.part/.rockbox/rockbox.ipod")
+        try add("someone.part/.rockbox/rockbox.ipod")
+
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [])
+        let copy = try make()
+
+        XCTAssertEqual(namesInStore(), ["IPOD PodBox 2026-11-13", copy.folder.lastPathComponent,
+                                        "manifest.json", "someone.part"].sorted())
+        XCTAssertFalse(fm.fileExists(atPath: copy.folder.appendingPathComponent("part.json").path))
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [copy])
+        XCTAssertTrue(copy.info.isFirst, "a copy made by hand is not one of ours")
+
+        let byHand = FirmwareCopy(folder: store.root.appendingPathComponent("IPOD PodBox 2026-11-13"),
+                                  info: copy.info)
+        XCTAssertThrowsError(try store.remove(byHand))
+        // Not even with a copy.json in it: it is not in the store.
+        try ipod.addFile("copy.json", Data("{}".utf8))
+        let outside = FirmwareCopy(folder: ipod.root, info: copy.info)
+        XCTAssertThrowsError(try store.remove(outside))
+        XCTAssertTrue(fm.fileExists(atPath: byHand.firmwareFolder.appendingPathComponent("rockbox.ipod").path))
+        XCTAssertTrue(fm.fileExists(atPath: ipod.root.path))
+
+        try store.remove(copy)
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [])
+        XCTAssertFalse(fm.fileExists(atPath: copy.folder.path))
+    }
+
+    func testProblemsNamesAChangedAMissingAndAnExtraFile() throws {
+        let copy = try make()
+        XCTAssertNil(store.problems(in: copy))
+
+        let folder = copy.firmwareFolder
+        try Data("volume: -99\n".utf8).write(to: folder.appendingPathComponent("config.cfg"))
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("library/user/plays.dat"))
+        try Data("new".utf8).write(to: folder.appendingPathComponent("extra"))
+        XCTAssertEqual(store.problems(in: copy), ["config.cfg", "extra", "library/user/plays.dat"])
+
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertEqual(store.problems(in: copy), [".rockbox"])
+    }
+
+    func testWhatMayBeRemoved() {
+        func copy(_ name: String, day: Int, image: String, volume: String = "UUID-1",
+                  isFirst: Bool = false) -> FirmwareCopy {
+            FirmwareCopy(
+                folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true),
+                info: .init(volumeUUID: volume, deviceName: "IPOD", title: "PodBox", sourceID: "podbox",
+                            build: nil, buildDay: nil, installID: nil, imageSHA256: image,
+                            createdAt: noon.addingTimeInterval(Double(day) * 86_400), isFirst: isFirst,
+                            tree: FirmwareTree(files: [], folders: [])))
+        }
+        let copies = [
+            copy("first", day: 1, image: "a", isFirst: true),
+            copy("parked-older", day: 2, image: "parked"),
+            copy("parked-newest", day: 3, image: "parked"),
+            copy("old", day: 4, image: "b"),
+            copy("being-put-back", day: 5, image: "c"),
+            copy("older", day: 6, image: "d"),
+            copy("recent", day: 7, image: "e"),
+            copy("latest", day: 8, image: "f"),
+            copy("other-first", day: 1, image: "g", volume: "UUID-2", isFirst: true),
+            copy("other-old", day: 2, image: "h", volume: "UUID-2"),
+        ]
+        func names(_ copies: [FirmwareCopy]) -> [String] { copies.map(\.folder.lastPathComponent).sorted() }
+
+        let removable = FirmwareCopyStore.removable(
+            copies.shuffled(), stillThere: ["parked"],
+            inUse: [URL(fileURLWithPath: "/copies/being-put-back", isDirectory: true)])
+
+        XCTAssertEqual(names(removable), ["old", "older", "parked-older"])
+        XCTAssertEqual(FirmwareCopyStore.removable([], stillThere: [], inUse: []), [])
+        XCTAssertEqual(names(FirmwareCopyStore.removable(Array(copies.prefix(3)), stillThere: [], inUse: [])), [])
+    }
+}

@@ -35,6 +35,27 @@ final class FirmwareReceiptTests: XCTestCase {
         XCTAssertNil(FirmwareReceipt.read(inFolder: folder))
     }
 
+    /// So that the whole app gets one answer to "is this PodBox?".
+    func testAReceiptThatCountsSetsTheFlavour() throws {
+        let ipod = try FakeIPod(flavour: .podBox(layout: 5)) // PodBox by its layout
+        try ipod.addFile(".rockbox/rockbox.ipod", image)
+        func flavour() -> RockboxFlavour? { DeviceFirmwareProbe.probe(volumeRoot: ipod.root)?.flavour }
+        func writeReceipt(_ sourceID: String, imageSHA256: String) throws {
+            let receipt = FirmwareReceipt(installID: UUID(), sourceID: sourceID, build: "-261223",
+                                          packageSHA256: nil, imageSHA256: imageSHA256, builtFrom: nil,
+                                          builtFromImageSHA256: nil, files: [])
+            try ipod.addFile(".rockbox/cratedigger.json", JSONEncoder().encode(receipt))
+        }
+        let hash = SHA256.hash(data: image).map { String(format: "%02x", $0) }.joined()
+
+        try writeReceipt("rockpod", imageSHA256: hash)
+        XCTAssertEqual(flavour(), .stockRockbox)
+        try writeReceipt("rockpod", imageSHA256: "00")
+        XCTAssertEqual(flavour(), .podBox)
+        try writeReceipt("a source of a later version", imageSHA256: hash)
+        XCTAssertEqual(flavour(), .podBox)
+    }
+
     func testGarbageAndMissingFiles() throws {
         XCTAssertNil(FirmwareReceipt.read(inFolder: folder))
         try Data([0xff, 0x00, 0x7b]).write(to: folder.appendingPathComponent(FirmwareReceipt.fileName))

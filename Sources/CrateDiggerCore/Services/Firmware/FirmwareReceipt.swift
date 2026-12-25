@@ -46,13 +46,20 @@ public struct FirmwareReceipt: Codable, Equatable, Sendable {
     /// `rockbox.ipod` beside it, so a firmware laid over it by hand is not
     /// taken for ours.
     public static func read(inFolder folder: URL) -> FirmwareReceipt? {
-        func read(_ name: String, cap: Int) -> Data? {
-            DeviceFirmwareProbe.readCapped(folder.appendingPathComponent(name), cap: cap, fileManager: .default)
+        read(inFolder: folder) {
+            let image = folder.appendingPathComponent("rockbox.ipod")
+            return DeviceFirmwareProbe.readCapped(image, cap: imageCap, fileManager: .default)
+                .map { SHA256.hash(data: $0).hexString }
         }
-        guard let data = read(fileName, cap: receiptCap),
+    }
+
+    /// For a caller that hashes the image anyway. Asked only when there is a
+    /// receipt to compare it with.
+    static func read(inFolder folder: URL, imageSHA256: () -> String?) -> FirmwareReceipt? {
+        guard let data = DeviceFirmwareProbe.readCapped(folder.appendingPathComponent(fileName),
+                                                        cap: receiptCap, fileManager: .default),
               let receipt = try? JSONDecoder().decode(FirmwareReceipt.self, from: data),
-              let image = read("rockbox.ipod", cap: imageCap),
-              SHA256.hash(data: image).hexString == receipt.imageSHA256.lowercased()
+              imageSHA256() == receipt.imageSHA256.lowercased()
         else { return nil }
         return receipt
     }

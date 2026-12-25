@@ -50,7 +50,7 @@ public struct FirmwarePackage: Sendable {
     public let build: RockboxBuildInfo
 
     private static let folder = ".rockbox/"
-    private static let neededDecoders = ["mpa", "aac", "alac", "flac", "vorbis"].map { "codecs/\($0).codec" }
+    static let neededDecoders = ["mpa", "aac", "alac", "flac", "vorbis"].map { "codecs/\($0).codec" }
 
     public init(zip: FirmwareZip, target: String) throws {
         try Self.checkNames(zip.entries)

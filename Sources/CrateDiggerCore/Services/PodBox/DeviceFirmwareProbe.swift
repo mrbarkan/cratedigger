@@ -44,7 +44,11 @@ public enum DeviceFirmwareProbe {
         if fileManager.fileExists(atPath: rockbox.appendingPathComponent("docs/settings-help.txt").path) {
             entries.insert("docs/settings-help.txt")
         }
-        let flavour = flavour(layout: layout, rockboxEntries: entries)
+        // A receipt that counts says who made the build, which the folder's
+        // files only hint at, so the whole app gets one answer.
+        let installed = FirmwareReceipt.read(inFolder: rockbox)
+            .flatMap { FirmwareCatalogue.source(id: $0.sourceID)?.flavour }
+        let flavour = installed ?? Self.flavour(layout: layout, rockboxEntries: entries)
 
         let build = text("rockbox-info.txt", cap: rockboxInfoCap)
             .map(buildInfo(rockboxInfo:))

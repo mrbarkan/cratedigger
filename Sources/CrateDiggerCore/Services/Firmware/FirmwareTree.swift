@@ -1,0 +1,172 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+public enum FirmwareTreeError: Error, Equatable, LocalizedError {
+    /// Paths inside the folder, or the folder's own name.
+    case unreadable([String])
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreadable(let paths):
+            return "\(FirmwareTree.named(paths)) could not be read. CrateDigger only updates after a complete copy."
+        }
+    }
+}
+
+/// What one firmware folder holds: the names, sizes and dates of its files,
+/// their hashes where they have been read, and its folders. The Mac's `._`
+/// files are not part of it.
+public struct FirmwareTree: Codable, Equatable, Sendable {
+    public struct File: Codable, Hashable, Sendable {
+        /// Inside the folder, spelled as on the disk.
+        public let path: String
+        public let size: Int64
+        public let modified: Date
+        public var sha256: String?
+    }
+
+    /// Sorted by key, as are the folders.
+    public let files: [File]
+    /// Empty ones too.
+    public let folders: [String]
+
+    init(files: [File], folders: [String]) {
+        self.files = files.sorted { Self.key($0.path) < Self.key($1.path) }
+        self.folders = folders.sorted { Self.key($0) < Self.key($1) }
+    }
+
+    public var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
+
+    /// The room the folder needs on a disk with clusters of `clusterSize`:
+    /// each file in whole ones, and one for each folder, itself included. A
+    /// folder so full that it takes a second is left to the caller's margin.
+    public func room(clusterSize: Int) -> Int64 {
+        let cluster = Int64(clusterSize)
+        return files.reduce(Int64(folders.count + 1)) { $0 + ($1.size + cluster - 1) / cluster } * cluster
+    }
+
+    /// Lists a folder without opening any file. A folder that cannot be
+    /// listed, or something that is neither a file nor a folder, is never
+    /// passed over: what is left out of a copy would be lost.
+    public static func read(folder: URL, isCancelled: () -> Bool = { false }) throws -> FirmwareTree {
+        var files: [File] = []
+        var folders: [String] = []
+        var unreadable: [String] = []
+        var waiting = [""]
+        var top = stat()
+        if lstat(folder.path, &top) != 0 || top.st_mode & S_IFMT != S_IFDIR {
+            throw FirmwareTreeError.unreadable([folder.lastPathComponent])
+        }
+        while let inside = waiting.popLast() {
+            let here = inside.isEmpty ? folder : folder.appendingPathComponent(inside, isDirectory: true)
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: here.path) else {
+                unreadable.append(inside.isEmpty ? folder.lastPathComponent : inside)
+                continue
+            }
+            for name in names where !name.hasPrefix("._") {
+                guard !isCancelled() else { throw CancellationError() }
+                let path = inside.isEmpty ? name : inside + "/" + name
+                var info = stat()
+                let type = lstat(folder.appendingPathComponent(path).path, &info) == 0 ? info.st_mode & S_IFMT : 0
+                if type == S_IFDIR {
+                    folders.append(path)
+                    waiting.append(path)
+                } else if type == S_IFREG {
+                    let seconds = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
+                    files.append(File(path: path, size: Int64(info.st_size),
+                                      modified: Date(timeIntervalSince1970: seconds)))
+                } else {
+                    unreadable.append(path)
+                }
+            }
+        }
+        guard unreadable.isEmpty else { throw FirmwareTreeError.unreadable(unreadable.sorted()) }
+        return FirmwareTree(files: files, folders: folders)
+    }
+
+    /// Names, sizes, dates. Never hashes. Letter case counts: a renamed file
+    /// is a change somebody made.
+    public func hasSameListing(as other: FirmwareTree) -> Bool {
+        func listed(_ files: [File]) -> [File] {
+            files.map { File(path: $0.path, size: $0.size, modified: $0.modified) }
+        }
+        return folders == other.folders && listed(files) == listed(other.files)
+    }
+
+    /// Paths whose size or hash is not that of `other`, or that only one of
+    /// the two has, with names compared as FAT does. A file without a hash is
+    /// not proven to be the same.
+    public func differences(from other: FirmwareTree) -> [String] {
+        func byKey<T>(_ items: [T], _ path: (T) -> String) -> [String: T] {
+            Dictionary(items.map { (Self.key(path($0)), $0) }) { first, _ in first }
+        }
+        let mine = byKey(files, \.path), theirs = byKey(other.files, \.path)
+        let myFolders = byKey(folders, \.self), theirFolders = byKey(other.folders, \.self)
+        var differing: [String: String] = [:]
+        for (key, file) in theirs where mine[key] == nil { differing[key] = file.path }
+        for (key, path) in theirFolders where myFolders[key] == nil { differing[key] = path }
+        for (key, path) in myFolders where theirFolders[key] == nil { differing[key] = path }
+        for (key, file) in mine {
+            if let match = theirs[key], match.size == file.size, file.sha256 != nil, match.sha256 == file.sha256 {
+                continue
+            }
+            differing[key] = file.path
+        }
+        return differing.sorted { $0.key < $1.key }.map(\.value)
+    }
+
+    /// The same tree with every file read and hashed; `piece` sees the bytes
+    /// on the way. A file that cannot be read whole is named.
+    func hashed(folder: URL, checkpoint: () throws -> Void,
+                piece: (File, Data) -> Void = { _, _ in }) throws -> FirmwareTree {
+        var unreadable: [String] = []
+        let read = try files.map { file -> File in
+            var hashed = file
+            do {
+                let result = try Self.readFile(folder.appendingPathComponent(file.path), checkpoint: checkpoint) {
+                    piece(file, $0)
+                }
+                if result.size == file.size { hashed.sha256 = result.sha256 } else { unreadable.append(file.path) }
+            } catch let stopped as CancellationError {
+                throw stopped
+            } catch {
+                unreadable.append(file.path)
+            }
+            return hashed
+        }
+        guard unreadable.isEmpty else { throw FirmwareTreeError.unreadable(unreadable) }
+        return FirmwareTree(files: read, folders: folders)
+    }
+
+    /// Reads one file in pieces of 1 MB, with `checkpoint` before each, and
+    /// gives its SHA-256 and length. It asks past the Mac's cache, so that
+    /// what was just written is read back from the disk.
+    static func readFile(_ url: URL, checkpoint: () throws -> Void,
+                         piece: (Data) throws -> Void) throws -> (sha256: String, size: Int64) {
+        try autoreleasepool {
+            let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
+            guard descriptor >= 0 else { throw DeviceFileIOError(operation: "Read", path: url.path, code: errno) }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            _ = fcntl(descriptor, F_NOCACHE, 1)
+            var hasher = SHA256()
+            var size: Int64 = 0
+            while true {
+                try checkpoint()
+                guard let data = try handle.read(upToCount: 1 << 20), !data.isEmpty else { break }
+                hasher.update(data: data)
+                size += Int64(data.count)
+                try piece(data)
+            }
+            return (hasher.finalize().hexString, size)
+        }
+    }
+
+    static func key(_ path: String) -> String { DeviceWritePolicy.key(forRelativePath: path) }
+
+    /// "a, b, c and 2 more", for a message.
+    static func named(_ paths: [String]) -> String {
+        let first = paths.prefix(3).joined(separator: ", ")
+        return paths.count > 3 ? "\(first) and \(paths.count - 3) more" : first
+    }
+}

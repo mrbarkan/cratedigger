@@ -3,12 +3,7 @@ import XCTest
 
 final class FirmwarePackageTests: XCTestCase {
     private func codec(magic: UInt32 = 0x52434F44, loadAddress: UInt32 = 0x03e00000) -> Data {
-        var data = Data()
-        data.append32(magic)
-        data.append16(15)
-        data.append16(0x33)
-        data.append32(loadAddress)
-        return data
+        FirmwareFixtures.codec(magic: magic, loadAddress: loadAddress)
     }
 
     private var good: [ZipMaker.Item] {
