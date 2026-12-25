@@ -295,6 +295,7 @@ final class LibraryViewModel: ObservableObject {
         // Picking a record from outside the columns ends "Show Artist", even
         // when it is the record already selected.
         updateArtistPage(resolving: false) { $0.selectionChanged() }
+        devicePages.handle(.reveal)
         browser.reveal(track: loaded, in: browsedIndex, context: facetContext)
         revealTick &+= 1
     }
@@ -311,11 +312,13 @@ final class LibraryViewModel: ObservableObject {
         while view.columnCount < count, view.adding() != view { view = view.adding() }
         while view.columnCount > count, view.droppingLast() != view { view = view.droppingLast() }
         browserView = view
+        devicePages.handle(.columnsOrGallery)
     }
 
     /// Swap what one column shows, keeping the others.
     func setFacet(_ facet: BrowserFacet, column: Int) {
         browserView = browserView.replacing(column: column, with: facet)
+        devicePages.handle(.columnsOrGallery)
     }
 
     /// The tracks under one row of a value column — what it drags, what its
@@ -539,7 +542,10 @@ final class LibraryViewModel: ObservableObject {
     @Published var inspectorCollapsed: Bool = false
     @Published var showArtworkGallery: Bool = false {
         // The gallery has no artist column: the page shows only for "Show Artist" there.
-        didSet { updateArtistPage() }
+        didSet {
+            updateArtistPage()
+            if oldValue != showArtworkGallery { devicePages.handle(.columnsOrGallery) }
+        }
     }
 
     /// Which inspector tab is showing. Model state rather than view `@State` so
@@ -1130,6 +1136,9 @@ final class LibraryViewModel: ObservableObject {
 
     // MARK: - New Sources & Playlists State
     @Published var currentSource: LibrarySource = .localAll
+    /// The saved device `currentSource` shows, which stays the same one when
+    /// it mounts under another path.
+    private(set) var browsedDeviceID: UUID?
     @Published var availableCrates: [String] = []
     @Published var prepCrateTracks: [LoadedTrack] = []
     /// Tracks explicitly lined up for conversion ("Add to Convert Queue").
@@ -1226,6 +1235,8 @@ final class LibraryViewModel: ObservableObject {
             NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
         }
     }
+    /// How the last look at each of them went, also where it found nothing.
+    @Published var firmwareLooks: [UUID: FirmwareLookOutcome] = [:]
     /// The run of the firmware installer that is on (`+FirmwareInstall`). The
     /// iPod is its own until it ends: nothing else reads it or looks for it.
     @Published var firmwareRun: FirmwareRun?
@@ -1347,6 +1358,9 @@ final class LibraryViewModel: ObservableObject {
     /// the sidebar observes, so a count landing redraws nothing else. See
     /// `LibraryViewModel+SmartCrates`.
     let smartCratesModel = SmartCratesModel()
+    /// The pages of the device chosen in SOURCES, which only their views
+    /// observe. See `LibraryViewModel+DevicePages`.
+    let devicePages = DevicePagesModel()
     /// The background fill of bit depths older scans never recorded. See
     /// `LibraryViewModel+BitDepthBackfill`.
     let bitDepthBackfill = BitDepthBackfillState()
@@ -1921,6 +1935,7 @@ final class LibraryViewModel: ObservableObject {
         wireDeviceKeep()
         wireFirmwareChecks()
         wireFirmwareInstall()
+        wireDevicePages()
 
         if let outputUID = prefs.selectedOutputDeviceUID {
             playback.setOutputDeviceUID(outputUID)
@@ -2303,6 +2318,7 @@ final class LibraryViewModel: ObservableObject {
         // Collapsed, the browser has nowhere to show the reveal — the CNVRT
         // cockpit collapses it for you, so ⌘L there hit nothing at all.
         browserCollapsed = false
+        devicePages.handle(.reveal)
         // The queue outlives a source switch, so the playing track usually isn't
         // in the crate you've wandered off to. Go back to the one it came from:
         // pressing this *is* the user asking to be taken there, and the no-op
@@ -2393,6 +2409,15 @@ final class LibraryViewModel: ObservableObject {
         let sourceChanged = source != currentSource
         let previousSource = currentSource
         currentSource = source
+        switch source {
+        case .device(let path):
+            browsedDeviceID = mountedDevices.first { $0.volumeURL.path == path }.flatMap(deviceProfile(for:))?.id
+        case .offlineDevice(let profileID):
+            browsedDeviceID = profileID
+        default:
+            browsedDeviceID = nil
+        }
+        refreshDevicePages()
         switch source {
         case .localAll:
             var all: [LoadedTrack] = []
@@ -2736,28 +2761,24 @@ final class LibraryViewModel: ObservableObject {
         let detected = detectSavedDevices()
         backfillVolumeUUIDs(for: detected)
         if detected != mountedDevices {
+            // Two iPods take turns at one path: nothing found on the one that
+            // left may be shown for the other.
+            for gone in Set(mountedDevices).subtracting(detected) {
+                deviceIndexCache[gone.volumeURL.path] = nil
+                deviceFirmware[gone.id] = nil
+                deviceNotes[gone.id] = nil
+            }
             mountedDevices = detected
             // The one thing a mount does to a device: read it.
             refreshDeviceFirmware()
         }
-        // Drop cached scans for devices that are no longer mounted.
-        let mountedPaths = Set(detected.map { $0.volumeURL.path })
-        deviceIndexCache = deviceIndexCache.filter { mountedPaths.contains($0.key) }
-        // If the device we're browsing was unplugged, fall back to its offline
-        // view when we can identify the profile, else to the library.
-        if case .device(let path) = currentSource,
-           !detected.contains(where: { $0.volumeURL.path == path }) {
-            if let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.rootDisplayPath == path }) {
-                selectSource(.offlineDevice(profileID: profile.id))
-            } else {
-                selectSource(.localAll)
-            }
+        let connected = detected.compactMap { device in
+            deviceProfile(for: device).map { (device.volumeURL.path, $0.id) }
         }
-        // If the offline profile we're browsing just mounted, jump to the live view.
-        if case .offlineDevice(let pid) = currentSource,
-           let dev = detected.first(where: { deviceProfile(for: $0)?.id == pid }) {
-            selectSource(.device(volumePath: dev.volumeURL.path))
-        }
+        let next = currentSource.following(
+            device: browsedDeviceID, connected: Dictionary(connected, uniquingKeysWith: { first, _ in first }),
+            saved: Set(prefs.savedExternalDeviceProfiles.map(\.id)))
+        if next != currentSource { selectSource(next) }
     }
 
     /// Mounted removable volumes that match a device profile saved in Settings

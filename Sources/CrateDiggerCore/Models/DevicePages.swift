@@ -29,6 +29,15 @@ public struct DevicePageFacts: Equatable, Sendable {
         self.hasFirmwareCopy = hasFirmwareCopy
         self.hasUnfinishedFirmware = hasUnfinishedFirmware
     }
+
+    /// Until a device was looked at, and while it is away, what was last seen
+    /// on it counts too.
+    public func adding(_ lastSeen: DeviceLastSeen, isLookedAt: Bool) -> DevicePageFacts {
+        guard !isLookedAt, let seen = lastSeen.connected?.value else { return self }
+        return DevicePageFacts(kind: kind, hasRockboxFolder: hasRockboxFolder || seen.hasRockboxFolder,
+                               hasFirmwareCopy: hasFirmwareCopy || seen.hasFirmwareCopy,
+                               hasUnfinishedFirmware: hasUnfinishedFirmware || seen.hasUnfinishedFirmware)
+    }
 }
 
 public enum DevicePages {
@@ -67,6 +76,11 @@ public struct DevicePageState: Equatable, Sendable {
         case .chose(let page): chosen[profileID] = page
         case .sameSourceRefreshed, .backgroundJobEnded: break
         }
+    }
+
+    /// For a device that was removed.
+    public mutating func forget(profileID: UUID) {
+        chosen[profileID] = nil
     }
 
     /// What the panel draws: Browse while CNVRT or the theme picker is open,

@@ -32,19 +32,23 @@ final class CarbonHostingController: NSHostingController<CarbonRootView> {
     /// album (or every track, in the flat track layout) so the whole source can be
     /// batch-added to a crate.
     override func selectAll(_ sender: Any?) {
-        // The compact player has no browser: selecting everything there would
-        // arm a selection the user cannot see.
-        guard CompactCommandPolicy.availability(.selectAll, in: model.playerLayout) == .available else { return }
+        guard canSelectAll else { return }
         model.selectAllInSource()
+    }
+
+    /// The compact player and a device page show no browser: selecting
+    /// everything there would arm a selection the user cannot see.
+    private var canSelectAll: Bool {
+        CompactCommandPolicy.availability(.selectAll, in: model.playerLayout,
+                                          onDevicePage: model.isOnDevicePage) == .available
     }
 }
 
 extension CarbonHostingController: NSMenuItemValidation {
-    /// Greys Select All out in the compact player rather than leaving a menu
-    /// item that does nothing.
+    /// Greys Select All out rather than leaving a menu item that does nothing.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(selectAll(_:)) {
-            return CompactCommandPolicy.availability(.selectAll, in: model.playerLayout) == .available
+            return canSelectAll
         }
         return true
     }

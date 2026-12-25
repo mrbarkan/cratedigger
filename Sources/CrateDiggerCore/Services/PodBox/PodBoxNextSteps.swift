@@ -22,7 +22,9 @@ public enum PodBoxNextSteps {
     static let ejectAndUpdate = "Eject the iPod. PodBox adds the new music when it restarts. If it does not appear: Settings ▸ Library ▸ Maintenance ▸ Update Database."
     static let ejectOnly = "Eject the iPod."
     static let videos = "PodBox adds the videos after it restarts, once it has gone through its files. If they do not appear: Settings ▸ Library ▸ Maintenance ▸ Rebuild File Index."
-    static let updateArtCache = "Then on the iPod: Settings ▸ Library ▸ Maintenance ▸ Update Art Cache."
+    /// Where on the iPod its art cache is rebuilt.
+    public static let artCacheMenuPath = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
+    static let updateArtCache = "Then on the iPod: \(artCacheMenuPath)."
     static let unreadableClears = "The unreadable-files list clears at the next scan."
     static let soundAnalysis = "Update Sound Analysis measures the new tracks."
     static let ejectDevice = "Eject the device before unplugging."

@@ -39,6 +39,20 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
         self.action = action
         self.needsDevice = needsDevice
     }
+
+    /// The page it is about, whether its key leads there or not.
+    var page: DevicePage {
+        switch level {
+        case .cutOffFirmware, .firmwareUpdate: return .firmware
+        case .knownByName: return .setup
+        case .syncCannotRemove, .playsWaiting: return .music
+        case .stepOnIPod: return .artwork
+        case .featureStopped, .firstTry:
+            // Mac files are cleared from the card itself; Setup has the same key.
+            guard case .openPage(let page)? = action else { return .setup }
+            return page
+        }
+    }
 }
 
 /// Everything the Overview's line and cards are worked out from.
@@ -82,6 +96,11 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
 public struct DeviceOverview: Equatable, Sendable {
     public let line: String
     public let cards: [DeviceCard]
+
+    /// The pages with something waiting: their keys carry a lamp.
+    public var waitingPages: Set<DevicePage> {
+        cards.isEmpty ? [] : Set(cards.map(\.page)).union([.overview])
+    }
 
     public init(_ facts: DeviceOverviewFacts) {
         // In the order of the levels.

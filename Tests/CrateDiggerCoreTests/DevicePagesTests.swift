@@ -35,7 +35,35 @@ final class DevicePagesTests: XCTestCase {
         XCTAssertEqual(DevicePages.built, [.browse, .overview])
     }
 
+    private func seen(rockbox: Bool = false, copy: Bool = false, unfinished: Bool = false) -> DeviceLastSeen {
+        var seen = DeviceLastSeen()
+        seen.connected = .init(.init(model: nil, firmwareName: nil, firmwareBuildDay: nil, otherFirmwares: [],
+                                     hasRockboxFolder: rockbox, hasFirmwareCopy: copy, hasUnfinishedFirmware: unfinished,
+                                     videoLimit: nil, notes: []),
+                               at: Date(timeIntervalSince1970: 0), volumeUUID: "A")
+        return seen
+    }
+
+    func testWhatWasLastSeenCountsUntilTheDeviceWasLookedAt() {
+        for seen in [seen(rockbox: true), seen(copy: true), seen(unfinished: true)] {
+            XCTAssertTrue(DevicePages.pages(facts().adding(seen, isLookedAt: false)).contains(.firmware))
+            XCTAssertFalse(DevicePages.pages(facts().adding(seen, isLookedAt: true)).contains(.firmware),
+                           "looked at now, and nothing was there")
+        }
+        XCTAssertTrue(DevicePages.pages(facts(rockbox: true).adding(seen(), isLookedAt: false)).contains(.firmware))
+        XCTAssertFalse(DevicePages.pages(facts().adding(DeviceLastSeen(), isLookedAt: false)).contains(.firmware))
+    }
+
     // MARK: What moves between them
+
+    func testARemovedDeviceStartsAnew() {
+        var state = DevicePageState()
+        state.handle(.chose(.music), profileID: one)
+        state.handle(.chose(.setup), profileID: two)
+        state.forget(profileID: one)
+        XCTAssertEqual(state.page(for: one, among: all), .overview)
+        XCTAssertEqual(state.page(for: two, among: all), .setup)
+    }
 
     func testOverviewFirstThenThePageLastUsed() {
         var state = DevicePageState()

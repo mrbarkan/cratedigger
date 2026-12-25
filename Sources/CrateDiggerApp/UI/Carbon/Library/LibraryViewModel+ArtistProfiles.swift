@@ -104,6 +104,7 @@ extension LibraryViewModel {
     /// the page until the owner clicks a row or moves between columns.
     func showArtist(_ name: String) {
         updateArtistPage { $0.show(name) }
+        devicePages.handle(.reveal)
         inspectorTab = .info
         if inspectorCollapsed { toggleInspectorCollapsed() }
     }

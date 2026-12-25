@@ -429,8 +429,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.toggleCompactPlayer()
     }
 
-    /// Menu actions the compact player treats differently; see
-    /// `CompactCommandPolicy`. Anything not mapped works in both layouts.
+    /// Menu actions that behave differently in the compact player or on a
+    /// device page; see `CompactCommandPolicy`. Anything not mapped always works.
     private static func playerCommand(for action: Selector?) -> PlayerCommand? {
         switch action {
         case #selector(findInLibrary(_:)):           return .find
@@ -464,6 +464,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         } else {
             showMiniPlayer(sender)
         }
+    }
+
+    /// For what shows itself in the main window (`openDevicePage`).
+    @objc private func showMainWindow(_ sender: Any?) {
+        exitMiniPlayer()
     }
 
     /// Return from the mini player to the full app (keeps the mini's position).
@@ -596,6 +601,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// CRATEDIGGER_ARTIST_PICTURES=1 presents the Artist Pictures sheet at
     /// +4 s with twelve made-up artists, one or more in every state
     /// (`ArtistPicturesSheetModel.debugSample`): no device, no network.
+    /// CRATEDIGGER_DEVICE_PAGE=<page>[:<state>] shows a device page with
+    /// made-up values (`debugShowDevicePage` lists the pages and states).
     /// CRATEDIGGER_VIDEOS=choosing (or `running`, `finished`) presents the
     /// Convert Videos sheet at +4 s with made-up videos in every state
     /// (`VideosSheetModel.debugSample`).
@@ -738,6 +745,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                         }
                     }
                 }
+            }
+        }
+        // A page of a made-up device in the main window: no device, nothing read.
+        // Refused unless the preferences are the run's own.
+        if let raw = env["CRATEDIGGER_DEVICE_PAGE"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.mainWindowController?.model.debugShowDevicePage(raw)
             }
         }
         if env["CRATEDIGGER_DEVICE_SUMMARY"] != nil {
@@ -1820,7 +1835,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let command = Self.playerCommand(for: menuItem.action),
-           CompactCommandPolicy.availability(command, in: currentLayout) == .disabled {
+           CompactCommandPolicy.availability(command, in: currentLayout,
+                                             onDevicePage: mainWindowController?.isOnDevicePage ?? false) == .disabled {
             return false
         }
         switch menuItem.action {

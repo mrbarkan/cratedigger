@@ -944,16 +944,7 @@ extension LibraryViewModel {
 
     /// The device whose contents you're looking at, mounted or not.
     var browsedDeviceProfile: ExternalDeviceProfile? {
-        switch currentSource {
-        case .offlineDevice(let profileID):
-            return prefs.savedExternalDeviceProfiles.first { $0.id == profileID }
-        case .device(let volumePath):
-            return mountedDevices
-                .first { $0.volumeURL.path == volumePath }
-                .flatMap { deviceProfile(for: $0) }
-        default:
-            return nil
-        }
+        browsedDeviceID.flatMap { id in prefs.savedExternalDeviceProfiles.first { $0.id == id } }
     }
 
     /// Devices with something waiting, fullest queue first.

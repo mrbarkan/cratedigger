@@ -25,6 +25,19 @@ struct FirmwareState: Equatable {
     var currentRecord: FirmwareCheckRecord? {
         record.flatMap { $0.installKey == live?.installKey ? $0 : nil }
     }
+
+    func actions(passed: Set<String>, isMatchedByUUID: Bool, isIPod: Bool) -> FirmwareActions {
+        FirmwareActions.available(
+            installs: installs, record: currentRecord, previous: previous, copies: copies, situation: situation,
+            passed: passed, isMatchedByUUID: isMatchedByUUID, isIPod: isIPod)
+    }
+}
+
+/// A device was looked at, also when nothing was found, which leaves it
+/// without a `FirmwareState`.
+struct FirmwareLookOutcome: Equatable {
+    /// nil when it could not be listed.
+    var situation: FirmwareSituation?
 }
 
 /// Everything `refreshFirmware` reads of one device in one go.
@@ -34,6 +47,8 @@ private struct FirmwareLook: Sendable {
     var copies: [FirmwareCopy]
     var record: FirmwareRunRecord?
     var found: FirmwareSituation.Found?
+
+    var situation: FirmwareSituation? { found.map { .decide($0, record: record) } }
 
     /// Reads names and small notes, and the image of a parked install without
     /// a receipt. Writes nothing.
@@ -81,10 +96,13 @@ extension LibraryViewModel {
             guard iPodHeldByFirmware == nil, stops == quietDeviceReadStops else { return }
             let stillMounted = Set(mountedDevices.map(\.id))
             var next: [UUID: FirmwareState] = [:]
+            var outcomes: [UUID: FirmwareLookOutcome] = [:]
             for (target, look) in zip(targets, looks) where stillMounted.contains(target.device.id) {
                 next[target.profileID] = firmwareState(profileID: target.profileID, look: look)
+                outcomes[target.profileID] = FirmwareLookOutcome(situation: look.situation)
             }
             if next != firmwareStates { firmwareStates = next }
+            if outcomes != firmwareLooks { firmwareLooks = outcomes }
             for (target, look) in zip(targets, looks) where next[target.profileID] != nil {
                 closeFirmwareRecord(device: target.device, profileID: target.profileID, look: look)
             }
@@ -98,7 +116,7 @@ extension LibraryViewModel {
     @MainActor
     private func firmwareState(profileID: UUID, look: FirmwareLook) -> FirmwareState? {
         let old = firmwareStates[profileID]
-        let situation = look.found.map { FirmwareSituation.decide($0, record: look.record) }
+        let situation = look.situation
         // It could not be listed, so what was known of it stays.
         let installs = look.found == nil && look.installs.isEmpty ? old?.installs ?? [] : look.installs
         guard !installs.isEmpty || !look.copies.isEmpty || look.record != nil || situation?.isUnfinished == true
@@ -182,6 +200,7 @@ extension LibraryViewModel {
         let look = await quietDeviceRead { FirmwareLook.at(device) }
         guard canGoOn() else { return }
         firmwareStates[profileID] = firmwareState(profileID: profileID, look: look)
+        firmwareLooks[profileID] = FirmwareLookOutcome(situation: look.situation)
         guard let live = look.installs.first(where: \.isLive) else { return }
         if deviceFirmware[device.id] != live.firmware { deviceFirmware[device.id] = live.firmware }
         guard let source = live.updateSource, let target = live.firmware.build?.target else { return }

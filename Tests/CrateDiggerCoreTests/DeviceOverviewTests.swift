@@ -293,6 +293,38 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(cards(facts).map(\.level), cards(facts).map(\.level).sorted())
     }
 
+    // MARK: The lamps on the keys
+
+    func testEachCardLightsItsPageAndTheOverview() throws {
+        XCTAssertEqual(DeviceOverview(facts()).waitingPages, [])
+
+        func pages(_ change: (inout DeviceOverviewFacts) -> Void) -> Set<DevicePage> {
+            var facts = facts()
+            change(&facts)
+            return DeviceOverview(facts).waitingPages
+        }
+        XCTAssertEqual(pages { firmware(&$0, situation: cutOff) }, [.overview, .firmware])
+        XCTAssertEqual(pages { firmware(&$0) }, [.overview, .firmware])
+        XCTAssertEqual(pages { firmware(&$0, passed: []) }, [.overview, .firmware])
+        XCTAssertEqual(DeviceOverview(facts(matched: false)).waitingPages, [.overview, .setup])
+        XCTAssertEqual(pages { $0.stops = [.libraryDisconnected] }, [.overview, .music])
+        XCTAssertEqual(pages { $0.notes = [note(.macFiles)] }, [.overview, .setup])
+        XCTAssertEqual(pages { $0.notes = [note(.playLogOff)] }, [.overview, .settings])
+        XCTAssertEqual(pages { $0.newPlays = 2 }, [.overview, .music])
+        XCTAssertEqual(pages { $0.nextStep = PodBoxNextSteps.artCacheMenuPath }, [.overview, .artwork])
+        XCTAssertEqual(pages {
+            $0.takesArtistPictures = true
+            $0.preferences.artistPictures = .artworkFolder
+        }, [.overview, .artwork])
+    }
+
+    /// A card with no key still says which page it is about.
+    func testAnUpdateOnAnIPodKnownByNameStillLightsFirmware() {
+        var facts = facts(matched: false)
+        firmware(&facts)
+        XCTAssertEqual(DeviceOverview(facts).waitingPages, [.overview, .setup, .firmware])
+    }
+
     func testNothingWaiting() {
         XCTAssertEqual(DeviceOverview(facts()).line, "Your iPod is fine. Nothing is waiting.")
     }
@@ -485,3 +517,23 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(DeviceOverview(facts).cards.map(\.level), [.knownByName, .syncCannotRemove])
     }
 }
+
+#if DEBUG
+/// The made-up states have to show what they are for.
+final class DeviceOverviewSampleTests: XCTestCase {
+    func testEverythingHasACardOfEachLevel() {
+        XCTAssertEqual(DeviceOverviewSample.everything.overview.cards.map(\.level),
+                       [.cutOffFirmware, .knownByName, .syncCannotRemove, .featureStopped, .firmwareUpdate,
+                        .playsWaiting, .firstTry, .stepOnIPod])
+    }
+
+    func testTheOthers() {
+        func line(_ sample: DeviceOverviewSample) -> String { sample.overview.line }
+        XCTAssertEqual(line(.fine), "Your iPod is fine. Nothing is waiting.")
+        XCTAssertEqual(line(.neverSeen), "Your iPod is not connected. Connect it to see this.")
+        XCTAssertTrue(line(.unplugged).hasPrefix("Your iPod is not connected. Last seen "))
+        XCTAssertEqual(line(.notAnIPod), "Your device is fine. Nothing is waiting.")
+        XCTAssertEqual(line(.held), "Keep it plugged in")
+    }
+}
+#endif

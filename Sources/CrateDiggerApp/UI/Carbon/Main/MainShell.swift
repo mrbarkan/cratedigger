@@ -6,6 +6,8 @@ struct MainShell: View {
     @Environment(\.carbonGeometry) private var geometry
     @Environment(\.interfaceStyle) private var style
     @EnvironmentObject private var model: LibraryViewModel
+    /// Read through `model.shownDevicePage`; observed here so a turned page draws.
+    @EnvironmentObject private var devicePages: DevicePagesModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let collapsedRailWidth: CGFloat = 36
@@ -19,7 +21,11 @@ struct MainShell: View {
         HStack(spacing: geometry.mainGap) {
             sourcesSection
             browserSection
-            inspectorSection
+            // A device page needs its room; whether the owner has it collapsed
+            // is not touched.
+            if !model.isOnDevicePage {
+                inspectorSection
+            }
         }
         .frame(maxHeight: .infinity)
         // No implicit `.animation` out here. Keyed on the collapse flags it
@@ -83,15 +89,22 @@ struct MainShell: View {
     //
     // Browser has two states: condensed (compact track-list context column)
     // and full (Artist/Album/Track 3-pane). Both flex — it is the only
-    // section that absorbs the chassis width.
+    // section that absorbs the chassis width. A saved device puts the keys of
+    // its pages on top, and a page takes the place of the browser.
 
     private var browserSection: some View {
-        Group {
-            if model.browserCollapsed {
+        let device = model.shownDevicePage
+        return Group {
+            if let device, device.page != .browse {
+                wellShell(title: device.profile.name, trailing: "", above: devicePageKeys(open: device.page)) {
+                    DevicePageContent(page: device.page)
+                }
+            } else if model.browserCollapsed {
                 wellShell(
                     title: "Browser",
                     trailing: browserCollapsedTrailing,
-                    trailingControl: nil
+                    trailingControl: nil,
+                    above: device.map { devicePageKeys(open: $0.page) }
                 ) {
                     BrowserCondensed(onExpand: { movePanes { model.toggleBrowserCollapsed() } })
                 }
@@ -114,7 +127,8 @@ struct MainShell: View {
                             clearPrepCrateButton()
                         }
                         collapseChevron(action: { movePanes { model.toggleBrowserCollapsed() } })
-                    })
+                    }),
+                    above: device.map { devicePageKeys(open: $0.page) }
                 ) {
                     VStack(spacing: 0) {
                         // Above the switch, not inside BrowserPane: the gallery
@@ -136,6 +150,12 @@ struct MainShell: View {
         }
         .frame(maxWidth: browserMaxWidth, maxHeight: .infinity)
         .clipShape(wellClip)
+    }
+
+    private func devicePageKeys(open: DevicePage) -> AnyView {
+        AnyView(DevicePageKeys(keys: devicePages.keys, open: open,
+                               waiting: devicePages.overview?.overview.waitingPages ?? [],
+                               choose: { model.turnDevicePage(to: $0) }))
     }
 
     /// The browser always flexes: the inspector is a fixed-width column, so
@@ -265,7 +285,7 @@ struct MainShell: View {
     // MARK: - Well shell builder
 
     /// `above` / `below` mount controls on the chassis, outside the paper
-    /// panel — the inspector's tab row and library tools.
+    /// panel — the inspector's tab row and library tools, a device's page keys.
     private func wellShell<Inner: View>(
         title: String,
         trailing: String,

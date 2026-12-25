@@ -487,7 +487,7 @@ struct DevicesPreferencesView: View {
     private func verifiedCaption(passedM5: Bool) -> String {
         passedM5
             ? "Pictures are written after each transfer, and Apply in Artist Pictures writes every ready one after asking."
-            : "Check one picture first: until this is on, transfers write no pictures and Apply in Artist Pictures writes just one. When that picture shows for its artist on the iPod (Settings ▸ Library ▸ Maintenance ▸ Update Art Cache), turn this on."
+            : "Check one picture first: until this is on, transfers write no pictures and Apply in Artist Pictures writes just one. When that picture shows for its artist on the iPod (\(PodBoxNextSteps.artCacheMenuPath)), turn this on."
     }
 
     private func sectionContext(_ profile: ExternalDeviceProfile) -> DeviceSectionContext? {
@@ -647,15 +647,7 @@ struct DevicesPreferencesView: View {
             title: "Remove \(profile.name)?",
             message: "This removes only the CrateDigger profile. Files on the device are not touched.",
             key: "Remove", isDestructive: true,
-            answer: { unlessSyncing(profile.id, "Remove the device") { removeProfile(profile.id) } })
-    }
-
-    private func removeProfile(_ id: UUID) {
-        PreferencesStore.shared.removeExternalDeviceProfile(id: id)
-        // A deleted profile's sync queue + staged bakes are trash — drop them now,
-        // and the albums it was told to leave alone with them.
-        DeviceSyncQueueStore().remove(profileID: id)
-        DeviceLeftAloneStore().clear(profileID: id)
+            answer: { unlessSyncing(profile.id, "Remove the device") { model?.forgetDevice(id: profile.id) } })
     }
 
     /// The parts that follow the selected device and are not in its profile.

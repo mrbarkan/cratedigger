@@ -492,6 +492,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Compact player
 
     var isCompact: Bool { hostingController.model.isCompactPlayer }
+    var isOnDevicePage: Bool { hostingController.model.isOnDevicePage }
 
     /// A full-screen window cannot fold into the compact player.
     var isInFullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }
