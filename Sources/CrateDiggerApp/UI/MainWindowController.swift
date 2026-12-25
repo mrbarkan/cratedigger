@@ -185,6 +185,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // rather than two slightly-divergent ones.
         guard contentViewController != nil else { return }
         let model = hostingController.model
+        // A device can change while the sheet is open.
+        let openedSettings = model.pendingDeviceConversion?.openedSettings
         let controller = ConversionOptionsSheetController(
             initialSelection: model.makeInitialConversionSelection(),
             outputFormats: OutputFormat.allCases,
@@ -197,7 +199,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             controller?.dismiss(nil)
             guard let selection, let model else { return }
             guard let host = NSApp.keyWindow?.contentViewController else { return }
-            model.runConversion(selection: selection, presentingFrom: host)
+            model.runConversion(selection: selection, openedSettings: openedSettings, presentingFrom: host)
         }
         hostingController.presentAsSheet(controller)
     }

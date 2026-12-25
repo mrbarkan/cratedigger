@@ -426,7 +426,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         if !isConnected { return "\(deviceName) is not connected. Connect it and try again." }
         if !isKnown {
             return "CrateDigger is not certain that this is the right iPod. "
-                + "Choose its mounted root again in Preferences > Devices, then press Save."
+                + "Choose its mounted root again in Preferences > Devices."
         }
         if isInDiskMode, hasLive, job.readsMuch {
             return "\(deviceName) is still in disk mode, where it cannot be read for long. Eject it, hold Menu + Select "

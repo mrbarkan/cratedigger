@@ -144,7 +144,7 @@ final class DeviceKeepSummaryTests: XCTestCase {
         let nothing = summary()
         let clean = "Nothing ticked is missing, and nothing would be removed."
         XCTAssertEqual(preview(DeviceSyncWork(plan, nothing, rules: rules), rules), clean)
-        XCTAssertTrue(preview(DeviceSyncWork(), rules).contains("not been compared"), "right after Save")
+        XCTAssertTrue(preview(DeviceSyncWork(), rules).contains("not been compared"), "right after a tick")
         XCTAssertTrue(preview(DeviceSyncWork(plan, nothing, rules: DeviceKeepRules(artists: ["Neu!"])), rules)
             .contains("not been compared"), "worked out for other ticks")
         XCTAssertTrue(preview(DeviceSyncWork(), DeviceKeepRules()).hasPrefix("Nothing is ticked"))

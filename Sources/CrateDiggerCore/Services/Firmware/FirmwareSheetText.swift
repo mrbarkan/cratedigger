@@ -210,14 +210,9 @@ public enum FirmwareSheetText {
             "4. Connect it. It must appear on the Mac. If it does not: hold Menu + Select until the logo shows, then "
                 + "hold Select + Play until it says that it can be disconnected.",
             "5. In Terminal:\nmv \(away) \(live)",
-            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, turn the switch on and "
-                + "press Save. If it did not appear, leave the switch off.",
+            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, turn the switch on. If "
+                + "it did not appear, leave the switch off.",
         ]
-    }
-
-    /// Under the "Verified on this iPod" switch, which is saved with the profile.
-    public static func checkCaption(isTicked: Bool, isSaved: Bool) -> String? {
-        isTicked == isSaved ? nil : "Press Save to use it."
     }
 
     // MARK: Copies on this Mac

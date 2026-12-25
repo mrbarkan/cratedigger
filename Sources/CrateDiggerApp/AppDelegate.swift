@@ -967,7 +967,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     profileID: profile.id,
                     deviceName: profile.name,
                     destinationRoot: URL(fileURLWithPath: profile.rootDisplayPath ?? "/Volumes/\(profile.name)"),
-                    tracks: Array(Self.previewTracks(from: model).prefix(11))
+                    tracks: Array(Self.previewTracks(from: model).prefix(11)),
+                    openedSettings: profile.transferSettings
                 )
                 // Seeded from the device as the real route does, so the
                 // cockpit shows the device's settings (and Cancel saves those

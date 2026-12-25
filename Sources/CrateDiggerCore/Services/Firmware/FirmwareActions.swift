@@ -59,7 +59,7 @@ public struct FirmwareActions: Equatable, Sendable {
             return actions
         }
         let unknown = "CrateDigger knows this iPod only by its name, so it does not change its firmware. "
-            + "Choose its mounted root again under Device, then press Save."
+            + "Choose its mounted root again under Device."
         guard !situation.isUnfinished else {
             // Whatever the check says: this is how the iPod gets a firmware back.
             actions.finish = Button(action: .finish, title: "See What Is Left to Do…", isOn: isMatchedByUUID)

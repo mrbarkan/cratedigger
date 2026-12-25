@@ -93,22 +93,6 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
         importsPlaysOnSync = try container.decodeIfPresent(Bool.self, forKey: .importsPlaysOnSync)
             ?? defaults.importsPlaysOnSync
     }
-
-    /// An edit still open in Preferences, after the app itself changed what
-    /// is saved (a kept list was renamed, an undone import turned
-    /// `importsPlaysOnSync` off): `self` is the edit, `opened` what it
-    /// started from. Saving the edit then does not undo the app's change.
-    public func following(_ saved: PodBoxPreferences, opened: PodBoxPreferences) -> PodBoxPreferences {
-        var edit = self
-        if saved.importsPlaysOnSync != opened.importsPlaysOnSync { edit.importsPlaysOnSync = saved.importsPlaysOnSync }
-        if saved.keptPlaylists != opened.keptPlaylists {
-            edit.keptPlaylists.removeAll { opened.keptPlaylists.contains($0) && !saved.keptPlaylists.contains($0) }
-            edit.keptPlaylists += saved.keptPlaylists.filter {
-                !opened.keptPlaylists.contains($0) && !edit.keptPlaylists.contains($0)
-            }
-        }
-        return edit
-    }
 }
 
 private struct Lossy<Value: Decodable>: Decodable {

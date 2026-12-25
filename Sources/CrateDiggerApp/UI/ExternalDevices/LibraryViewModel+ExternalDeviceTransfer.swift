@@ -9,7 +9,11 @@ struct PendingDeviceConversion {
     let profileID: UUID
     let deviceName: String
     let destinationRoot: URL
-    let tracks: [LoadedTrack]
+    var tracks: [LoadedTrack]
+    /// The device's settings that the cockpit's rows started from, moved on
+    /// with every change of the device: what differs from them was picked in
+    /// the cockpit.
+    var openedSettings: ExternalDeviceTransferSettings
 }
 
 extension LibraryViewModel {
@@ -65,7 +69,16 @@ extension LibraryViewModel {
                     AppLog.conversion.notice("User cancelled device root selection")
                     return
                 }
+                // Leaving one device's route for another's, or for another
+                // folder of the same: what was picked for it is kept on it.
                 let destinationRoot = ExternalDeviceTransferPlanner().destinationRoot(for: resolved, mountedAt: mountedRoot)
+                if let previous = pendingDeviceConversion,
+                   previous.profileID != resolved.id || previous.destinationRoot != destinationRoot {
+                    persistSelectionToDevice(conversionSelection, for: previous)
+                }
+                // As saved now: the question above can be open for long.
+                guard let settings = prefs.savedExternalDeviceProfiles
+                    .first(where: { $0.id == resolved.id })?.transferSettings else { return }
 
                 // Hand off to the CNVRT cockpit: the device folder becomes this
                 // run's destination and the selected tracks its queue. Seed the
@@ -90,26 +103,23 @@ extension LibraryViewModel {
                     profileID: resolved.id,
                     deviceName: resolved.name,
                     destinationRoot: destinationRoot,
-                    tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) }
+                    tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) },
+                    openedSettings: alreadyQueued == nil ? settings : routedBefore?.openedSettings ?? settings
                 )
 
                 // Seed the cockpit only on the first hand-off — a second one would
                 // save the already-device-seeded selection as "before device" and
                 // lose the user's own settings when the run restores them.
                 if alreadyQueued == nil {
-                    // Re-routing straight from one device to another: the old
-                    // device keeps what was tuned for it, and "before device"
-                    // must still mean the user's own settings, not the previous
-                    // device's.
-                    if let previous = routedBefore, previous.profileID != resolved.id {
-                        persistSelectionToDevice(conversionSelection, profileID: previous.profileID)
-                    }
+                    // Re-routing straight from one device to another: "before
+                    // device" must still mean the user's own settings, not the
+                    // previous device's.
                     if conversionSelectionBeforeDevice == nil {
                         conversionSelectionBeforeDevice = conversionSelection
                     }
                     // The art mode comes from the device too: a Rockbox
                     // profile stores Strip (it gets a cover.jpg instead).
-                    conversionSelection = conversionSelection.seeded(from: resolved.transferSettings)
+                    conversionSelection = conversionSelection.seeded(from: settings)
                 }
                 oledView = .conversion
             }

@@ -497,7 +497,7 @@ final class LibraryViewModel: ObservableObject {
     /// restore their own conversion selection.
     func clearPendingDeviceConversion() {
         if let pending = pendingDeviceConversion {
-            persistSelectionToDevice(conversionSelection, profileID: pending.profileID)
+            persistSelectionToDevice(conversionSelection, for: pending)
         }
         pendingDeviceConversion = nil
         if let restore = conversionSelectionBeforeDevice {
@@ -511,13 +511,8 @@ final class LibraryViewModel: ObservableObject {
     /// album shouldn't mean re-choosing it every time. Tracks sent to the
     /// device while the run got ready stay queued. CANCEL is what unroutes.
     func removeFromPendingDeviceQueue(_ paths: Set<String>, profileID: UUID) {
-        guard let pending = pendingDeviceConversion, pending.profileID == profileID else { return }
-        pendingDeviceConversion = PendingDeviceConversion(
-            profileID: pending.profileID,
-            deviceName: pending.deviceName,
-            destinationRoot: pending.destinationRoot,
-            tracks: pending.tracks.filter { !paths.contains($0.track.fileURL.path) }
-        )
+        guard pendingDeviceConversion?.profileID == profileID else { return }
+        pendingDeviceConversion?.tracks.removeAll { paths.contains($0.track.fileURL.path) }
     }
 
     @Published var conversionSelection: ConversionOptionsSelection = ConversionOptionsSelection(

@@ -297,8 +297,8 @@ It also turns **Bring plays back when I sync** off, or the next SYNC would
 import the same plays again.
 
 **Then, if you want it:** do the import once on your real library, and turn on
-**Bring plays back when I sync** in Preferences > Devices, and Save. It cannot
-be turned on before that. From then on each SYNC counts the new plays first,
+**Bring plays back when I sync** in Preferences > Devices. It cannot be turned
+on before that. From then on each SYNC counts the new plays first,
 without the preview, and its summary says how many.
 
 ### M7. The first playlist
@@ -309,8 +309,7 @@ time. **Changes the iPod:** adds one playlist file to `/Playlists`.
 1. In CrateDigger, make a playlist of about three tracks that are already on
    the iPod. Give it a name no playlist on the iPod has, such as `CD Test A`.
 2. In Preferences > Devices, select the iPod. Under **Playlists on the iPod**,
-   tick only that playlist. Leave **Verified on this iPod (M7)** off, and
-   press **Save**.
+   tick only that playlist. Leave **Verified on this iPod (M7)** off.
 3. Press **Write Playlists Now**. Until this check is marked passed it writes
    **one** playlist per press, and transfers write none. The summary says
    what was written and what was left out, and has an **Eject** key.
@@ -320,14 +319,14 @@ time. **Changes the iPod:** adds one playlist file to `/Playlists`.
 5. Eject. On the iPod, open Playlists and play it.
 
 **Go:** it is listed and the right tracks play in the right order. Then, and
-only then, turn on **Verified on this iPod (M7)** and press Save. From then on
+only then, turn on **Verified on this iPod (M7)**. From then on
 the ticked playlists, crates and smart crates are brought up to date at the
 end of each transfer and SYNC, and Write Playlists Now writes them all.
 
 **Stop:** it is not listed, does not open, or plays something else. Leave the
 switch off and undo.
 
-**Undo:** untick the playlist, press Save, then **Write Playlists Now**: it
+**Undo:** untick the playlist, then **Write Playlists Now**: it
 removes the file CrateDigger wrote, if nobody has changed it since, and keeps
 a copy on the Mac (**Show Copies in Finder**). Or delete that one file by hand.
 
@@ -383,8 +382,8 @@ original on the Mac was never touched.
 1. Make a crate called `iPod Test` holding two albums that are **not** on the
    iPod yet. Do this on a day when nothing else is ticked for this iPod, or
    note what is.
-2. In Preferences ▸ Devices ▸ **Keep on this iPod**, tick `iPod Test` and
-   press **Save**. DEVICES says how many tracks are to be added. (A playlist
+2. In Preferences ▸ Devices ▸ **Keep on this iPod**, tick `iPod Test`.
+   DEVICES says how many tracks are to be added. (A playlist
    you ticked earlier for the iPod is a tick here too: its music is counted.)
 3. Press **SYNC**. When the report shows, check that both albums are on the
    iPod. Nothing was removed, and no window asked to.
@@ -401,11 +400,11 @@ original on the Mac was never touched.
 **Go:** only that album is gone from the iPod, its `cover.jpg` with it. The
 other album plays, everything you put on the iPod yourself is there, and both
 albums are still in your library and still play on the Mac. Turn on
-**Verified on this iPod (M15)** and press **Save**.
+**Verified on this iPod (M15)**.
 
 **Stop:** the window lists anything but that album, or something else is
 missing afterwards. Press **Cancel**, untick everything under **Keep on this
-iPod**, press **Save**, and note what was listed.
+iPod**, and note what was listed.
 
 **Undo:** put the album back in the crate and press **SYNC**: it is copied
 from the Mac again. CrateDigger keeps no copy of the music it removes, only of
@@ -437,7 +436,7 @@ CrateDigger never turns it on by itself.
    `mv /Volumes/IPOD/.rockbox-away /Volumes/IPOD/.rockbox`
 
 **Go:** the disk came up in step 4, and PodBox is as it was after step 5. Turn
-on **Verified on this iPod (M16a)** and press **Save**.
+on **Verified on this iPod (M16a)**.
 
 **Stop:** the disk does not come up in step 4, also not with the buttons. Leave
 the switch off: CrateDigger could not help an iPod it cannot see.
@@ -473,7 +472,7 @@ Take a day when you have no other use for the iPod. Charge it first.
    the wheel moves it, your EQ, one of your sound profiles, your Jive options,
    the main menu, and the play count of one song.
 3. Open CrateDigger, then Preferences ▸ Devices ▸ **Firmware**. Turn on
-   **Verified on this iPod (M16a)** and press **Save**.
+   **Verified on this iPod (M16a)**.
 4. Press **Check for Updates**, then **Update…**. Read the window. It must say
    that your settings, EQ and sound profiles, themes, menus, plays, bookmarks
    and game scores come along. Leave the boxes ticked.

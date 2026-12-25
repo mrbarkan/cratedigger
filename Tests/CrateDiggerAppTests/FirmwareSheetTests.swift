@@ -608,18 +608,4 @@ final class FirmwareSheetTests: XCTestCase {
         XCTAssertEqual(FirmwareSheetController.maxContentHeight(windowTop: 2000, screenBottom: 0), 620)
         XCTAssertEqual(FirmwareSheetController.maxContentHeight(windowTop: 300, screenBottom: 0), 240)
     }
-
-    // MARK: The profile
-
-    func testAnotherIPodInTheSameProfileHasPassedNoChecks() {
-        var podBox = PodBoxPreferences()
-        podBox.passedChecks.insert(FirmwareActions.m16aCheck)
-        var draft = EditableExternalDeviceProfile(profile: ExternalDeviceProfile(
-            name: "IPOD", kind: .rockboxIPod, volumeUUID: "1111", podBox: podBox))
-        draft.bind(toVolume: "1111")
-        XCTAssertEqual(draft.podBox?.passedChecks, [FirmwareActions.m16aCheck], "the same one, chosen again")
-        draft.bind(toVolume: "2222")
-        XCTAssertEqual(draft.volumeUUID, "2222")
-        XCTAssertEqual(draft.podBox?.passedChecks, [])
-    }
 }

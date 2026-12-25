@@ -80,7 +80,7 @@ extension LibraryViewModel {
     }
 
     /// Whether the owner has seen this iPod come back without a firmware
-    /// folder. Read from the saved profile: a tick counts once it is saved.
+    /// folder. Read from the device as it is saved.
     @MainActor
     func mayInstallFirmware(profileID: UUID) -> Bool {
         prefs.savedExternalDeviceProfiles.first { $0.id == profileID }?

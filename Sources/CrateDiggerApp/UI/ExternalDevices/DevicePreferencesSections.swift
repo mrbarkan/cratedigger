@@ -1,25 +1,42 @@
 import CrateDiggerCore
 import SwiftUI
 
-/// What a Preferences ▸ Devices section needs of the selected profile. The
-/// section edits `preferences`, which Save writes; its buttons act on the
-/// saved profile, so the ones that read a choice above them wait for Save.
+/// What a Preferences ▸ Devices section needs of the selected device, as it is
+/// saved. Every change counts at once.
 @MainActor
 struct DeviceSectionContext {
     let model: LibraryViewModel
     let profileID: UUID
     let mountedDevice: MountedDevice?
     let plays: DevicePlaysState
-    /// The preferences on screen are not the saved ones.
-    let hasUnsavedChanges: Bool
+    let preferences: PodBoxPreferences
+    /// Changes them on the device as it is saved now.
+    let change: ((inout PodBoxPreferences) -> Void) -> Void
+    /// A SYNC works from its ticks and folders.
+    let isSyncing: Bool
 
     var capabilities: DeviceCapabilities { mountedDevice.map { model.capabilities(for: $0) } ?? [] }
+
+    func binding<Value>(_ keyPath: WritableKeyPath<PodBoxPreferences, Value>) -> Binding<Value> {
+        Binding(get: { preferences[keyPath: keyPath] }, set: { value in change { $0[keyPath: keyPath] = value } })
+    }
+
+    /// The switch of a check the owner does by hand (`docs/PODBOX_CHECKS.md`).
+    func passed(_ check: String) -> Binding<Bool> {
+        Binding(
+            get: { preferences.passedChecks.contains(check) },
+            set: { passed in
+                change {
+                    if passed { $0.passedChecks.insert(check) } else { $0.passedChecks.remove(check) }
+                }
+            }
+        )
+    }
 }
 
 /// Plays from the iPod: import, undo, and whether SYNC does it.
 struct DevicePlaysSection: View {
     let context: DeviceSectionContext
-    @Binding var preferences: PodBoxPreferences
 
     private var state: DevicePlaysState { context.plays }
 
@@ -37,8 +54,8 @@ struct DevicePlaysSection: View {
                     + DevicePlayText.counts(plays: last.plays, skips: last.skips) + ".")
             }
 
-            Toggle("Bring plays back when I sync", isOn: $preferences.importsPlaysOnSync)
-                .disabled(state.lastImport == nil && !preferences.importsPlaysOnSync)
+            Toggle("Bring plays back when I sync", isOn: context.binding(\.importsPlaysOnSync))
+                .disabled(state.lastImport == nil && !context.preferences.importsPlaysOnSync)
             caption(state.lastImport == nil
                 ? "Import plays once by hand first, so you have seen what is counted. Then this can be turned on."
                 : "Every SYNC first counts the new plays and skips on the iPod, without showing the preview, and says how many in its summary.")
@@ -58,10 +75,9 @@ struct DevicePlaysSection: View {
 /// ones made on the player. The ticks are in `DeviceKeepSection`.
 struct DevicePlaylistsSection: View {
     let context: DeviceSectionContext
-    @Binding var preferences: PodBoxPreferences
     @State private var playersOwn: [DevicePlaylistFile] = []
 
-    private var passedM7: Bool { preferences.passedChecks.contains(DevicePlaylistPlanner.m7Check) }
+    private var passedM7: Bool { context.preferences.passedChecks.contains(DevicePlaylistPlanner.m7Check) }
     private var canWrite: Bool { context.capabilities.contains(.playlistCatalog) }
 
     var body: some View {
@@ -71,22 +87,13 @@ struct DevicePlaylistsSection: View {
                 .onReceive(NotificationCenter.default.publisher(for: LibraryViewModel.deviceFirmwareChangedNotification)) { _ in
                     Task { await listPlayersOwn() }
                 }
-            Toggle("Verified on this iPod (M7)", isOn: Binding(
-                get: { passedM7 },
-                set: { passed in
-                    if passed {
-                        preferences.passedChecks.insert(DevicePlaylistPlanner.m7Check)
-                    } else {
-                        preferences.passedChecks.remove(DevicePlaylistPlanner.m7Check)
-                    }
-                }
-            ))
+            Toggle("Verified on this iPod (M7)", isOn: context.passed(DevicePlaylistPlanner.m7Check))
             caption(passedM7
                 ? "The ticked lists are brought up to date after each transfer and SYNC, and by Write Playlists Now."
                 : "Check one playlist first: until this is on, transfers write no playlists and Write Playlists Now writes just one. When it plays on the iPod, turn this on.")
 
             Button("Write Playlists Now") { context.model.writePlaylistsNow(profileID: context.profileID) }
-                .disabled(!canWrite || context.hasUnsavedChanges)
+                .disabled(!canWrite)
             caption(writeCaption)
 
             if !playersOwn.isEmpty {
@@ -109,7 +116,6 @@ struct DevicePlaylistsSection: View {
     private var writeCaption: String {
         if context.mountedDevice == nil { return "Connect the iPod to write playlists." }
         if !canWrite { return DevicePlaylistPlanner.noCatalog }
-        if context.hasUnsavedChanges { return "Press Save first; this writes the saved choices." }
         return "Writes and removes only playlists CrateDigger made. A copy of what it replaces is kept on this Mac."
     }
 

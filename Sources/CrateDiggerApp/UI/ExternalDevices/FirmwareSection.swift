@@ -9,14 +9,11 @@ import SwiftUI
 struct FirmwareSection: View {
     let context: DeviceSectionContext
     let state: FirmwareState
-    @Binding var preferences: PodBoxPreferences
 
     @State private var checksDaily = PreferencesStore.shared.checksForFirmware
 
     private var parked: [FirmwareInstall] { state.installs.filter { !$0.isLive } }
-    private var isVerified: Bool { preferences.passedChecks.contains(FirmwareActions.m16aCheck) }
-    /// The saved tick counts, not the one on screen.
-    private var isVerifiedAndSaved: Bool { context.model.mayInstallFirmware(profileID: context.profileID) }
+    private var isVerified: Bool { context.preferences.passedChecks.contains(FirmwareActions.m16aCheck) }
 
     private var actions: FirmwareActions {
         let profile = context.mountedDevice.flatMap(context.model.deviceProfile(for:))
@@ -25,7 +22,7 @@ struct FirmwareSection: View {
         } ?? false
         return FirmwareActions.available(
             installs: state.installs, record: state.currentRecord, previous: state.previous, copies: state.copies,
-            situation: state.situation, passed: isVerifiedAndSaved ? [FirmwareActions.m16aCheck] : [],
+            situation: state.situation, passed: context.preferences.passedChecks,
             isMatchedByUUID: isKnown)
     }
 
@@ -44,22 +41,10 @@ struct FirmwareSection: View {
                 caption(reason)
             }
             if state.live != nil {
-                Toggle("Verified on this iPod (M16a)", isOn: Binding(
-                    get: { isVerified },
-                    set: { passed in
-                        if passed {
-                            preferences.passedChecks.insert(FirmwareActions.m16aCheck)
-                        } else {
-                            preferences.passedChecks.remove(FirmwareActions.m16aCheck)
-                        }
-                    }
-                ))
-                if let unsaved = FirmwareSheetText.checkCaption(isTicked: isVerified, isSaved: isVerifiedAndSaved) {
-                    caption(unsaved)
-                }
+                Toggle("Verified on this iPod (M16a)", isOn: context.passed(FirmwareActions.m16aCheck))
             }
             // Also while the folder is away, which is in the middle of the steps.
-            if !isVerifiedAndSaved, let device = context.mountedDevice {
+            if !isVerified, let device = context.mountedDevice {
                 DisclosureGroup("How to check it") {
                     Text(verbatim: FirmwareSheetText.checkSteps(volume: device.volumeURL, deviceName: device.name)
                         .joined(separator: "\n\n"))
@@ -73,7 +58,7 @@ struct FirmwareSection: View {
                     PreferencesStore.shared.checksForFirmware = isOn
                     if isOn { context.model.checkDueFirmware() }
                 }
-            caption("For every iPod. Takes effect at once, without Save.")
+            caption("For every iPod.")
 
             if !parked.isEmpty {
                 Text("Also on this iPod")

@@ -39,7 +39,8 @@ public enum ArtistPictureSession {
 
     public static let picturesOff = "Artist pictures are off for this device."
     public static let notPodBox = "This device is not PodBox."
-    public static let needsVolumeID = "Artist pictures need a device matched by its volume ID."
+    public static let needsVolumeID = "Artist pictures need a device matched by its volume ID. "
+        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
     public static let waitsForM5 = "Artist pictures wait for the M5 check on this iPod."
     public static let notAtMount = "Nothing is written to a device when it is plugged in."
 

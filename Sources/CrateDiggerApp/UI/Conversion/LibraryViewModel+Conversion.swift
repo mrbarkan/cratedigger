@@ -8,9 +8,12 @@ extension LibraryViewModel {
 
     /// Kick off a conversion batch. Resolves the output destination,
     /// optionally presents the per-album review sheet, runs the
-    /// ConversionService, then presents the summary sheet.
+    /// ConversionService, then presents the summary sheet. `openedSettings`:
+    /// for a device send, the device's settings `selection` was made from, when
+    /// it is not the cockpit's own of this moment.
     @MainActor
-    func runConversion(selection: ConversionOptionsSelection, presentingFrom host: NSViewController) {
+    func runConversion(selection: ConversionOptionsSelection, openedSettings: ExternalDeviceTransferSettings? = nil,
+                       presentingFrom host: NSViewController) {
         guard !isConversionRunning, !isPreparingConversion else {
             AppLog.conversion.warning("Conversion already in progress; ignoring new request")
             return
@@ -29,7 +32,8 @@ extension LibraryViewModel {
         }
 
         // A "send to device" hand-off owns the queue + destination for this run.
-        let deviceTransfer = pendingDeviceConversion
+        var deviceTransfer = pendingDeviceConversion
+        if let openedSettings { deviceTransfer?.openedSettings = openedSettings }
         let queuedTracks = deviceTransfer?.tracks ?? tracksForBatchScope(selection.batchScope)
         guard !queuedTracks.isEmpty else {
             appAlert = .info(
@@ -40,7 +44,7 @@ extension LibraryViewModel {
         }
 
         isPreparingConversion = true
-        Task { @MainActor in
+        Task { @MainActor [deviceTransfer] in
             defer { isPreparingConversion = false }
             let sourceTracks = await tracksWithHydratedArtwork(queuedTracks)
 
@@ -217,24 +221,66 @@ extension LibraryViewModel {
         }
     }
 
-    /// Write the format, art and folder layout the user just used back onto
-    /// the device profile, so the next transfer to it defaults to the same
-    /// pattern. Called on both exits from a device route — a completed send
-    /// and a cancel — since the panel tells the user those rows belong to the
-    /// device. The art mode and the folder-art switch are stored as chosen
-    /// (Strip chosen for an iPod is stored as Strip): the device review
-    /// compares against them, so they must be what the cockpit showed. The
-    /// transfer mode stays the device's: the cockpit has no row for it.
-    func persistSelectionToDevice(_ selection: ConversionOptionsSelection, profileID: UUID) {
-        prefs.changeExternalDeviceProfile(profileID) {
-            var settings = selection.deviceTransferSettings(over: $0.transferSettings)
-            settings.mode = $0.transferSettings.mode
-            $0.transferSettings = settings
-        }
+    /// Write what the user changed in the cockpit back onto the device, so the
+    /// next transfer to it defaults to the same pattern. Called on both exits
+    /// from a device route, a completed send and a cancel, since the panel
+    /// tells the user those rows belong to the device. `send` is the route as
+    /// it was when `selection` was taken; one waiting for the same device now
+    /// moves on with it.
+    func persistSelectionToDevice(_ selection: ConversionOptionsSelection, for send: PendingDeviceConversion) {
+        let isWaiting = pendingDeviceConversion?.profileID == send.profileID
+        var waiting = isWaiting ? pendingDeviceConversion ?? send : send
+        waiting.keep(selection, openedAs: send.openedSettings, in: prefs)
+        if isWaiting { pendingDeviceConversion = waiting }
+    }
+
+    /// A saved device changed: a send to it that waits in the cockpit takes
+    /// the change, and keeps what was picked there.
+    func followDeviceOfWaitingSend() {
+        guard var waiting = pendingDeviceConversion,
+              let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == waiting.profileID }),
+              profile.transferSettings != waiting.openedSettings else { return }
+        var selection = conversionSelection
+        waiting.follow(profile.transferSettings, selection: &selection)
+        pendingDeviceConversion = waiting
+        conversionSelection = selection
     }
 }
 
 // MARK: - Device settings ↔ cockpit selection
+
+extension PendingDeviceConversion {
+    /// Writes what was picked in the cockpit onto the device: only what
+    /// `selection` changed since it was seeded from `opened` (nil: the settings
+    /// this send knows), so nothing when nothing was. The art mode and the
+    /// folder-art switch are stored as chosen, since the device review compares
+    /// against them. The transfer mode stays the device's: the cockpit has no
+    /// row for it.
+    @MainActor
+    mutating func keep(_ selection: ConversionOptionsSelection, openedAs opened: ExternalDeviceTransferSettings? = nil,
+                       in prefs: PreferencesStore) {
+        let opened = opened ?? openedSettings
+        let untouched = selection.untouched(opened), edited = selection.deviceTransferSettings(over: opened)
+        openedSettings = openedSettings.applying(from: untouched, to: edited)
+        prefs.changeExternalDeviceProfile(profileID) {
+            $0.transferSettings = $0.transferSettings.applying(from: untouched, to: edited)
+        }
+    }
+
+    /// The device's settings are `settings` now: `selection` takes what
+    /// changed on it and keeps the rest.
+    mutating func follow(_ settings: ExternalDeviceTransferSettings, selection: inout ConversionOptionsSelection) {
+        let edited = selection.deviceTransferSettings(over: openedSettings)
+        let merged = edited.applying(from: selection.untouched(openedSettings), to: selection.untouched(settings))
+        openedSettings = settings
+        guard merged != edited else { return }
+        var next = selection.seeded(from: merged)
+        // A device stores neither, so neither changed on it.
+        next.bitDepth = selection.bitDepth
+        next.flacCompressionLevel = selection.flacCompressionLevel
+        selection = next
+    }
+}
 
 extension ConversionOptionsSelection {
     /// This selection with a device's format, art and folder layout on it, so
@@ -282,6 +328,12 @@ extension ConversionOptionsSelection {
             omitsMissingYear: omitsMissingYear
         )
         return settings
+    }
+
+    /// A device's settings as the cockpit gives them back when nothing in it
+    /// was touched: it pads the folder tokens, and always converts.
+    func untouched(_ settings: ExternalDeviceTransferSettings) -> ExternalDeviceTransferSettings {
+        seeded(from: settings).deviceTransferSettings(over: settings)
     }
 }
 
@@ -508,7 +560,7 @@ extension LibraryViewModel {
             // the device without these tracks, as after a send, and its
             // answers stand.
             rememberDeviceAnswers(answers, of: review, sentByHand: pending.tracks, profileID: profile.id)
-            persistSelectionToDevice(selection, profileID: profile.id)
+            persistSelectionToDevice(selection, for: pending)
             removeFromPendingDeviceQueue(taken, profileID: profile.id)
             let closing = await finishSessionWithNothingSent(device: device, profile: profile)
             appAlert = .info(
@@ -667,7 +719,7 @@ extension LibraryViewModel {
 
         // Remember any format/folder tweaks on the device profile and stay
         // routed to it: the next album you send needs no setup.
-        persistSelectionToDevice(selection, profileID: profile.id)
+        persistSelectionToDevice(selection, for: pending)
         removeFromPendingDeviceQueue(taken, profileID: profile.id)
         presentSummary(report: deviceReport(deviceSendReport(plan: plan, outcome: outcome, deviceName: profile.name),
                                             nextSteps: nextSteps, device: device),

@@ -898,8 +898,13 @@ extension LibraryViewModel {
         set {
             objectWillChange.send()
             Self.syncingQueue = newValue
+            NotificationCenter.default.post(name: Self.syncingDeviceChangedNotification, object: nil)
         }
     }
+
+    /// Posted when a SYNC starts or ends, for Preferences ▸ Devices, which
+    /// does not observe the model.
+    static let syncingDeviceChangedNotification = Notification.Name("CrateDiggerSyncingDeviceChanged")
 
     /// PENDING badge test. Queue membership is a property of the file, not of
     /// where you happen to be browsing — a track waiting for the iPod reads as

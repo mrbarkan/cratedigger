@@ -80,7 +80,7 @@ public enum DevicePlayImporter {
     public static let noLog = "Plays come back from a PodBox iPod with library layout \(DeviceFirmware.knownLayout). "
         + "This device is not one, or PodBox has not started on it yet."
     public static let needsVolumeID = "Importing plays needs a device matched by its volume ID. "
-        + "Set the device up again in Preferences ▸ Devices."
+        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
     public static let waitsForFirstImport = "Plays were not brought back: import them once by hand first, "
         + "with Import Plays…, so you have seen what is counted."
 

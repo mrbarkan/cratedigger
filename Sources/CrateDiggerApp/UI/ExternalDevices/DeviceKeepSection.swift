@@ -7,7 +7,6 @@ import SwiftUI
 struct DeviceKeepSection: View {
     let context: DeviceSectionContext
     let isIPod: Bool
-    @Binding var preferences: PodBoxPreferences
 
     /// The library's lists, followed one by one: this pane never observes the model.
     @State private var playlists: [String] = []
@@ -20,7 +19,8 @@ struct DeviceKeepSection: View {
     var body: some View {
         Section("Keep on this \(noun)") {
             DeviceKeepList(playlists: playlists, crates: crates, smartCrates: smartCrates, artists: artists,
-                           noun: noun, preferences: $preferences)
+                           noun: noun, preferences: context.preferences, change: context.change,
+                           isSyncing: context.isSyncing)
                 .onReceive(context.model.$playlists) { playlists = $0.map(\.name) }
                 .onReceive(context.model.$availableCrates) { crates = $0 }
                 .onReceive(context.model.smartCratesModel.$crates) { smartCrates = $0.map(\.name) }
@@ -30,8 +30,8 @@ struct DeviceKeepSection: View {
                     Task { await refresh() }
                 }
 
-            Toggle("Verified on this \(noun) (M15)", isOn: passedM15)
-            Text(preferences.passedChecks.contains(DeviceKeepPlanner.m15Check)
+            Toggle("Verified on this \(noun) (M15)", isOn: context.passed(DeviceKeepPlanner.m15Check))
+            Text(context.preferences.passedChecks.contains(DeviceKeepPlanner.m15Check)
                 ? "SYNC removes everything no longer ticked, after showing you the list."
                 : "Check one album first: until this is on, a SYNC removes one album at most. When the right album is gone and the rest still plays, turn this on.")
                 .font(.caption)
@@ -48,24 +48,10 @@ struct DeviceKeepSection: View {
 
     private var noun: String { isIPod ? "iPod" : "device" }
 
-    private var passedM15: Binding<Bool> {
-        Binding(
-            get: { preferences.passedChecks.contains(DeviceKeepPlanner.m15Check) },
-            set: { passed in
-                if passed {
-                    preferences.passedChecks.insert(DeviceKeepPlanner.m15Check)
-                } else {
-                    preferences.passedChecks.remove(DeviceKeepPlanner.m15Check)
-                }
-            }
-        )
-    }
-
-    /// What the saved ticks would have SYNC do.
+    /// What the ticks would have SYNC do.
     private var syncCaption: String {
         guard context.mountedDevice != nil else { return "Connect the \(noun) to see its space and what SYNC would do." }
-        if context.hasUnsavedChanges { return "Press Save to see what these choices would add and remove." }
-        return DeviceKeepText.preview(work, rules: preferences.keepRules, deviceName: context.mountedDevice?.name ?? "It")
+        return DeviceKeepText.preview(work, rules: context.preferences.keepRules, deviceName: context.mountedDevice?.name ?? "It")
     }
 
     /// The space is measured again only when it has changed: it asks the size
@@ -83,7 +69,8 @@ struct DeviceKeepSection: View {
     }
 }
 
-/// The ticks, with a filter for long lists.
+/// The ticks, with a filter for long lists. Off during a SYNC, which works
+/// from the ones it was started with.
 struct DeviceKeepList: View {
     let playlists: [String]
     let crates: [String]
@@ -91,7 +78,9 @@ struct DeviceKeepList: View {
     /// nil while they are being read.
     let artists: [String]?
     let noun: String
-    @Binding var preferences: PodBoxPreferences
+    let preferences: PodBoxPreferences
+    let change: ((inout PodBoxPreferences) -> Void) -> Void
+    let isSyncing: Bool
 
     @State private var filter = ""
 
@@ -106,13 +95,20 @@ struct DeviceKeepList: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if isSyncing {
+                Text("The ticks are off while SYNC runs.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if preferences.keptListsAreIncomplete {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Some ticks were saved or dropped by another version of CrateDigger. Nothing is removed from the \(noun) until you have checked the list below.",
                           systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("The Ticks Are Right") { preferences.keptListsAreIncomplete = false }
+                    Button("The Ticks Are Right") { change { $0.keptListsAreIncomplete = false } }
+                        .disabled(isSyncing)
                 }
             }
 
@@ -140,6 +136,7 @@ struct DeviceKeepList: View {
                             Toggle(source.name, isOn: keeps(source))
                                 .toggleStyle(.checkbox)
                                 .lineLimit(1)
+                                .disabled(isSyncing)
                         }
                     }
                     if groups.isEmpty {
@@ -155,7 +152,7 @@ struct DeviceKeepList: View {
     }
 
     private func keeps(_ source: DeviceKeepSource) -> Binding<Bool> {
-        Binding(get: { preferences.keeps(source) }, set: { preferences.setKeeps(source, $0) })
+        Binding(get: { preferences.keeps(source) }, set: { isKept in change { $0.setKeeps(source, isKept) } })
     }
 }
 

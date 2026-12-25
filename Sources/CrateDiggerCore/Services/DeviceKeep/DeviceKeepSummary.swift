@@ -172,7 +172,7 @@ public enum DeviceKeepText {
             return nothing + "the drive with your library is not connected. Connect it and sync again."
         case .notMatchedByVolumeID:
             return nothing + "it was not recognised by its volume ID, so it could be another device. "
-                + "Set it up again in Preferences ▸ Devices."
+                + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
         case .ticksIncomplete:
             return nothing + "some of what was ticked for it was written by another version of CrateDigger. "
                 + "Check the ticks in Preferences ▸ Devices."
@@ -262,7 +262,7 @@ public enum DeviceKeepText {
             + outcome.failed.map { "[FAILED] could not remove \($0.removal.relativePath)\n    \($0.reason)" }
     }
 
-    /// What the saved ticks (`rules`) would have a sync do, for Preferences.
+    /// What the ticks (`rules`) would have a sync do, for Preferences.
     public static func preview(_ work: DeviceSyncWork, rules: DeviceKeepRules, deviceName: String) -> String {
         if rules.isEmpty {
             return "Nothing is ticked, so SYNC copies only the queue and removes nothing. "

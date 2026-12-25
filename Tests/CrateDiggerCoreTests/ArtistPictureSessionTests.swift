@@ -51,7 +51,8 @@ final class ArtistPictureSessionTests: XCTestCase {
         XCTAssertEqual(session.mayWrite(inputs(matchedByUUID: false, hasCapability: false), trigger: .userAction).reason,
                        "This device is not PodBox.")
         XCTAssertEqual(session.mayWrite(inputs(matchedByUUID: false, passedM5: false), trigger: .userAction).reason,
-                       "Artist pictures need a device matched by its volume ID.")
+                       "Artist pictures need a device matched by its volume ID. "
+                       + "Open Preferences ▸ Devices. Choose its mounted root again under Device.")
         XCTAssertEqual(session.mayWrite(inputs(passedM5: false), trigger: .userAction).reason,
                        "Artist pictures wait for the M5 check on this iPod.")
         let allowed = session.mayWrite(inputs(), trigger: .userAction)

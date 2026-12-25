@@ -339,13 +339,6 @@ final class FirmwareSheetTextTests: XCTestCase {
                        + "first: they stay with the version in use now.")
     }
 
-    func testTheCheckCountsOnceItIsSaved() {
-        XCTAssertNil(FirmwareSheetText.checkCaption(isTicked: true, isSaved: true))
-        XCTAssertNil(FirmwareSheetText.checkCaption(isTicked: false, isSaved: false))
-        XCTAssertEqual(FirmwareSheetText.checkCaption(isTicked: true, isSaved: false), "Press Save to use it.")
-        XCTAssertEqual(FirmwareSheetText.checkCaption(isTicked: false, isSaved: true), "Press Save to use it.")
-    }
-
     // MARK: Copies
 
     func testCopies() {

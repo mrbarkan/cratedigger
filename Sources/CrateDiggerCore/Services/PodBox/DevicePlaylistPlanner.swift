@@ -33,7 +33,7 @@ public enum DevicePlaylistPlanner {
     public static let noCatalog = "Playlists need a PodBox iPod that has made a playlist or played a track, "
         + "and a playlist folder outside its own. Do either on the iPod, then plug it in again."
     public static let needsVolumeID = "Playlists need a device matched by its volume ID. "
-        + "Set the device up again in Preferences ▸ Devices."
+        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
     public static let waitsForM7 = "Playlists wait for the M7 check on this iPod. "
         + "Run it, then mark it passed in Preferences ▸ Devices."
 

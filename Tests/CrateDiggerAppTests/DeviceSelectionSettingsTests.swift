@@ -165,5 +165,100 @@ final class DeviceSelectionSettingsTests: XCTestCase {
         let settings = userSelection().seeded(from: base).deviceTransferSettings(over: base)
         XCTAssertEqual(settings.mode, .convertDuringTransfer)
     }
+
+    // MARK: A send waiting in CNVRT while its device changes
+
+    /// A device saved in a store of its own, and a send to it waiting in CNVRT.
+    @MainActor
+    private func waitingSend(_ settings: ExternalDeviceTransferSettings) throws
+        -> (prefs: PreferencesStore, defaults: UserDefaults, pending: PendingDeviceConversion, selection: ConversionOptionsSelection) {
+        let suite = "DeviceSelectionSettings.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let prefs = PreferencesStore(defaults: defaults)
+        let profile = ExternalDeviceProfile(name: "IPOD", kind: .rockboxIPod, transferSettings: settings)
+        prefs.addExternalDeviceProfile(profile)
+        let pending = PendingDeviceConversion(profileID: profile.id, deviceName: "IPOD",
+                                              destinationRoot: URL(fileURLWithPath: "/nowhere"), tracks: [],
+                                              openedSettings: settings)
+        return (prefs, defaults, pending, userSelection().seeded(from: settings))
+    }
+
+    @MainActor
+    func testABitrateChangedOnTheDeviceReachesTheSendAndKeepsItsFormat() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        selection.bitDepth = 24
+        let changed = try XCTUnwrap(prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.bitrateKbps = 128
+        })
+
+        pending.follow(changed.transferSettings, selection: &selection)
+
+        XCTAssertEqual(selection.outputFormat, .flac)
+        XCTAssertEqual(selection.bitrate, 128)
+        XCTAssertEqual(selection.bitDepth, 24, "a device stores no depth, so none was changed on it")
+        XCTAssertEqual(pending.openedSettings, changed.transferSettings)
+
+        pending.keep(selection, in: prefs)
+        let kept = try XCTUnwrap(prefs.savedExternalDeviceProfiles.first).transferSettings
+        XCTAssertEqual(kept.outputFormat, .flac)
+        XCTAssertEqual(kept.bitrateKbps, 128)
+    }
+
+    /// The device keeps a layout of three tokens, which the cockpit pads to five.
+    @MainActor
+    func testASendCancelledUnchangedLeavesTheDeviceByteForByte() throws {
+        var settings = deviceSettings()
+        settings.mode = .copyOriginals
+        settings.templateConfig = FolderTemplateConfig(preset: .artistYearAlbum,
+                                                       tokenOrder: TemplatePreset.artistYearAlbum.defaultTokenOrder)
+        var (prefs, defaults, pending, selection) = try waitingSend(settings)
+        let key = "cratedigger.externalDevices.profiles"
+        let before = try XCTUnwrap(defaults.data(forKey: key))
+        pending.keep(selection, in: prefs)
+        XCTAssertEqual(defaults.data(forKey: key), before)
+
+        // Nor does a change of something else give the layout another form.
+        pending.follow(settings, selection: &selection)
+        selection.bitrate = 128
+        pending.keep(selection, in: prefs)
+        settings.bitrateKbps = 128
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles.first?.transferSettings, settings)
+    }
+
+    /// What was picked in CNVRT and never seen by the device's page is written
+    /// beside what changed there, not over it.
+    @MainActor
+    func testKeepingTheCockpitsChangesLeavesTheOthers() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.artworkMaxDimension = 600
+            $0.transferSettings.mode = .copyOriginals
+        }
+        pending.keep(selection, in: prefs)
+        var expected = deviceSettings()
+        expected.outputFormat = .flac
+        expected.artworkMaxDimension = 600
+        expected.mode = .copyOriginals
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles.first?.transferSettings, expected)
+    }
+
+    /// The rows changed again while a send ran: writing back what the send
+    /// used does not come back to the panel as a change of the device.
+    @MainActor
+    func testWhatWasPickedDuringARunStays() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        let ran = (pending, selection)
+        selection.outputFormat = .aac
+
+        pending.keep(ran.1, openedAs: ran.0.openedSettings, in: prefs)
+        let saved = try XCTUnwrap(prefs.savedExternalDeviceProfiles.first).transferSettings
+        XCTAssertEqual(saved.outputFormat, .flac)
+        pending.follow(saved, selection: &selection)
+        XCTAssertEqual(selection.outputFormat, .aac)
+    }
 }
 #endif

@@ -415,7 +415,7 @@ final class FirmwareRunFlowTests: XCTestCase {
                        "The last run is still waiting for the iPod. Unplug it.")
         XCTAssertEqual(problem(mounted: false), "IPOD is not connected. Connect it and try again.")
         XCTAssertEqual(problem(known: false), "CrateDigger is not certain that this is the right iPod. "
-                       + "Choose its mounted root again in Preferences > Devices, then press Save.")
+                       + "Choose its mounted root again in Preferences > Devices.")
         XCTAssertEqual(problem(busy: true), "Another job is still running. Try again once it has finished.")
     }
 

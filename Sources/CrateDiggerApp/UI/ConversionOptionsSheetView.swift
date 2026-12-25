@@ -271,7 +271,8 @@ struct ConversionOptionsSheetView: View {
         var selection = ConversionOptionsSelection(
             batchScope: batchScope,
             outputFormat: outputFormat,
-            bitrate: bitrateTag > 0 ? bitrateTag : nil,
+            // Lossless has no bitrate, but the last one picked is kept.
+            bitrate: outputFormat.isLossless ? initialSelection.bitrate : bitrateTag > 0 ? bitrateTag : nil,
             sampleRate: sampleRateTag > 0 ? sampleRateTag : nil,
             artworkMaxDimension: Int(artworkSizeRawValue),
             folderStructureMode: folderStructureMode,
@@ -281,7 +282,12 @@ struct ConversionOptionsSheetView: View {
         )
         selection.bitDepth = initialSelection.bitDepth
         selection.flacCompressionLevel = initialSelection.flacCompressionLevel
+        selection.artworkMode = initialSelection.artworkMode
         selection.writesFolderCoverArt = initialSelection.writesFolderCoverArt
+        if templatePreset == initialSelection.templatePreset,
+           selection.tokenOrder == FolderTokenOrder.normalize(initialSelection.tokenOrder) {
+            selection.separators = initialSelection.separators
+        }
         selection.omitsMissingYear = initialSelection.omitsMissingYear
         return selection
     }

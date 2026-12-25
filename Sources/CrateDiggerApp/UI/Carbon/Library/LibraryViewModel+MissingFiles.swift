@@ -303,12 +303,16 @@ extension LibraryViewModel {
                 }
             }
         }
-        // Adding/removing a device profile in Settings changes which mounted
-        // volumes qualify as devices — re-filter immediately.
+        // A change of a device's settings reaches a send that waits in CNVRT.
+        // Adding or removing one changes which mounted volumes qualify as
+        // devices: re-filter immediately.
         NotificationCenter.default.addObserver(
             forName: PreferencesStore.deviceProfilesDidChange, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refreshDevices() }
+            Task { @MainActor in
+                self?.followDeviceOfWaitingSend()
+                self?.refreshDevices()
+            }
         }
     }
 
