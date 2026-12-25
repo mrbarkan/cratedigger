@@ -2490,8 +2490,8 @@ private struct DevicesPane: View {
         // something else said nothing about the sync at all.
         if let sync = model.deviceSyncProgress, sync.isRunning {
             syncBody(sync)
-        } else if let run = model.firmwareRun {
-            firmwareBody(run.device)
+        } else if let device = model.iPodHeldByFirmware {
+            firmwareBody(device)
         } else if let c = connected {
             deviceBody(profile: c.profile, device: c.device)
         } else if let sync = model.deviceSyncProgress {
@@ -2569,21 +2569,24 @@ private struct DevicesPane: View {
 
     /// Asks the iPod nothing: the run has it, unmounts it, and it may hang.
     private func firmwareBody(_ device: MountedDevice) -> some View {
-        OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
+        let isSilent = model.isIPodSilent
+        return OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
             HStack(alignment: .bottom, spacing: 18) {
                 DevGlyph()
-                NPTitles(title: device.name.uppercased(), sub: "Keep it plugged in", titleSize: 40)
+                NPTitles(title: device.name.uppercased(), sub: FirmwareSheetText.paneLine(isSilent: isSilent), titleSize: 40)
             }
         } readout: {
             EmptyView()
         } ticker: {
-            DSPTicker(prefix: "FIRMWARE", path: AttributedString(model.firmwareRunTicker), leadingInset: 62)
+            DSPTicker(prefix: "FIRMWARE", path: AttributedString(isSilent ? FirmwareSheetText.silentTicker
+                                                                            : model.firmwareRunTicker), leadingInset: 62)
         } cells: {
             OLEDCells([
                 OLEDCellData(key: "Firmware", value: "BUSY", sub: "Changing", valueColor: theme.orange),
                 OLEDCellData(key: "Device", value: device.name.uppercased(), sub: "Target"),
                 OLEDCellData(key: "Music", value: "SAFE", sub: "Not touched"),
-                OLEDCellData(key: "Eject", value: "WAIT", sub: "Until it is done")
+                isSilent ? OLEDCellData(key: "Cable", value: "UNPLUG", sub: "Then restart it")
+                    : OLEDCellData(key: "Eject", value: "WAIT", sub: "Until it is done")
             ])
         }
     }

@@ -8,6 +8,37 @@ public enum FirmwareText {
         name(install.title, day: buildDay(install), version: install.firmware.build?.version)
     }
 
+    /// What tells installs with one name apart, by folder: Put Back a Copy
+    /// leaves two of one build on the iPod, each with its own settings and
+    /// plays. Nothing for one whose name no other has. The copy that was made
+    /// when a folder was parked says when.
+    public static func marks(_ installs: [FirmwareInstall], copies: [FirmwareCopy],
+                             timeZone: TimeZone = .current) -> [String: String] {
+        var marks: [String: String] = [:]
+        for alike in Dictionary(grouping: installs, by: name(of:)).values where alike.count > 1 {
+            var undated = 0
+            for install in alike {
+                if install.isLive {
+                    marks[install.folderName] = "in use now"
+                } else if let copy = copies.first(where: { $0.info.parkedAs == install.folderName }) {
+                    marks[install.folderName] = "used until "
+                        + day(copy.info.createdAt, "d MMM yyyy, HH:mm", timeZone: timeZone)
+                } else {
+                    undated += 1
+                    marks[install.folderName] = "\(undated)"
+                }
+            }
+        }
+        return marks
+    }
+
+    /// The name of the install in `folder`, told apart from the others; nil
+    /// when it is not one of them.
+    static func name(of folder: String, among installs: [FirmwareInstall], copies: [FirmwareCopy]) -> String? {
+        guard let install = installs.first(where: { $0.folderName == folder }) else { return nil }
+        return name(of: install) + (marks(installs, copies: copies)[folder].map { " (\($0))" } ?? "")
+    }
+
     public static func name(of copy: FirmwareCopy) -> String {
         name(copy.info.title, day: copy.info.buildDay.flatMap(day(ofISO:)), version: copy.info.build)
     }
@@ -37,6 +68,11 @@ public enum FirmwareText {
 
     public static func mark(of release: FirmwareRelease) -> String { releaseName(release, dayFormat: "d MMM yyyy") }
 
+    /// `FirmwareSituation` is nil: nothing is known, least of all that there
+    /// is no firmware.
+    static let couldNotLook = "CrateDigger could not look at the firmware folders on this iPod. "
+        + "Disconnect it and connect it again."
+
     /// Up to the switch this is what every end of a run has to say.
     static func unchanged(_ deviceName: String) -> String { "The firmware on \(deviceName) has not changed." }
 
@@ -62,8 +98,9 @@ public enum FirmwareText {
     }
 
     /// Why a run of the installer ended, and in what state the firmware is.
-    public static func failure(_ error: Error, deviceName: String) -> String {
-        let state = unchanged(deviceName)
+    /// `removed` older ones went before it, in a row of removals.
+    public static func failure(_ error: Error, deviceName: String, removed: Int = 0) -> String {
+        let state = state(on: deviceName, removed: removed)
         switch error {
         case is CancellationError: return "Stopped. " + state
         // These say themselves what is in place.
@@ -73,6 +110,12 @@ public enum FirmwareText {
             let reason = error.localizedDescription
             return reason + (reason.hasSuffix(".") ? " " : ". ") + state
         }
+    }
+
+    static func state(on deviceName: String, removed: Int) -> String {
+        guard removed > 0 else { return unchanged(deviceName) }
+        return "\(removed) older firmware\(removed == 1 ? " was" : "s were") removed from \(deviceName) before that. "
+            + "The one in use was not touched."
     }
 
     /// "build of 13 Nov 2026", else "version 3.0.1"; nil when the folder says

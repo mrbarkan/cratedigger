@@ -11,6 +11,9 @@ public struct FirmwareUpdatePreview: Equatable, Sendable {
     public let sentences: [String]
     /// The firmware's own files that the owner changed; nil when nothing tells.
     public let editedFiles: [String]?
+    /// The same of files that came with a theme, which are only replaced when
+    /// the owner has that theme's newest version come along.
+    public let editedThemeFiles: [String]?
     /// Defaults that would change what the iPod does, because the owner never
     /// set them.
     public let changedDefaults: [ChangedDefault]
@@ -24,25 +27,26 @@ public struct FirmwareUpdatePreview: Equatable, Sendable {
         let config = due.isEmpty ? nil : tree.files.first { FirmwareTree.key($0.path) == "config.cfg" }.flatMap {
             try? Data(contentsOf: folder.appendingPathComponent($0.path))
         }
+        let read = try hashed(tree, in: folder, receipt: receipt, isCancelled: isCancelled)
         return FirmwareUpdatePreview(
             bytes: tree.bytes,
             ownThemes: FirmwareUpdateNotes.themes(in: tree, notAmong: brings),
             sentences: FirmwareUpdateNotes.sentences(old: tree),
-            editedFiles: try edited(tree, in: folder, receipt: receipt, brings: brings, isCancelled: isCancelled),
+            editedFiles: FirmwareUpdateNotes.editedFiles(old: read, receipt: receipt, brings: brings),
+            editedThemeFiles: FirmwareUpdateNotes.editedThemeFiles(old: read, receipt: receipt, brings: brings),
             changedDefaults: config.map { FirmwareDefaults.adding(due, to: $0).added } ?? [])
     }
 
     /// Reads only the files that could be unchanged: one of another size is
     /// not, and stays without a hash.
-    private static func edited(_ tree: FirmwareTree, in folder: URL, receipt: FirmwareReceipt?, brings: [String],
-                               isCancelled: () -> Bool) throws -> [String]? {
-        guard let receipt else { return nil }
+    private static func hashed(_ tree: FirmwareTree, in folder: URL, receipt: FirmwareReceipt?,
+                               isCancelled: () -> Bool) throws -> FirmwareTree {
+        guard let receipt else { return tree }
         let sizes = Dictionary(receipt.files.map { (FirmwareTree.key($0.path), Int64($0.size)) }) { first, _ in first }
         let toRead = tree.files.filter { sizes[FirmwareTree.key($0.path)] == $0.size }
         let read = try FirmwareTree(files: toRead, folders: []).hashed(
             folder: folder, checkpoint: { if isCancelled() { throw CancellationError() } })
         let readPaths = Set(toRead.map(\.path))
-        let all = FirmwareTree(files: read.files + tree.files.filter { !readPaths.contains($0.path) }, folders: [])
-        return FirmwareUpdateNotes.editedFiles(old: all, receipt: receipt, brings: brings)
+        return FirmwareTree(files: read.files + tree.files.filter { !readPaths.contains($0.path) }, folders: [])
     }
 }

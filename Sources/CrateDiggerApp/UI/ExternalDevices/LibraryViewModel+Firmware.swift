@@ -71,14 +71,14 @@ extension LibraryViewModel {
     /// Called after each probe. A run of the installer has the iPod to itself.
     @MainActor
     func refreshFirmware() {
-        guard firmwareRun == nil else { return }
+        guard iPodHeldByFirmware == nil else { return }
         let targets = mountedDevices.compactMap { device in
             deviceProfile(for: device).map { (device: device, profileID: $0.id) }
         }
         Task { @MainActor in
             let stops = quietDeviceReadStops
             let looks = await quietDeviceRead { targets.map { FirmwareLook.at($0.device) } }
-            guard firmwareRun == nil, stops == quietDeviceReadStops else { return }
+            guard iPodHeldByFirmware == nil, stops == quietDeviceReadStops else { return }
             let stillMounted = Set(mountedDevices.map(\.id))
             var next: [UUID: FirmwareState] = [:]
             for (target, look) in zip(targets, looks) where stillMounted.contains(target.device.id) {

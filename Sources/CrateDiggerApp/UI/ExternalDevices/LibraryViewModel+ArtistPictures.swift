@@ -579,7 +579,7 @@ extension LibraryViewModel {
         let music = musicSubpath(for: profile)
         Task { @MainActor in
             let catalog = await knownDeviceCatalog(for: device) ?? []
-            guard firmwareRun == nil else { return }
+            guard iPodHeldByFirmware == nil else { return }
             let notes = await quietDeviceRead {
                 PodBoxAdvisor.deviceNotes(catalog: catalog, firmware: firmware, musicSubpath: music, volumeRoot: volume)
             }

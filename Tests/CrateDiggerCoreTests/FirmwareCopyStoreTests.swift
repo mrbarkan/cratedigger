@@ -373,7 +373,7 @@ final class FirmwareCopyStoreTests: XCTestCase {
             copies.shuffled(), stillThere: [.init(installID: nil, imageSHA256: "PARKED")],
             inUse: [URL(fileURLWithPath: "/copies/being-put-back", isDirectory: true)])
 
-        XCTAssertEqual(names(removable), ["old", "older", "parked-older"])
+        XCTAssertEqual(names(removable), ["parked-older"], "all others are the only one of an install")
         XCTAssertEqual(FirmwareCopyStore.removable([], stillThere: [], inUse: []), [])
         XCTAssertEqual(names(FirmwareCopyStore.removable(Array(copies.prefix(3)), stillThere: [], inUse: [])), [])
     }
@@ -390,15 +390,24 @@ final class FirmwareCopyStoreTests: XCTestCase {
             copies, stillThere: [.init(installID: nil, imageSHA256: "dec")], inUse: [])), ["live 1", "live 2"])
     }
 
+    /// A build may not be downloaded again, so the last copy of one is never tidied away.
+    func testTheOnlyCopyOfAnInstallNeverGoes() {
+        let removed = (1...5).map { copy("removed \($0)", day: $0 + 1, image: "\($0)") }
+        let live = [copy("live 1", day: 8, image: "dec"), copy("live 2", day: 9, image: "dec")]
+        XCTAssertEqual(names(FirmwareCopyStore.removable(
+            [copy("first", day: 1, image: "aug", isFirst: true)] + removed + live,
+            stillThere: [.init(installID: nil, imageSHA256: "dec")], inUse: [])), ["live 1"])
+    }
+
     /// A folder that was damaged no longer says which install it is.
     func testTheCopyOfAFolderThatIsStillParkedStays() {
         let nov = ".rockbox-cd-podbox-20261113"
-        let copies = [copy("first", day: 1, image: "aug", isFirst: true),
-                      copy("parked", day: 2, image: "nov", parkedAs: nov),
-                      copy("a", day: 3, image: "sep"), copy("b", day: 4, image: "oct")]
-        XCTAssertEqual(names(FirmwareCopyStore.removable(
-            copies + [copy("c", day: 5, image: "dec")], stillThere: [], parkedAs: [nov], inUse: [])), ["a"])
-        XCTAssertEqual(names(FirmwareCopyStore.removable(copies, stillThere: [], inUse: [])), ["parked"])
+        let copies = [copy("first", day: 1, image: "aug", isFirst: true), copy("parked", day: 2, image: "nov", parkedAs: nov),
+                      copy("a", day: 3, image: "nov"), copy("b", day: 4, image: "nov"), copy("c", day: 5, image: "nov")]
+        XCTAssertEqual(names(FirmwareCopyStore.removable(copies, stillThere: [], parkedAs: [nov],
+                                                         inUse: [])), ["a"])
+        XCTAssertEqual(names(FirmwareCopyStore.removable(copies, stillThere: [], inUse: [])),
+                       ["a", "parked"])
     }
 
     /// Put Back a Copy leaves two installs of one build on the iPod.

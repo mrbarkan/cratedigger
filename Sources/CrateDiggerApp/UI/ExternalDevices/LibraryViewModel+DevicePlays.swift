@@ -53,7 +53,7 @@ extension LibraryViewModel {
         Task { @MainActor in
             var catalogs: [MountedDevice.ID: [LoadedTrack]] = [:]
             for entry in mounted { catalogs[entry.device.id] = await knownDeviceCatalog(for: entry.device) }
-            guard firmwareRun == nil else { return }
+            guard iPodHeldByFirmware == nil else { return }
             let known = catalogs
             let next = await quietDeviceRead { () -> [UUID: DevicePlaysState] in
                 let ledger = DevicePlayLedger(indexDirectory: folder)

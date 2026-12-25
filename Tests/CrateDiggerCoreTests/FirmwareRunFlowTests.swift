@@ -78,10 +78,52 @@ final class FirmwareRunFlowTests: XCTestCase {
         var flow = FirmwareRunFlow()
         flow.refuse("IPOD is not connected.")
         XCTAssertEqual(failure(flow), "IPOD is not connected.")
-        // The next folder of a row: the iPod went between two of them.
-        flow = running(.remove("a", then: ["b"]))
-        flow.refuse("IPOD is not connected.")
-        XCTAssertFalse(flow.isRunning)
+    }
+
+    /// A second press finds the iPod busy, with the run of the first.
+    func testASecondPressLeavesTheRunAlone() {
+        var flow = running(.removeUnfinished, .switching)
+        flow.refuse("Another job is still running.")
+        XCTAssertEqual(flow.stage, .running(.switching, nil))
+        XCTAssertTrue(flow.keepsTheAppOpen)
+    }
+
+    // MARK: The rows of a run
+
+    private func rows(_ flow: FirmwareRunFlow) -> [String] {
+        flow.rows.map { row in
+            FirmwareSheetText.word(row.phase) + (row.state == .done ? " done" : row.state == .now ? " now" : "")
+        }
+    }
+
+    func testTheRowsOfARun() {
+        XCTAssertEqual(rows(FirmwareRunFlow()), [])
+        XCTAssertEqual(rows(running(.removeUnfinished)), ["DISK CHECK", "REMOVING"])
+        XCTAssertEqual(rows(running(.switchTo(nov), .checkingDisk, .checking)),
+                       ["DISK CHECK done", "CHECKING now", "BACKING UP", "SWITCHING"])
+    }
+
+    /// On an iPod without a firmware no copy is made, and none is ticked off.
+    func testAPhaseThatWasSkippedIsNotTickedOff() {
+        XCTAssertEqual(rows(running(.switchTo(nov), .checkingDisk, .checking, .switching)),
+                       ["DISK CHECK done", "CHECKING done", "SWITCHING now"])
+        // The run went back once.
+        XCTAssertEqual(rows(running(.putBack("a"), .checkingDisk, .backingUp, .preparing, .checking, .backingUp)),
+                       ["DISK CHECK done", "BACKING UP now", "PREPARING", "CHECKING", "SWITCHING"])
+        // Each run of a row counts for itself.
+        var flow = running(.remove("a", then: ["b"]), .checkingDisk, .backingUp, .removing)
+        flow.start(flow.end(.success(.removed([])), on: "IPOD", before: nil)!)
+        XCTAssertEqual(rows(flow), ["DISK CHECK", "BACKING UP", "REMOVING"])
+    }
+
+    /// The installer says so itself: nothing is backed up where nothing is live.
+    func testPuttingBackWithoutALiveOneBacksNothingUp() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        let copy = try XCTUnwrap(rig.copies.copies(volumeUUID: rig.volume.uuid).first)
+        try FileManager.default.removeItem(at: rig.url(".rockbox"))
+        _ = try rig.installer().putBack(copy, acceptsDamagedLive: false)
+        XCTAssertEqual(rig.steps.phases, [.checkingDisk, .preparing, .checking, .switching])
     }
 
     // MARK: Cancel
@@ -236,6 +278,84 @@ final class FirmwareRunFlowTests: XCTestCase {
         XCTAssertEqual(ending.title, "The firmware was removed from IPOD")
     }
 
+    /// The ones before are gone from the iPod, and the owner has to know.
+    func testAFailureInARowSaysWhatWasRemoved() {
+        for (error, start) in [(CancellationError() as Error, "Stopped."),
+                               (FirmwareVolumeError.inUse, "Another app is using the iPod. Close it and try again.")] {
+            var flow = running(.remove("a", then: ["b", "c"]), .removing)
+            flow.start(flow.end(.success(.removed(["Small faults."])), on: "IPOD", before: nil)!)
+            flow.end(.failure(error), on: "IPOD", before: nil)
+            XCTAssertEqual(failure(flow), start + " 1 older firmware was removed from IPOD before that. The one in use "
+                           + "was not touched. Small faults.")
+        }
+        var flow = running(.remove("a", then: ["b", "c"]))
+        flow.start(flow.end(.success(.removed([])), on: "IPOD", before: nil)!)
+        flow.start(flow.end(.success(.removed([])), on: "IPOD", before: nil)!)
+        flow.stop(.sleep)
+        flow.end(.failure(CancellationError()), on: "IPOD", before: nil)
+        XCTAssertEqual(failure(flow), "The Mac went to sleep, so CrateDigger stopped. 2 older firmwares were removed "
+                       + "from IPOD before that. The one in use was not touched.")
+    }
+
+    /// Also when the owner was asked about one of them in between.
+    func testAQuestionInARowKeepsTheCount() {
+        var flow = running(.remove("a", then: ["b"]))
+        flow.start(flow.end(.success(.removed([])), on: "IPOD", before: nil)!)
+        flow.end(.failure(FirmwareTreeError.unreadable(["x"])), on: "IPOD", before: nil)
+        flow.start(flow.answer(goesOn: true)!)
+        flow.end(.success(.removed([])), on: "IPOD", before: nil)
+        guard case .done(let ending) = flow.stage else { return XCTFail("\(flow.stage)") }
+        XCTAssertEqual(ending.title, "2 older firmwares were removed from IPOD")
+    }
+
+    /// Only what is still there can be removed.
+    func testTryAgainAsksForWhatIsLeft() {
+        let action = FirmwareAction.remove([nov, "b", "c"])
+        var flow = running(.remove(nov, then: ["b", "c"]))
+        flow.start(flow.end(.success(.removed([])), on: "IPOD", before: nil)!)
+        flow.end(.failure(CancellationError()), on: "IPOD", before: nil)
+        // The look at the iPod may not have come yet.
+        XCTAssertEqual(flow.again(action, installs: [.make(), .make(nov), .make("b"), .make("c")]), .remove(["b", "c"]))
+        XCTAssertEqual(flow.again(action, installs: [.make(), .make("c")]), .remove(["c"]))
+        XCTAssertEqual(flow.again(action, installs: [.make()]), .finish, "it is half removed")
+        XCTAssertEqual(flow.again(.update, installs: [.make()]), .update)
+        XCTAssertEqual(FirmwareRunFlow().again(action, installs: [.make(nov), .make("b"), .make("c")]), action)
+    }
+
+    func testARunIsNotAskedAboutAgain() {
+        var flow = running(.update, .preparing)
+        flow.askAgain()
+        XCTAssertEqual(flow.stage, .running(.preparing, nil))
+    }
+
+    // MARK: After Close on an iPod that hung
+
+    /// It may still finish a switch, and nobody sees the sheet any more.
+    func testWhatIsToldOfARunThatWasGivenUp() {
+        func news(_ result: Result<FirmwareRunFlow.Outcome, Error>) -> FirmwareEnding? {
+            FirmwareEnding.afterClose(result, deviceName: "IPOD", before: nil)
+        }
+        XCTAssertEqual(news(.success(.installed(report())))?.title, "PodBox of 23 Dec 2026 is on IPOD")
+        let lost = FirmwareInstallError.withoutFirmware(device: "IPOD")
+        XCTAssertEqual(news(.failure(lost))?.lines, [lost.localizedDescription])
+        XCTAssertNil(news(.failure(CancellationError())))
+        XCTAssertNil(news(.failure(FirmwareVolumeError.gone)))
+        XCTAssertNil(news(.success(.removed([]))))
+    }
+
+    // MARK: Who may read the iPod
+
+    func testNothingElseReadsAnIPodThatMayHang() {
+        func isHeld(running: Bool = false, waiting: Bool = false, mounted: Bool = true) -> Bool {
+            FirmwareRunFlow.holdsTheIPod(isRunning: running, isWaitedFor: waiting, isMounted: { mounted })
+        }
+        XCTAssertFalse(isHeld())
+        XCTAssertTrue(isHeld(running: true))
+        XCTAssertTrue(isHeld(running: true, mounted: false), "it mounts the iPod anew itself")
+        XCTAssertTrue(isHeld(waiting: true))
+        XCTAssertFalse(isHeld(waiting: true, mounted: false), "unplugged")
+    }
+
     // MARK: After a look
 
     /// The iPod did not confirm the switch, and a look found that it was made.
@@ -255,7 +375,7 @@ final class FirmwareRunFlowTests: XCTestCase {
 
     func testWhyARunCannotStart() {
         func problem(hangs: Bool = false, busy: Bool = false, mounted: Bool = true, known: Bool = true) -> String? {
-            FirmwareRunFlow.startProblem(lastRunHangs: hangs, isDeviceBusy: busy, isConnected: mounted,
+            FirmwareRunFlow.startProblem(lastRunHangs: hangs, isBusy: busy, isConnected: mounted,
                                          isKnown: known, deviceName: "IPOD")
         }
         XCTAssertNil(problem())
@@ -264,7 +384,7 @@ final class FirmwareRunFlowTests: XCTestCase {
         XCTAssertEqual(problem(mounted: false), "IPOD is not connected. Connect it and try again.")
         XCTAssertEqual(problem(known: false), "CrateDigger is not certain that this is the right iPod. "
                        + "Choose its mounted root again in Preferences > Devices, then press Save.")
-        XCTAssertEqual(problem(busy: true), "Another job is running on the device. Try again once it has finished.")
+        XCTAssertEqual(problem(busy: true), "Another job is still running. Try again once it has finished.")
     }
 
     func testThePhasesOfEachJob() {

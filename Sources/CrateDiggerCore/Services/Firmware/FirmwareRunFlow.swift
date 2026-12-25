@@ -105,6 +105,8 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     /// Of the folders removed before this one.
     private var removed = 0
     private var notes: [String] = []
+    /// The phases this run has really been in.
+    private var entered: [FirmwarePhase] = []
 
     public init() {}
 
@@ -118,6 +120,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             notes = []
         }
         self.job = job
+        entered = []
         stopReason = nil
         isWithoutAnswer = false
         stage = .running(nil, nil)
@@ -128,6 +131,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     public mutating func show(_ phase: FirmwarePhase, _ fraction: Double?) {
         guard case .running(let oldPhase, let oldFraction) = stage else { return }
         isWithoutAnswer = false
+        if phase != oldPhase { entered.append(phase) }
         if phase == oldPhase, let fraction, let oldFraction, fraction != 1, abs(fraction - oldFraction) < 0.005 { return }
         stage = .running(phase, fraction)
     }
@@ -161,13 +165,18 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             } else if error is FirmwareReleaseChanged {
                 self = FirmwareRunFlow()
             } else if error is CancellationError, stopReason == .sleep {
-                stage = .failed("The Mac went to sleep, so CrateDigger stopped. "
-                                + FirmwareText.unchanged(deviceName))
+                fail("The Mac went to sleep, so CrateDigger stopped. "
+                     + FirmwareText.state(on: deviceName, removed: removed))
             } else {
-                stage = .failed(FirmwareText.failure(error, deviceName: deviceName))
+                fail(FirmwareText.failure(error, deviceName: deviceName, removed: removed))
             }
         }
         return nil
+    }
+
+    /// With what the runs before this one had to say.
+    private mutating func fail(_ problem: String) {
+        stage = .failed(([problem] + notes).joined(separator: " "))
     }
 
     /// The answer to a question. Gives the run to start after a yes.
@@ -182,9 +191,10 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         if canClose { self = FirmwareRunFlow() }
     }
 
-    /// It could not even begin.
+    /// It could not even begin. Never the end of a run that is on: a second
+    /// press finds the iPod busy with the run of the first.
     public mutating func refuse(_ problem: String) {
-        stage = .failed(problem)
+        if !isRunning { stage = .failed(problem) }
     }
 
     /// The iPod did not confirm the switch, and a look found that it was made.
@@ -193,6 +203,43 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         guard case .failed = stage else { return false }
         stage = .done(FirmwareEnding(title: "The firmware is in place", lines: [line], offersEject: true))
         return true
+    }
+
+    /// One line of the list a run goes through.
+    public struct Row: Equatable, Sendable {
+        public enum State: Equatable, Sendable { case done, now, waiting }
+        public let phase: FirmwarePhase
+        public let state: State
+    }
+
+    /// What the run goes through. One that it went past without being in it is
+    /// left out: ticked off, it would tell of a copy that nobody made.
+    public var rows: [Row] {
+        guard let phases = job?.phases else { return [] }
+        let current = phase.flatMap(phases.firstIndex(of:)) ?? 0
+        return phases.indices.compactMap { index in
+            if phases[index] == phase { return Row(phase: phases[index], state: .now) }
+            if index >= current { return Row(phase: phases[index], state: .waiting) }
+            return entered.contains(phases[index]) ? Row(phase: phases[index], state: .done) : nil
+        }
+    }
+
+    /// What Try Again asks, after `action`. Of several to remove, those that
+    /// are left. When there are none the last one is half removed, and that is
+    /// an unfinished run.
+    public func again(_ action: FirmwareAction, installs: [FirmwareInstall]) -> FirmwareAction {
+        guard case .remove = action, case .remove(let first, let rest, _) = job else { return action }
+        let left = ([first] + rest).filter { folder in installs.contains { $0.folderName == folder } }
+        return left.isEmpty ? .finish : .remove(left)
+    }
+
+    /// Whether everything else has to keep its hands off the iPod: a run is on,
+    /// or one was left behind that still waits for an answer. Then a read of
+    /// the iPod would hang as well, and the whole app with it when that is on
+    /// the main thread. `isMounted` is only asked then: a run mounts the iPod
+    /// anew itself, and one that was unplugged cannot keep anybody waiting.
+    public static func holdsTheIPod(isRunning: Bool, isWaitedFor: Bool, isMounted: () -> Bool) -> Bool {
+        isRunning || (isWaitedFor && isMounted())
     }
 
     // MARK: What can be done with it
@@ -233,7 +280,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     }
 
     /// Why no run can start now; nil when one can.
-    public static func startProblem(lastRunHangs: Bool, isDeviceBusy: Bool, isConnected: Bool, isKnown: Bool,
+    public static func startProblem(lastRunHangs: Bool, isBusy: Bool, isConnected: Bool, isKnown: Bool,
                                     deviceName: String) -> String? {
         if lastRunHangs { return "The last run is still waiting for the iPod. Unplug it." }
         if !isConnected { return "\(deviceName) is not connected. Connect it and try again." }
@@ -241,7 +288,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             return "CrateDigger is not certain that this is the right iPod. "
                 + "Choose its mounted root again in Preferences > Devices, then press Save."
         }
-        return isDeviceBusy ? "Another job is running on the device. Try again once it has finished." : nil
+        return isBusy ? "Another job is still running. Try again once it has finished." : nil
     }
 }
 
@@ -272,6 +319,20 @@ public struct FirmwareEnding: Equatable, Sendable {
         if let before, report.parkedAs != nil { lines.append("\(before) is still on the iPod, as it was.") }
         return FirmwareEnding(title: "\(FirmwareText.name(report.liveTitle, build: report.liveBuild)) is on \(deviceName)",
                               lines: lines, notes: report.notes, offersEject: true, removable: report.removable)
+    }
+
+    /// What the owner has to hear of a run whose sheet they closed because the
+    /// iPod hung. Such a run finishes a switch it was in the middle of: half of
+    /// one would leave the iPod without a firmware. nil when nothing changed.
+    public static func afterClose(_ result: Result<FirmwareRunFlow.Outcome, Error>, deviceName: String,
+                                  before: String?) -> FirmwareEnding? {
+        switch result {
+        case .success(.installed(let report)): return .installed(report, deviceName: deviceName, before: before)
+        case .failure(let error as FirmwareInstallError) where error.mayHaveChangedTheFirmware:
+            return FirmwareEnding(title: "The firmware on \(deviceName)", lines: [error.localizedDescription],
+                                  offersEject: false)
+        case .success, .failure: return nil
+        }
     }
 
     /// `count` 0: only what an unfinished run left.

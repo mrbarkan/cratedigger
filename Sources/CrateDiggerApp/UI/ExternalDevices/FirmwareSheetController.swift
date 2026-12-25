@@ -41,11 +41,23 @@ final class FirmwareSheetController: ThemedSheetHostingController {
         dismiss(nil)
     }
 
+    /// What may scroll, as high as the screen allows: Preferences is a small
+    /// window, and a sheet may reach below the one it hangs from.
+    static func maxContentHeight(windowTop: CGFloat, screenBottom: CGFloat) -> CGFloat {
+        min(max(windowTop - screenBottom - 300, 240), 620)
+    }
+
+    @MainActor
+    private static func maxContentHeight(for window: NSWindow?) -> CGFloat {
+        guard let window, let screen = window.screen ?? NSScreen.main else { return 420 }
+        return maxContentHeight(windowTop: window.convertToScreen(window.contentLayoutRect).maxY,
+                                screenBottom: screen.visibleFrame.minY)
+    }
+
     @MainActor
     static func present(model: LibraryViewModel, from host: NSViewController) {
         guard let sheet = model.firmwareSheet else { return }
-        let height = max(200, DeviceReviewSheetController.maxListHeight(for: host.view.window) - 40)
-        let controller = FirmwareSheetController(sheet: sheet, maxContentHeight: height)
+        let controller = FirmwareSheetController(sheet: sheet, maxContentHeight: maxContentHeight(for: host.view.window))
         controller.onClose = { [weak model] in
             sheet.closed()
             if model?.firmwareSheet === sheet { model?.firmwareSheet = nil }
@@ -96,11 +108,20 @@ final class FirmwareSheetModel: ObservableObject {
     /// While the sheet is up.
     weak var controller: FirmwareSheetController?
     private weak var library: LibraryViewModel?
+    /// Reads what an update would do; a test hands in its own.
+    private let readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)?
     private var loadTask: Task<Void, Never>?
     private var subscription: AnyCancellable?
 
-    init(library: LibraryViewModel?, profileID: UUID, deviceName: String, state: FirmwareState, action: FirmwareAction) {
+    init(library: LibraryViewModel?, profileID: UUID, deviceName: String, state: FirmwareState, action: FirmwareAction,
+         readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil) {
         self.library = library
+        self.readOffer = readOffer ?? library.map { library in
+            { [weak library] known in
+                guard let library else { throw CancellationError() }
+                return try await library.firmwareOffer(profileID: profileID, known: known)
+            }
+        }
         self.profileID = profileID
         self.deviceName = deviceName
         self.state = state
@@ -119,7 +140,8 @@ final class FirmwareSheetModel: ObservableObject {
     var copies: [FirmwareCopy] { FirmwareActions.putBackable(state.copies, live: state.live) }
 
     var asking: FirmwareSheetText.Asking {
-        FirmwareSheetText.asking(action, installs: state.installs, situation: state.situation, deviceName: deviceName)
+        FirmwareSheetText.asking(action, installs: state.installs, copies: state.copies, situation: state.situation,
+                                 deviceName: deviceName)
     }
 
     var steps: [FirmwareFinishStep] {
@@ -168,11 +190,11 @@ final class FirmwareSheetModel: ObservableObject {
         loadTask?.cancel()
         offer = nil
         loading = .done
-        guard action == .update, let library else { return }
+        guard action == .update, let readOffer else { return }
         loading = .reading
         loadTask = Task {
             do {
-                let offer = try await library.firmwareOffer(profileID: profileID, known: known)
+                let offer = try await readOffer(known)
                 guard !Task.isCancelled else { return }
                 loading = .done
                 if let there = offer.parkedAs {
@@ -204,9 +226,12 @@ final class FirmwareSheetModel: ObservableObject {
     }
 
     func press(_ step: FirmwareFinishStep) {
+        // A double click presses twice, and the first may have started a run.
+        guard flow.stage == .asking else { return }
         switch step.press {
         case .run(let job): start(job)
         case .open(let action): open(action)
+        case .openPage(let page): NSWorkspace.shared.open(page)
         case nil: break
         }
     }
@@ -214,6 +239,7 @@ final class FirmwareSheetModel: ObservableObject {
     /// The answer to a question. No is the end of it, except where there is
     /// more to choose from.
     func answer(goesOn: Bool) {
+        guard case .question = flow.stage else { return } // as in `press`
         if let job = flow.answer(goesOn: goesOn) {
             start(job)
         } else if action != .finish {
@@ -230,13 +256,16 @@ final class FirmwareSheetModel: ObservableObject {
     }
 
     func tryAgain() {
+        guard flow.canClose else { return }
+        action = flow.again(action, installs: state.installs)
         flow.askAgain()
         load()
     }
 
     func eject() {
-        guard let library, let device = library.mountedDevice(forProfileID: profileID) else { return }
         controller?.close()
+        // It may have gone by itself. Then there is nothing left to do.
+        guard let library, let device = library.mountedDevice(forProfileID: profileID) else { return }
         library.ejectDevice(device)
     }
 
@@ -332,6 +361,10 @@ struct FirmwareSheetView: View {
             }
             .frame(maxHeight: maxContentHeight)
             .fixedSize(horizontal: false, vertical: true)
+            if sheet.flow.stage == .asking, hasLongContent {
+                VStack(alignment: .leading, spacing: 12) { promises }
+                    .padding(.top, 12)
+            }
             Divider()
                 .padding(.vertical, 14)
             HStack(spacing: 12) { buttons }
@@ -339,6 +372,19 @@ struct FirmwareSheetView: View {
         .padding(20)
         .frame(width: Self.sheetWidth)
         .background(theme.chassis)
+    }
+
+    /// What may be long enough to scroll. What is promised then stands below it,
+    /// where nobody has to scroll to see it before the button.
+    private var hasLongContent: Bool { sheet.action == .update || sheet.action == .putBackACopy }
+
+    @ViewBuilder
+    private var promises: some View {
+        if let preview = sheet.offer?.preview, sheet.action == .update {
+            row("First") { text(FirmwareSheetText.firstRow(bytes: preview.bytes)) }
+        }
+        lines(sheet.asking.lines)
+        if let plays = sheet.playsLine { note(plays, isLit: true) }
     }
 
     private var title: String {
@@ -352,7 +398,8 @@ struct FirmwareSheetView: View {
     }
 
     private func words(_ question: FirmwareQuestion) -> FirmwareSheetText.Question {
-        FirmwareSheetText.question(question, installs: sheet.state.installs, deviceName: sheet.deviceName)
+        FirmwareSheetText.question(question, installs: sheet.state.installs, copies: sheet.state.copies,
+                                   deviceName: sheet.deviceName)
     }
 
     @ViewBuilder
@@ -380,8 +427,7 @@ struct FirmwareSheetView: View {
             case .putBackACopy: copyList
             default: EmptyView()
             }
-            lines(sheet.asking.lines)
-            if let plays = sheet.playsLine { note(plays, isLit: true) }
+            if !hasLongContent { promises }
             if sheet.action == .finish {
                 ForEach(sheet.steps) { step in stepRow(step) }
             }
@@ -417,14 +463,13 @@ struct FirmwareSheetView: View {
                             .toggleStyle(.checkbox)
                     }
                 }
-                if !preview.ownThemes.isEmpty { themeRows(preview.ownThemes, source: offer.source) }
+                if !preview.ownThemes.isEmpty { themeRow(offer, preview) }
                 row("Replaced") {
                     text(FirmwareSheetText.replacedRow(offer.source.name))
                     if let edited = FirmwareSheetText.editedLine(preview.editedFiles, sourceName: offer.source.name) {
                         note(edited)
                     }
                 }
-                row("First") { text(FirmwareSheetText.firstRow(bytes: preview.bytes)) }
             }
         }
     }
@@ -454,20 +499,18 @@ struct FirmwareSheetView: View {
     }
 
     /// A box for each theme the collection has a newer file of.
-    @ViewBuilder
-    private func themeRows(_ own: [String], source: FirmwareSource) -> some View {
-        if sheet.themes.isEmpty {
-            row("Themes") { text(FirmwareSheetText.themesStay) }
-        } else {
+    private func themeRow(_ offer: FirmwareOffer, _ preview: FirmwareUpdatePreview) -> some View {
+        row("Themes") {
+            if sheet.themes.isEmpty { text(FirmwareSheetText.themesStay) }
             ForEach($sheet.themes) { $theme in
-                row(theme.name) {
-                    Toggle(FirmwareSheetText.newestTheme, isOn: $theme.getsNewest)
-                        .toggleStyle(.checkbox)
-                }
+                Toggle(isOn: $theme.getsNewest) { text(FirmwareSheetText.newestTheme(theme.name)) }
+                    .toggleStyle(.checkbox)
             }
+            if !sheet.chosenThemes.isEmpty, let edited = FirmwareSheetText.editedThemesLine(preview.editedThemeFiles) {
+                note(edited)
+            }
+            if let line = FirmwareSheetText.otherThemesLine(offer.themesFromElsewhere, source: offer.source) { note(line) }
         }
-        let others = own.filter { name in !sheet.themes.contains { $0.name == name } }
-        if let line = FirmwareSheetText.otherThemesLine(others, source: source) { note(line) }
     }
 
     private var copyList: some View {
@@ -512,7 +555,7 @@ struct FirmwareSheetView: View {
             }
             Spacer(minLength: 0)
             if let press = step.press {
-                Button(press.isRun ? "Start" : "See…") { sheet.press(step) }
+                Button(press.word) { sheet.press(step) }
                     .accessibilityLabel(step.title)
             }
         }
@@ -525,19 +568,18 @@ struct FirmwareSheetView: View {
 
     private var running: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let phases = sheet.job?.phases ?? []
-            let current = sheet.flow.phase.flatMap(phases.firstIndex(of:))
-            ForEach(phases.indices, id: \.self) { index in
-                phaseRow(phases[index], isDone: index < current ?? 0, isCurrent: index == current)
+            ForEach(sheet.flow.rows, id: \.phase) { row in
+                phaseRow(row.phase, isDone: row.state == .done, isCurrent: row.state == .now)
             }
             if sheet.flow.isWithoutAnswer {
                 note(sheet.flow.noAnswerLine(on: sheet.deviceName), isLit: true)
             } else if let stop = sheet.flow.stopLine {
                 note(stop, isLit: true)
             } else {
-                note(sheet.flow.phase.map(FirmwareSheetText.sentence) ?? "Letting go of the iPod first.")
+                note(sheet.flow.phase.map { FirmwareSheetText.sentence($0, hasLive: sheet.state.live != nil) } ?? "Letting go of the iPod first.")
             }
-            note("Keep the iPod plugged in.")
+            // An iPod that hangs has to be unplugged, which is said above.
+            if !sheet.flow.isWithoutAnswer { note("Keep the iPod plugged in.") }
         }
     }
 
@@ -594,12 +636,14 @@ struct FirmwareSheetView: View {
                 Button("Remove Older Ones…") { sheet.open(.remove(ending.removable)) }
             }
             Spacer(minLength: 0)
-            Button("Done", action: onClose)
-                .keyboardShortcut(.cancelAction)
             if ending.offersEject {
+                Button("Done", action: onClose)
+                    .keyboardShortcut(.cancelAction)
                 Button("Eject") { sheet.eject() }
                     .keyboardShortcut(.defaultAction)
                     .tint(theme.orange)
+            } else {
+                safeButton("Done", action: onClose)
             }
         case .failed:
             if sheet.state.situation?.isUnfinished == true {
@@ -691,8 +735,12 @@ struct FirmwareSheetView: View {
 }
 
 private extension FirmwareFinishStep.Press {
-    var isRun: Bool {
-        if case .run = self { return true }
-        return false
+    /// On the button beside what it does.
+    var word: String {
+        switch self {
+        case .run: return "Start"
+        case .open: return "See…"
+        case .openPage: return "Open Page"
+        }
     }
 }

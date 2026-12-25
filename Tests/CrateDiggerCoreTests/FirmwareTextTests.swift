@@ -21,6 +21,21 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertEqual(FirmwareText.installLine(install()), "PodBox · build of 13 Nov 2026")
     }
 
+    /// Put Back a Copy leaves two installs of one build on the iPod.
+    func testInstallsOfOneNameAreToldApart() {
+        let two = [".rockbox-cd-podbox-20261113", ".rockbox-cd-podbox-20261113-2"], old = ".rockbox_old"
+        let copies = [FirmwareCopy.make("b", createdAt: Date(timeIntervalSince1970: 1_798_300_000), parkedAs: two[1]),
+                      .make("a", parkedAs: two[0])]
+        let utc = TimeZone(identifier: "UTC")!
+        let parked = two.map { install(folder: $0) }
+        XCTAssertEqual(FirmwareText.marks(parked + [install("-260811", folder: old)], copies: copies, timeZone: utc),
+                       [two[0]: "used until 25 Dec 2026, 12:00", two[1]: "used until 26 Dec 2026, 15:46"])
+        XCTAssertEqual(FirmwareText.marks([install()] + parked, copies: [copies[1]], timeZone: utc),
+                       [".rockbox": "in use now", two[0]: "used until 25 Dec 2026, 12:00", two[1]: "1"])
+        XCTAssertEqual(FirmwareText.marks(parked, copies: []), [two[0]: "1", two[1]: "2"])
+        XCTAssertEqual(FirmwareText.marks([install(), install("-260811", folder: old)], copies: copies), [:])
+    }
+
     func testAVersionWithoutADateIsShownAsItIs() {
         XCTAssertEqual(FirmwareText.installLine(install("3.0.1")), "PodBox · version 3.0.1")
     }

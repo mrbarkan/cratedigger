@@ -20,6 +20,12 @@ final class FirmwareVolumeTests: XCTestCase {
 
     // MARK: Verdicts
 
+    /// Asks the system's list, never the disk, which may hang.
+    func testWhatIsMounted() {
+        XCTAssertTrue(MountedFirmwareVolume.isMounted(at: URL(fileURLWithPath: "/", isDirectory: true)))
+        XCTAssertFalse(MountedFirmwareVolume.isMounted(at: URL(fileURLWithPath: "/private/tmp/none", isDirectory: true)))
+    }
+
     func testACheckThatPassesIsClean() throws {
         XCTAssertEqual(try verdict("clean", status: 0), .clean)
         // Left marked dirty, or with a wrong free count: the check itself passes.

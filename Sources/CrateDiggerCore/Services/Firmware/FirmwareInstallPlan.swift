@@ -23,7 +23,7 @@ public enum FirmwarePlanError: Error, Equatable, LocalizedError {
 /// collection.
 public struct FirmwareTheme: Sendable {
     /// What a theme zip may hold, all of it under `.rockbox/`.
-    private static let folders: Set<String> = ["themes", "wps", "fonts", "icons", "backdrops"]
+    fileprivate static let folders: Set<String> = ["themes", "wps", "fonts", "icons", "backdrops"]
 
     public let name: String
     public let files: [FirmwarePackage.File]
@@ -317,6 +317,14 @@ public enum FirmwareUpdateNotes {
         }
     }
 
+    /// The themes that neither the firmware nor its collection has. `collection`
+    /// is nil when it could not be read: then nothing is known of any of them.
+    public static func fromElsewhere(_ themes: [String], collection: [FirmwareAsset]?) -> [String] {
+        guard let collection else { return [] }
+        let found = Set(inCollection(collection, of: themes).map(\.name))
+        return themes.filter { !found.contains($0) }
+    }
+
     /// What is kept and still will not work.
     public static func sentences(old: FirmwareTree) -> [String] {
         let keys = old.files.map { FirmwareTree.key($0.path) }
@@ -341,16 +349,33 @@ public enum FirmwareUpdateNotes {
     }
 
     static func editedFiles(old: FirmwareTree, receipt: FirmwareReceipt?, brings: [String]) -> [String]? {
+        let brought = Set(brings.map(FirmwareTree.key))
+        return changed(old, since: receipt) { key in
+            FirmwareInstallPlan.isFromThePackageAlone(key) || brought.contains(key)
+        }
+    }
+
+    /// The same of files that came with a theme. The firmware leaves them
+    /// alone; the newest version of their theme replaces them.
+    static func editedThemeFiles(old: FirmwareTree, receipt: FirmwareReceipt?, brings: [String]) -> [String]? {
+        let brought = Set(brings.map(FirmwareTree.key))
+        return changed(old, since: receipt) { key in
+            FirmwareTheme.folders.contains { key.hasPrefix($0 + "/") } && !brought.contains(key)
+        }
+    }
+
+    /// Files that CrateDigger installed, that are no longer what they were and
+    /// of which the owner's own do not win over a new one.
+    private static func changed(_ old: FirmwareTree, since receipt: FirmwareReceipt?,
+                                where isIncluded: (String) -> Bool) -> [String]? {
         guard let receipt, receipt.packageSHA256 != nil else { return nil }
         let installed = Dictionary(receipt.files.map { (FirmwareTree.key($0.path), $0.sha256.lowercased()) }) {
             first, _ in first
         }
-        let brought = Set(brings.map(FirmwareTree.key))
         return old.files.filter { file in
             let key = FirmwareTree.key(file.path)
             guard let hash = installed[key], file.sha256 != hash else { return false }
-            if FirmwareInstallPlan.isFromThePackageAlone(key) { return true }
-            return brought.contains(key) && !FirmwareInstallPlan.isOwners(key)
+            return isIncluded(key) && !FirmwareInstallPlan.isOwners(key)
         }.map(\.path)
     }
 }

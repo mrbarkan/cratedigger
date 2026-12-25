@@ -1,6 +1,6 @@
 import AppKit
 @testable import CrateDiggerApp
-import CrateDiggerCore
+@testable import CrateDiggerCore
 import SwiftUI
 import XCTest
 
@@ -24,15 +24,17 @@ final class FirmwareSheetTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: iPod) }
 
-    private func sheet(_ action: FirmwareAction) throws -> FirmwareSheetModel {
+    private func sheet(_ action: FirmwareAction,
+                       readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)? = nil) throws -> FirmwareSheetModel {
         let state = FirmwareState(
             installs: FirmwareInstallFinder.installs(volumeRoot: iPod),
             situation: .decide(try FirmwareSituation.look(volumeRoot: iPod), record: nil))
         XCTAssertEqual(state.installs.count, 2)
-        return FirmwareSheetModel(library: nil, profileID: UUID(), deviceName: "IPOD", state: state, action: action)
+        return FirmwareSheetModel(library: nil, profileID: UUID(), deviceName: "IPOD", state: state, action: action,
+                                  readOffer: readOffer)
     }
 
-    private func offer() throws -> FirmwareOffer {
+    private func offer(parkedAs parked: String? = nil) throws -> FirmwareOffer {
         let source = try XCTUnwrap(FirmwareCatalogue.source(id: "podbox"))
         let json = #"{"name":"Latest","tag_name":"latest","body":"- One\n- Two","assets":[{"name":"\#(source.assetNames["ipodvideo"]![0])","browser_download_url":"https://github.com/a/b.zip","size":5,"digest":"sha256:\#(String(repeating: "ab", count: 32))","updated_at":"2026-12-23T10:00:00Z"}]}"#
         let release = try FirmwareRelease.parse(Data(json.utf8), source: source, target: "ipodvideo")
@@ -42,7 +44,17 @@ final class FirmwareSheetTests: XCTestCase {
         let preview = try FirmwareUpdatePreview.read(folder: iPod.appendingPathComponent(".rockbox"), buildDay: "2026-11-13",
                                                      receipt: nil, source: source, brings: ["rockbox.ipod"])
         XCTAssertFalse(preview.changedDefaults.isEmpty)
-        return FirmwareOffer(source: source, release: release, parkedAs: nil, preview: preview)
+        return FirmwareOffer(source: source, release: release, parkedAs: parked, preview: preview)
+    }
+
+    private func withThemes(_ offer: FirmwareOffer) throws -> FirmwareOffer {
+        var offer = offer
+        let own = try XCTUnwrap(offer.preview).ownThemes
+        offer.themes = own.filter { $0 != "Jive" }.map { name in
+            (name, FirmwareAsset(name: name + ".zip", url: offer.release.assetURL, size: 5, sha256: nil, fileDate: Date()))
+        }
+        offer.themesFromElsewhere = ["Jive"]
+        return offer
     }
 
     private func flow(_ job: FirmwareJob, _ change: (inout FirmwareRunFlow) -> Void) -> FirmwareRunFlow {
@@ -65,6 +77,14 @@ final class FirmwareSheetTests: XCTestCase {
         let update = try sheet(.update)
         update.debugShow(FirmwareRunFlow(), offer: try offer())
         all.append(("update", update))
+        // One of them longer than the sheet is wide, and one from elsewhere.
+        let themed = try sheet(.update)
+        for name in ["MODERN_PODBOX_GLASS_COLLECTION_DARK_AND_A_LONG_NAME", "MODERN_LIGHT"] {
+            try Data().write(to: iPod.appendingPathComponent(".rockbox/themes/\(name).cfg"))
+        }
+        themed.debugShow(FirmwareRunFlow(), offer: try withThemes(try offer()))
+        all.append(("themes", themed))
+        try add("put back", .putBack("x")) { $0.show(.switching, nil) }
         try add("running", .update) { $0.show(.backingUp, 0.4) }
         try add("stopping", .update) { $0.show(.checkingDisk, nil); $0.stop(.owner) }
         try add("no answer", .update) { $0.show(.preparing, 0.4); $0.noAnswer() }
@@ -154,5 +174,158 @@ final class FirmwareSheetTests: XCTestCase {
         XCTAssertFalse(try sheet(.putBackACopy).canStart, "no copy is chosen")
         XCTAssertFalse(try sheet(.finish).canStart)
         XCTAssertTrue(try sheet(.goBack(".rockbox-cd-podbox-20261010")).canStart)
+    }
+
+    private let parked = ".rockbox-cd-podbox-20261010"
+
+    /// Remove and what has ended: Return presses what does no harm.
+    func testReturnClosesWhatIsSafeToClose() throws {
+        let remove = try sheet(.remove([parked]))
+        let failed = try XCTUnwrap(try samples().first { $0.0 == "failed" }?.1)
+        let removed = try sheet(.remove([parked]))
+        removed.debugShow(flow(.remove(parked)) { $0.end(.success(.removed([])), on: "IPOD", before: nil) },
+                          job: .remove(parked))
+        for (name, sheet) in [("remove", remove), ("failed", failed), ("removed", removed)] {
+            var isClosed = false
+            let window = host(sheet, theme: .linen) { isClosed = true }
+            defer { window.close() }
+            _ = try press("\r", code: 36, in: window)
+            XCTAssertTrue(isClosed, name)
+        }
+    }
+
+    // MARK: The model
+
+    /// The second press of a double click arrives when the first has started
+    /// the run. The sheet used to close over it.
+    func testASecondPressLeavesTheRunAlone() throws {
+        let sheet = try sheet(.switchTo(parked))
+        sheet.debugShow(flow(.switchTo(parked, acceptsUnproven: true)) { $0.show(.preparing, nil) })
+        let controller = FirmwareSheetController(sheet: sheet, maxContentHeight: 300)
+        var isClosed = false
+        controller.onClose = { isClosed = true }
+        sheet.controller = controller
+        sheet.answer(goesOn: true)
+        sheet.answer(goesOn: false)
+        sheet.tryAgain()
+        XCTAssertFalse(isClosed)
+        XCTAssertTrue(sheet.flow.isRunning)
+
+        let unfinished = try self.sheet(.finish)
+        unfinished.debugShow(flow(.removeUnfinished) { $0.show(.preparing, nil) })
+        unfinished.press(FirmwareFinishStep(title: "", text: "", press: .open(.putBackACopy)))
+        XCTAssertEqual(unfinished.action, .finish)
+        XCTAssertTrue(unfinished.flow.isRunning)
+    }
+
+    /// Put Back a Copy leaves two installs of one build. Their rows were the
+    /// same one to the list, so both buttons started the first.
+    func testEachRowOfTheUnfinishedSheetIsItsOwn() throws {
+        try FileManager.default.removeItem(at: iPod.appendingPathComponent(".rockbox"))
+        try FileManager.default.copyItem(at: iPod.appendingPathComponent(parked),
+                                         to: iPod.appendingPathComponent(parked + "-2"))
+        let steps = try sheet(.finish).steps
+        XCTAssertEqual(Set(steps.map(\.id)).count, steps.count)
+        let switches = steps.filter { step in
+            if case .run(.switchTo) = step.press { return true }
+            return false
+        }
+        XCTAssertEqual(switches.count, 2)
+        XCTAssertEqual(Set(switches.map(\.title)).count, 2, "they can be told apart")
+    }
+
+    func testNoToAQuestionOfTheUnfinishedSheetReturnsToItsChoices() throws {
+        let sheet = try sheet(.finish)
+        sheet.debugShow(flow(.switchTo(parked)) {
+            $0.end(.failure(FirmwareInstallError.unproven(self.parked)), on: "IPOD", before: nil)
+        })
+        let controller = FirmwareSheetController(sheet: sheet, maxContentHeight: 300)
+        var isClosed = false
+        controller.onClose = { isClosed = true }
+        sheet.controller = controller
+        sheet.answer(goesOn: false)
+        XCTAssertFalse(isClosed)
+        XCTAssertEqual(sheet.flow.stage, .asking)
+        XCTAssertEqual(sheet.action, .finish)
+    }
+
+    /// A row that stopped half way: the folders that are gone are not asked
+    /// about again.
+    func testTryAgainAsksOnlyAboutWhatIsLeft() throws {
+        let gone = ".rockbox-cd-podbox-20260901"
+        let sheet = try sheet(.remove([gone, parked]))
+        var flow = FirmwareRunFlow()
+        flow.start(.remove(gone, then: [parked]))
+        flow.start(try XCTUnwrap(flow.end(.success(.removed([])), on: "IPOD", before: nil)))
+        flow.end(.failure(CancellationError()), on: "IPOD", before: nil)
+        sheet.debugShow(flow)
+        sheet.tryAgain()
+        XCTAssertEqual(sheet.action, .remove([parked]))
+    }
+
+    private func wait(for sheet: FirmwareSheetModel) async {
+        for _ in 0 ..< 200 where sheet.loading == .reading { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// Installing it anew would leave its settings and plays behind.
+    func testAReleaseThatIsOnTheIPodAlreadyBecomesASwitch() async throws {
+        let there = try offer(parkedAs: parked)
+        let sheet = try sheet(.update) { _ in there }
+        sheet.load()
+        XCTAssertEqual(sheet.loading, .reading)
+        XCTAssertFalse(sheet.canStart)
+        await wait(for: sheet)
+        XCTAssertEqual(sheet.action, .switchTo(parked))
+        XCTAssertNotNil(sheet.notice)
+        XCTAssertNil(sheet.offer)
+        XCTAssertTrue(sheet.canStart)
+    }
+
+    /// The release that was found instead is the one that is asked about next.
+    func testAnotherReleaseIsAskedAboutAnew() async throws {
+        let first = try offer()
+        var known: [FirmwareRelease?] = []
+        let sheet = try sheet(.update) { release in
+            await MainActor.run { known.append(release) }
+            return first
+        }
+        sheet.debugShow(flow(.update) { $0.show(.downloading, nil) }, job: .update, offer: first)
+        XCTAssertNil(sheet.ended(.failure(FirmwareReleaseChanged(release: first.release)), before: nil))
+        XCTAssertEqual(sheet.loading, .reading)
+        XCTAssertFalse(sheet.canStart, "nothing is started before the new one is read")
+        XCTAssertNotNil(sheet.notice)
+        await wait(for: sheet)
+        XCTAssertEqual(known, [first.release])
+        XCTAssertEqual(sheet.flow.stage, .asking)
+        XCTAssertTrue(sheet.canStart)
+    }
+
+    func testAReleaseThatCannotBeReadIsSaidAndNotStarted() async throws {
+        let sheet = try sheet(.update) { _ in throw URLError(.notConnectedToInternet) }
+        sheet.load()
+        await wait(for: sheet)
+        guard case .failed = sheet.loading else { return XCTFail("\(sheet.loading)") }
+        XCTAssertFalse(sheet.canStart)
+    }
+
+    /// Preferences is a small window. What an update keeps had a slit of it.
+    func testTheSheetIsAsHighAsTheScreenAllows() {
+        XCTAssertGreaterThanOrEqual(FirmwareSheetController.maxContentHeight(windowTop: 800, screenBottom: 0), 480)
+        XCTAssertEqual(FirmwareSheetController.maxContentHeight(windowTop: 2000, screenBottom: 0), 620)
+        XCTAssertEqual(FirmwareSheetController.maxContentHeight(windowTop: 300, screenBottom: 0), 240)
+    }
+
+    // MARK: The profile
+
+    func testAnotherIPodInTheSameProfileHasPassedNoChecks() {
+        var podBox = PodBoxPreferences()
+        podBox.passedChecks.insert(FirmwareActions.m16aCheck)
+        var draft = EditableExternalDeviceProfile(profile: ExternalDeviceProfile(
+            name: "IPOD", kind: .rockboxIPod, volumeUUID: "1111", podBox: podBox))
+        draft.bind(toVolume: "1111")
+        XCTAssertEqual(draft.podBox?.passedChecks, [FirmwareActions.m16aCheck], "the same one, chosen again")
+        draft.bind(toVolume: "2222")
+        XCTAssertEqual(draft.volumeUUID, "2222")
+        XCTAssertEqual(draft.podBox?.passedChecks, [])
     }
 }

@@ -1236,9 +1236,17 @@ final class LibraryViewModel: ObservableObject {
     /// The run of the firmware installer that is on (`+FirmwareInstall`). The
     /// iPod is its own until it ends: nothing else reads it or looks for it.
     @Published var firmwareRun: FirmwareRun?
-    /// The owner closed the sheet of an iPod that stopped answering. The run
-    /// changes nothing any more, but it still hangs there.
+    /// The owner closed the sheet of an iPod that stopped answering, and the
+    /// run still hangs there. It begins nothing new, but finishes a switch it
+    /// was in the middle of.
     @Published var givenUpFirmwareRun: FirmwareRun?
+    /// The iPod of a run that is over or was given up, until it has answered or
+    /// was unplugged. `iPodHeldByFirmware` keeps everybody's hands off it.
+    @Published var iPodWaitedFor: MountedDevice?
+    /// Asks it. Ends when it has answered.
+    var iPodAnswer: Task<Void, Never>?
+    /// It has not answered for so long that it has to be unplugged.
+    @Published var isIPodSilent = false
     /// How the run is doing, for DEVICES.
     @Published var firmwareRunTicker = ""
     /// The firmware sheet, from its question to its end. `LibraryPresentations`
@@ -1490,6 +1498,8 @@ final class LibraryViewModel: ObservableObject {
     /// Tag writes whose files or index update have not landed. Quit waits for
     /// them.
     var tagWritesRunning = 0
+    /// Scans that read a whole device, also one the owner has browsed away from.
+    var deviceScansRunning = 0
     /// Set by a quit that is waiting for `tagWritesRunning` to reach 0.
     var onTagWritesFinished: (() -> Void)?
     /// Set by a quit, so a batch ends after the file it is on.
@@ -2693,7 +2703,9 @@ final class LibraryViewModel: ObservableObject {
     // MARK: - CD Rip integration
 
     /// Wired to the volume mount/unmount observers, plus sidebar appear.
+    /// Held like `refreshDevices`: it lists the root of every volume.
     func refreshCDs() {
+        guard iPodHeldByFirmware == nil else { return }
         let before = Set(mountedCDs.map(\.volumeURL.path))
         mountedCDs = cdRipper.detectAudioCDs()
         let after = Set(mountedCDs.map(\.volumeURL.path))
@@ -2715,8 +2727,10 @@ final class LibraryViewModel: ObservableObject {
     /// observers (see `setupVolumeObservers`) plus init + sidebar appear.
     /// Held while the firmware installer runs, which unmounts the iPod and
     /// mounts it again: it is still the same one, and it is not to be read.
+    /// Also after a run, until the iPod has answered: this reads it on the main
+    /// thread.
     func refreshDevices() {
-        guard firmwareRun == nil else { return }
+        guard iPodHeldByFirmware == nil else { return }
         let detected = detectSavedDevices()
         backfillVolumeUUIDs(for: detected)
         if detected != mountedDevices {
@@ -2914,10 +2928,12 @@ final class LibraryViewModel: ObservableObject {
         scanProgress = ScanProgress(folderName: device.name, filesProbed: 0, totalCandidates: nil, isRunning: true)
         oledView = .scan
         let busyJob = beginBusyJob(.scan, on: .scan)
+        deviceScansRunning += 1
         let scanned = await scanner.scanFolder(
             device.volumeURL,
             onProgress: scanProgressReporter(generation: generation, folderName: device.name, baseProbed: 0)
         )
+        deviceScansRunning -= 1
         if scanGeneration == generation { scanProgress = .idle }
 
         let stillMounted = mountedDevices.contains { $0.volumeURL.path == volumePath }
@@ -3047,7 +3063,7 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         index = .empty
-        guard firmwareRun == nil else { return showOLEDNotice("FIRMWARE COMES FIRST") }
+        guard iPodHeldByFirmware == nil else { return showOLEDNotice("FIRMWARE COMES FIRST") }
         let token = deviceCatalogs.scanToken(key: key)
         scanGeneration += 1
         let generation = scanGeneration
@@ -3059,6 +3075,7 @@ final class LibraryViewModel: ObservableObject {
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
+            self.deviceScansRunning += 1
             let scanned = await self.scanner.scanFolder(
                 root,
                 onProgress: self.scanProgressReporter(
@@ -3067,6 +3084,7 @@ final class LibraryViewModel: ObservableObject {
                     baseProbed: 0
                 )
             )
+            self.deviceScansRunning -= 1
             if Task.isCancelled { return }
             // Persist the catalog off-main so a big iPod doesn't hitch the UI,
             // unless a transfer patched it (or RESCAN or FIX ART dropped it)
@@ -3531,7 +3549,7 @@ final class LibraryViewModel: ObservableObject {
 
     func updateTrackMetadata(_ track: LoadedTrack, newMetadata: ConversionMetadata) {
         guard !stagingCDEdits([(track, newMetadata)]).isEmpty else { return }
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun([track], "Edit tags") else { return }
         guard let editor = metadataEditor else { return }
 
         // The file and the library need different forms of an emptied box: see
@@ -4333,7 +4351,7 @@ final class LibraryViewModel: ObservableObject {
     /// per-file rewrite (ffmpeg `-c copy`, dominated by the audio, not the image)
     /// happens quietly in the background.
     func embedCoverIntoTracksInBackground(for album: Album, deviceCompatible: Bool = true) {
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun(album.tracks, "Change covers") else { return }
         guard let folder = album.tracks.first?.track.fileURL.deletingLastPathComponent() else { return }
         // Prefer the manifest's .cover-roled file, else cover.jpg. `roles` is a
         // dictionary, so `.first(where:)` picked a different file run to run when
@@ -4431,7 +4449,9 @@ final class LibraryViewModel: ObservableObject {
     /// is bit-identical — but the pictures themselves are gone afterwards,
     /// which is why the ART tab confirms before staging this.
     func stripEmbeddedArtworkInBackground(for album: Album) {
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun(album.tracks, "Change covers") else { return }
+        // Counted with the embeds: the files are rewritten just the same.
+        artworkEmbedsRunning += 1
         let tracks = album.tracks
         let title = album.title
         let folderPath = album.tracks.first?.track.fileURL.deletingLastPathComponent().path
@@ -4454,6 +4474,7 @@ final class LibraryViewModel: ObservableObject {
             let unwritable = failed
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                self.finishArtworkEmbed(albumTitle: title, failed: [])
                 if unwritable > 0 {
                     self.appAlert = .error(
                         title: "Some tracks kept their cover",

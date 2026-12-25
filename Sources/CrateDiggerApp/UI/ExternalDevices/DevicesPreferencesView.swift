@@ -144,7 +144,8 @@ struct DevicesPreferencesView: View {
         Menu {
             // Connected volumes, pre-identified (kind + mount point + music folder
             // + suggested settings) so one click adds a ready-to-use profile.
-            let suggestions = DeviceDetectionService().detectDevices()
+            // Finding them reads every volume, which an iPod that hangs would stop.
+            let suggestions = (model?.iPodHeldByFirmware == nil ? DeviceDetectionService().detectDevices() : [])
                 .map { seededForPodBox(DeviceProfileSuggester.suggestedProfile(for: $0), device: $0) }
             if !suggestions.isEmpty {
                 Section("Detected") {
@@ -721,7 +722,7 @@ struct DevicesPreferencesView: View {
             draft.rootDisplayPath = url.path
             // Capture the volume's UUID so this profile binds to *this* physical
             // device — two identically-named iPods at /Volumes/IPOD stay distinct.
-            draft.volumeUUID = (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+            draft.bind(toVolume: (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString)
         } catch {
             AppLog.prefs.warning("Could not bookmark device root: \(String(describing: error), privacy: .public)")
         }
@@ -760,7 +761,7 @@ struct DevicesPreferencesView: View {
     }
 }
 
-private struct EditableExternalDeviceProfile {
+struct EditableExternalDeviceProfile {
     var name: String = ""
     var kind: ExternalDeviceKind = .genericExternalStorage
     var rootBookmark: Data?
@@ -788,6 +789,13 @@ private struct EditableExternalDeviceProfile {
         iconID = profile.iconID
         settings = profile.transferSettings
         podBox = profile.podBox
+    }
+
+    /// Another iPod in the same profile has passed none of the checks that the
+    /// owner did on the last one, and several of them allow writing.
+    mutating func bind(toVolume uuid: String?) {
+        if uuid == nil || uuid != volumeUUID { podBox?.passedChecks = [] }
+        volumeUUID = uuid
     }
 
     func materialize(id: UUID, createdAt: Date) -> ExternalDeviceProfile {

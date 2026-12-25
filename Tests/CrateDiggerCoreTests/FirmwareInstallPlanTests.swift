@@ -423,6 +423,10 @@ final class FirmwareInstallPlanTests: XCTestCase {
         let found = FirmwareUpdateNotes.inCollection([asset("jive.zip"), asset("Other.zip")], of: ["Jive", "Mine"])
         XCTAssertEqual(found.map(\.name), ["Jive"])
         XCTAssertEqual(found.map(\.asset.name), ["jive.zip"])
+        XCTAssertEqual(FirmwareUpdateNotes.fromElsewhere(["Jive", "Mine"], collection: [asset("jive.zip")]), ["Mine"])
+        XCTAssertEqual(FirmwareUpdateNotes.fromElsewhere(["Jive", "Mine"], collection: []), ["Jive", "Mine"])
+        // Offline: nothing is known of any of them.
+        XCTAssertEqual(FirmwareUpdateNotes.fromElsewhere(["Jive", "Mine"], collection: nil), [])
     }
 
     func testASavedGameAndAVoiceFile() {

@@ -134,6 +134,7 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
         let mountPoint: String
         /// Mounted `nobrowse`, and to be mounted that way again.
         let isHidden: Bool
+        let fileSystem: String
     }
 
     public let uuid: String
@@ -295,6 +296,17 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
 
     // MARK: Finding the volume
 
+    /// Whether a disk is mounted there, by the system's list: this asks no
+    /// disk anything, so it never waits for one that hangs.
+    public static func isMounted(at place: URL) -> Bool {
+        mountTable().contains { $0.mountPoint == place.path }
+    }
+
+    /// "msdos", "apfs", read the same way; nil when nothing is mounted there.
+    public static func fileSystemType(at place: URL) -> String? {
+        mountTable().first { $0.mountPoint == place.path }?.fileSystem
+    }
+
     private func now() throws -> Mounted {
         try Self.answer(within: Self.patience) { try self.current() }
     }
@@ -368,7 +380,7 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
             let from = text(entry.f_mntfromname)
             guard from.hasPrefix("/dev/") else { return nil }
             return Mounted(device: String(from.dropFirst("/dev/".count)), mountPoint: text(entry.f_mntonname),
-                           isHidden: entry.f_flags & UInt32(MNT_DONTBROWSE) != 0)
+                           isHidden: entry.f_flags & UInt32(MNT_DONTBROWSE) != 0, fileSystem: text(entry.f_fstypename))
         }
     }
 

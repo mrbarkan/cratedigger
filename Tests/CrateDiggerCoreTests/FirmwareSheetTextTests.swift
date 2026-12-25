@@ -9,7 +9,8 @@ final class FirmwareSheetTextTests: XCTestCase {
 
     private func asking(_ action: FirmwareAction, installs: [FirmwareInstall]? = nil,
                         situation: FirmwareSituation? = .calm) -> FirmwareSheetText.Asking {
-        FirmwareSheetText.asking(action, installs: installs ?? self.installs, situation: situation, deviceName: "IPOD")
+        FirmwareSheetText.asking(action, installs: installs ?? self.installs, copies: [], situation: situation,
+                                 deviceName: "IPOD")
     }
 
     // MARK: Names
@@ -44,6 +45,39 @@ final class FirmwareSheetTextTests: XCTestCase {
                                     "A full copy of what is in use goes to this Mac first.",
                                     "Music and playlists are not touched. Keep the iPod plugged in."])
         XCTAssertEqual(text.button, "Go Back")
+    }
+
+    /// After an older copy was put back, the one before is the newer build.
+    func testGoBackToANewerOneSpeaksOfNoUpdate() {
+        let older = FirmwareInstall.make(".rockbox", "-261010")
+        for target in [FirmwareInstall.make(nov), .make(nov, "3.0.1")] {
+            let text = asking(.goBack(nov), installs: [older, target])
+            XCTAssertEqual(text.lines[0], "It has the settings and plays it had when it was last in use. Those of "
+                           + "PodBox of 10 Oct 2026 stay with that one, and are there again when you switch back.")
+            XCTAssertEqual(text.button, "Go Back")
+        }
+    }
+
+    /// An iPod that could not be looked at is not one without a firmware.
+    func testWithoutALookNothingIsSaidOfTheFirmware() {
+        for action in [FirmwareAction.finish, .putBackACopy] {
+            let text = asking(action, installs: [], situation: nil)
+            XCTAssertTrue(text.lines[0].contains("could not look"), "\(text)")
+            XCTAssertFalse(text.lines.joined().contains("has no firmware"), "\(text)")
+            XCTAssertFalse(text.title.contains("not finished"), "\(text)")
+        }
+    }
+
+    /// Put Back a Copy leaves two installs of one build on the iPod.
+    func testTwoOfOneBuildAreToldApart() {
+        let live = FirmwareInstall.make(), two = [nov, nov + "-2"]
+        let all = [live] + two.map { .make($0) }
+        let text = FirmwareSheetText.asking(.remove(two), installs: all, copies: [.make("a", parkedAs: nov)],
+                                            situation: .calm, deviceName: "IPOD")
+        XCTAssertTrue(text.lines[0].hasPrefix("PodBox of 13 Nov 2026 (used until 25 Dec 2026, "), text.lines[0])
+        XCTAssertTrue(text.lines[0].hasSuffix(", PodBox of 13 Nov 2026 (1)"), text.lines[0])
+        let turn = FirmwareSheetText.asking(.switchTo(nov), installs: all, copies: [], situation: .calm, deviceName: "IPOD")
+        XCTAssertTrue(turn.lines[0].contains("PodBox of 13 Nov 2026 (in use now)"), turn.lines[0])
     }
 
     func testSwitchTo() {
@@ -117,6 +151,15 @@ final class FirmwareSheetTextTests: XCTestCase {
                        "You changed a, b, c and 2 more. Your changes stay with the version you have now.")
     }
 
+    /// With a box ticked, a theme's own files are replaced too.
+    func testChangesInAThemeAreNamed() {
+        XCTAssertNil(FirmwareSheetText.editedThemesLine([]))
+        XCTAssertEqual(FirmwareSheetText.editedThemesLine(["wps/jive.wps"]), "You changed wps/jive.wps. If its theme "
+                       + "gets its newest version, your change stays with the version you have now.")
+        XCTAssertEqual(FirmwareSheetText.editedThemesLine(nil), "If you changed a file of a theme that gets its newest "
+                       + "version, your change stays with the version you have now.")
+    }
+
     func testThemesFromElsewhere() {
         XCTAssertNil(FirmwareSheetText.otherThemesLine([], source: FirmwareFixtures.source("podbox")))
         XCTAssertEqual(FirmwareSheetText.otherThemesLine(["Mine"], source: FirmwareFixtures.source("podbox")),
@@ -173,10 +216,12 @@ final class FirmwareSheetTextTests: XCTestCase {
 
     func testEachPhaseHasAWordAndASentence() {
         let phases = FirmwareJob.update.phases + [.removing]
+        func sentence(_ phase: FirmwarePhase) -> String { FirmwareSheetText.sentence(phase, hasLive: true) }
         XCTAssertEqual(phases.map(FirmwareSheetText.word),
                        ["DOWNLOADING", "DISK CHECK", "BACKING UP", "PREPARING", "CHECKING", "SWITCHING", "REMOVING"])
-        for phase in phases { XCTAssertTrue(FirmwareSheetText.sentence(phase).hasSuffix("."), "\(phase)") }
-        XCTAssertEqual(Set(phases.map(FirmwareSheetText.sentence)).count, phases.count)
+        for phase in phases { XCTAssertTrue(sentence(phase).hasSuffix("."), "\(phase)") }
+        XCTAssertEqual(Set(phases.map(sentence)).count, phases.count)
+        XCTAssertFalse(FirmwareSheetText.sentence(.preparing, hasLive: false).contains("in use"))
         XCTAssertEqual(FirmwareSheetText.ticker(.backingUp, 0.434), "BACKING UP · 43%")
         XCTAssertEqual(FirmwareSheetText.ticker(.switching, nil), "SWITCHING")
         XCTAssertEqual(FirmwareSheetText.ticker(nil, nil), "GETTING READY")
@@ -227,35 +272,35 @@ final class FirmwareSheetTextTests: XCTestCase {
     // MARK: The three questions
 
     func testTheSafeAnswerIsNamedToo() {
-        var text = FirmwareSheetText.question(.unproven(nov), installs: installs, deviceName: "IPOD")
+        var text = FirmwareSheetText.question(.unproven(nov), installs: installs, copies: [], deviceName: "IPOD")
         XCTAssertEqual(text.title, "Switch to it without proof?")
         XCTAssertEqual(text.lines, ["This Mac has nothing to compare PodBox of 13 Nov 2026 with. It looks complete, "
                                     + "but CrateDigger cannot tell whether it is undamaged.",
                                     "If it does not start: hold Menu + Select until the logo shows, connect the iPod, "
-                                    + "and CrateDigger offers the one you have now."])
+                                    + "and press Switch To… beside the one you have now in Preferences > Devices."])
         XCTAssertEqual([text.no, text.yes], ["Keep the One in Use", "Switch All the Same"])
 
         // Nothing is in use on an iPod without a live one.
-        text = FirmwareSheetText.question(.unproven(nov), installs: [.make(nov)], deviceName: "IPOD")
+        text = FirmwareSheetText.question(.unproven(nov), installs: [.make(nov)], copies: [], deviceName: "IPOD")
         XCTAssertEqual(text.title, "Use it without proof?")
         XCTAssertEqual([text.no, text.yes], ["Do Not Use It", "Use It All the Same"])
         XCTAssertFalse((text.lines + [text.no]).joined().contains("in use"))
 
-        text = FirmwareSheetText.question(.damagedLive(["fonts/a.fnt", "b"]), installs: installs, deviceName: "IPOD")
+        text = FirmwareSheetText.question(.damagedLive(["fonts/a.fnt", "b"]), installs: installs, copies: [], deviceName: "IPOD")
         XCTAssertEqual(text.title, "Go on without a full copy?")
         XCTAssertEqual(text.lines[0], "These files of the firmware in use cannot be read: fonts/a.fnt, b. "
                        + "So it cannot be copied to this Mac whole.")
         XCTAssertEqual(text.lines[1], "It stays on the iPod as it is, beside the copy that is put back.")
         XCTAssertEqual([text.no, text.yes], ["Stop Here", "Put Back All the Same"])
 
-        text = FirmwareSheetText.question(.noCopy(nov, ["b"]), installs: installs, deviceName: "IPOD")
+        text = FirmwareSheetText.question(.noCopy(nov, ["b"]), installs: installs, copies: [], deviceName: "IPOD")
         XCTAssertEqual(text.title, "Remove it without a copy?")
         XCTAssertEqual(text.lines, ["This file of PodBox of 13 Nov 2026 cannot be read: b. "
                                     + "So it cannot be copied to this Mac whole.",
                                     "Once it is removed it cannot be put back."])
         XCTAssertEqual([text.no, text.yes], ["Keep It", "Remove All the Same"])
         // The unfinished run's own folder has no name to show.
-        XCTAssertTrue(FirmwareSheetText.question(.unproven(".rockbox-cd-ready"), installs: installs, deviceName: "IPOD")
+        XCTAssertTrue(FirmwareSheetText.question(.unproven(".rockbox-cd-ready"), installs: installs, copies: [], deviceName: "IPOD")
             .lines[0].contains("the new firmware"))
     }
 
@@ -268,15 +313,21 @@ final class FirmwareSheetTextTests: XCTestCase {
                 return [text.title, text.button ?? ""] + text.lines
             }
         for question in [FirmwareQuestion.unproven(nov), .damagedLive(["a"]), .noCopy(nov, ["a"])] {
-            let text = FirmwareSheetText.question(question, installs: installs, deviceName: "IPOD")
+            let text = FirmwareSheetText.question(question, installs: installs, copies: [], deviceName: "IPOD")
             all += [text.title, text.yes, text.no] + text.lines
         }
-        all += (FirmwareJob.update.phases + [.removing]).map(FirmwareSheetText.sentence)
+        all += (FirmwareJob.update.phases + [.removing]).map { FirmwareSheetText.sentence($0, hasLive: false) }
         all += ending().lines + [FirmwareSheetText.staysYours]
         for text in all {
             for word in ["hash", "receipt", "token", "volume", "uuid", "sha", ".rockbox", "parked"] {
                 XCTAssertFalse(text.lowercased().contains(word), "\(word): \(text)")
             }
         }
+    }
+
+    /// An iPod that hangs has to be unplugged, any other must not be.
+    func testThePaneSaysWhatToDoWithTheCable() {
+        XCTAssertEqual(FirmwareSheetText.paneLine(isSilent: false), "Keep it plugged in")
+        XCTAssertTrue(FirmwareSheetText.paneLine(isSilent: true).hasPrefix("Unplug it"))
     }
 }

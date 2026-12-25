@@ -63,6 +63,16 @@ final class FirmwareFinishStepTests: XCTestCase {
                 ("Put Back a Copy…", .open(.putBackACopy))])
     }
 
+    /// Two of one build: each row starts its own, and says which it is.
+    func testTwoOfOneBuildAreTwoRows() {
+        let two = [nov, nov + "-2"]
+        let copy = FirmwareCopy.make("a", parkedAs: nov)
+        let found = steps(.init(parked: two), copies: [copy], installs: two.map { .make($0, "-261113") })
+        XCTAssertEqual(found.compactMap(\.press).prefix(2), [.run(.switchTo(two[0])), .run(.switchTo(two[1]))])
+        XCTAssertEqual(Set(found.map(\.id)).count, found.count, "\(found.map(\.id))")
+        XCTAssertEqual(Set(found.map(\.title)).count, found.count, "\(found.map(\.title))")
+    }
+
     // MARK: Putting back a copy
 
     func testTheSameCopyAgain() {
@@ -76,6 +86,27 @@ final class FirmwareFinishStepTests: XCTestCase {
                 ("Put Back PodBox of 13 Nov 2026 Again", .run(.putBack("a")))])
     }
 
+    /// It replaces the firmware in use, so it says what becomes of that one.
+    func testPuttingBackBesideAFirmwareSaysWhatStays() {
+        let again = steps(.init(hasLive: true, hasNew: true, newIsOfCopy: "a"), copies: [.make("a")]).last
+        XCTAssertEqual(again?.press, .run(.putBack("a")))
+        XCTAssertTrue(again?.text.contains("What is in use now is copied to this Mac first and stays on the iPod "
+                                           + "beside it, with its settings and plays.") == true, again?.text ?? "")
+        let on = steps(.init(hasNew: true, newIsOfCopy: "a"), copies: [.make("a")])[0]
+        XCTAssertFalse(on.text.contains("in use now"))
+    }
+
+    /// Nothing on the iPod and nothing on this Mac: there is still a way.
+    func testWithNothingToPutBackTheMakersPagesAreOffered() {
+        let found = steps(.init(hasDamagedLive: true))
+        XCTAssertEqual(found.first?.title, "No Copy on This Mac")
+        XCTAssertTrue(found[0].text.contains("Connect it to the Mac that made one"), found[0].text)
+        XCTAssertEqual(found.dropFirst().map(\.press), FirmwareCatalogue.sources.map { .openPage($0.homepage) })
+        XCTAssertEqual(found.dropFirst().first?.title, "Get PodBox…")
+        // With something else to press they would only be in the way.
+        XCTAssertFalse(steps(.init(parked: [nov])).contains { $0.title.hasPrefix("Get ") })
+    }
+
     /// Another Mac may have begun, or somebody removed the copy.
     func testACopyThisMacDoesNotHave() {
         let found = steps(.init(hasNew: true, newIsOfCopy: "gone"), copies: [.make("b")])
@@ -83,7 +114,7 @@ final class FirmwareFinishStepTests: XCTestCase {
         XCTAssertEqual(found[0].text, "The copy that was being put back is not on this Mac. Use the Mac that began, "
                        + "or choose another copy here.")
         let none = steps(.init(hasNew: true, newIsOfCopy: "gone"))
-        assert(none, [("No Copy on This Mac", nil)])
+        assert(Array(none.prefix(1)), [("No Copy on This Mac", nil)])
         XCTAssertEqual(none[0].text, "The copy that was being put back is not on this Mac, nor is any other of this "
                        + "iPod. Connect the iPod to the Mac that began.")
         let beside = steps(.init(hasLive: true, hasNew: true, newIsOfCopy: "gone"), copies: [.make("b")])

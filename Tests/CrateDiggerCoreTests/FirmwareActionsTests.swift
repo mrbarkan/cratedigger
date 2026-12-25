@@ -82,6 +82,30 @@ final class FirmwareActionsTests: XCTestCase {
                        Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: true))
     }
 
+    /// "Unknown Rockbox build" is no maker: two of those can be anything.
+    func testOfAnUnknownMakerOnlyTheVeryBuildIsPutBack() {
+        let live = FirmwareInstall.make(".rockbox", "abc-260811", flavour: .unknownRockbox)
+        XCTAssertNil(live.sourceID)
+        XCTAssertNil(available([live], copies: [.make(source: nil)]).putBackACopy)
+        XCTAssertNil(available([live], copies: [.make(source: nil, build: "abd-260811")]).putBackACopy)
+        XCTAssertNotNil(available([live], copies: [.make(source: nil, build: "abc-260811")]).putBackACopy)
+        XCTAssertNil(available([.make(".rockbox", nil, flavour: .unknownRockbox)], copies: [.make(source: nil)]).putBackACopy)
+    }
+
+    /// The row the settings show in place of a firmware.
+    func testOnlyAnIPodThatWasLookedAtHasNoFirmware() {
+        XCTAssertNil(available([], situation: nil).emptyLine)
+        XCTAssertNil(available([.make()]).emptyLine)
+        XCTAssertNil(available([.make(nov)], situation: .decide(.init(parked: [nov]), record: nil)).emptyLine)
+        XCTAssertEqual(available([], situation: .empty).emptyLine, "This iPod has no Rockbox or PodBox in place.")
+    }
+
+    /// The live one is no "parked" one, also when it is the release itself.
+    func testTheLiveOneIsNeverTheParkedOne() {
+        let live = FirmwareInstall.make(".rockbox", "-261223", receipt: .make(package: "aa11"))
+        XCTAssertNil(FirmwareActions.parked(FirmwareFixtures.release(), in: [live]))
+    }
+
     /// No firmware folder at all is not an unfinished run, and exactly when a
     /// copy is needed.
     func testACopyCanBePutBackOnAnIPodWithoutAnyFirmware() {
@@ -97,8 +121,9 @@ final class FirmwareActionsTests: XCTestCase {
         let actions = available([.make(), .make(nov)], answer: .newer, previous: [nov], copies: [.make()], passed: ["M5"])
         XCTAssertEqual([actions.main, actions.goBack, actions.putBackACopy].map { $0?.isOn }, [false, false, false])
         XCTAssertEqual(actions.parked[nov]?.map(\.isOn), [false, true], "nothing goes live when one is removed")
-        XCTAssertEqual(actions.caption, "CrateDigger can only install once you have seen this iPod come back "
-                       + "without a firmware folder. The steps are in the PodBox checks.")
+        XCTAssertEqual(actions.caption, "CrateDigger can only install once you have checked that this iPod still "
+                       + "connects to the Mac without its firmware folder. The steps are in CrateDigger's "
+                       + "docs/PODBOX_CHECKS.md, under M16a.")
         XCTAssertNil(available([.make()], passed: []).caption, "there is no button to explain")
     }
 
@@ -162,12 +187,15 @@ extension FirmwareReceipt {
 
 extension FirmwareCopy {
     static func make(_ name: String = "IPOD PodBox 2026-11-13", source: String? = "podbox", title: String = "PodBox",
-                     day: String? = "2026-11-13", image: String = "00", bytes: Int64 = 166_000_000,
-                     createdAt: Date = Date(timeIntervalSince1970: 1_798_200_000)) -> FirmwareCopy {
+                     day: String? = "2026-11-13", build: String? = nil, image: String = "00", bytes: Int64 = 166_000_000,
+                     createdAt: Date = Date(timeIntervalSince1970: 1_798_200_000),
+                     parkedAs: String? = nil) -> FirmwareCopy {
         let file = FirmwareTree.File(path: "rockbox.ipod", size: bytes, modified: createdAt)
-        return FirmwareCopy(folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true), info: .init(
-            folderName: name, volumeUUID: "UUID-1", deviceName: "IPOD", title: title, sourceID: source, build: nil,
+        var info = FirmwareCopy.Info(
+            folderName: name, volumeUUID: "UUID-1", deviceName: "IPOD", title: title, sourceID: source, build: build,
             buildDay: day, installID: nil, imageSHA256: image, createdAt: createdAt, isFirst: true,
-            tree: FirmwareTree(files: [file], folders: [])))
+            tree: FirmwareTree(files: [file], folders: []))
+        info.parkedAs = parkedAs
+        return FirmwareCopy(folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true), info: info)
     }
 }

@@ -14,10 +14,7 @@ extension LibraryViewModel {
     /// before attempting playback.
     func presentIfFileMissing(_ track: LoadedTrack) -> Bool {
         let url = track.track.fileURL
-        if let run = firmwareRun, MountedDevice.containing(url, in: [run.device]) != nil {
-            showDeviceBusyAlert("Play music from \(run.device.name)")
-            return true
-        }
+        if refuseDuringFirmwareRun([track], "Play music from it") { return true }
         guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else { return false }
         presentMissingFile(track)
         return true
@@ -298,6 +295,7 @@ extension LibraryViewModel {
                     self?.libraryVolumesChanged()
                     self?.recomputeOfflineVolumes()
                     self?.recomputeMissingFiles()
+                    self?.stopWaitingForAnUnpluggedIPod()
                     self?.refreshCDs()
                     self?.refreshDevices()
                     // Files on a drive that just mounted can be asked now.

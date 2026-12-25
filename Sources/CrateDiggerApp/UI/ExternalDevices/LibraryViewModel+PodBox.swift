@@ -19,11 +19,15 @@ extension LibraryViewModel {
     /// and playlists included), SYNC, Clean Up Mac Files, FIX ART, and
     /// artist pictures or playlists written or removed on their own; also a
     /// play log or playlist being read, so nothing ejects it half way; and a
-    /// firmware being installed. Every
+    /// firmware being installed, or an iPod that has not answered since. Every
     /// device writer checks it before it starts, and both Eject paths do.
-    var isDeviceBusy: Bool {
+    var isDeviceBusy: Bool { isDeviceInUse || iPodHeldByFirmware != nil }
+
+    /// Without the hold of the firmware installer, for the two that wait for
+    /// the iPod's answer themselves: its next run, and Eject.
+    var isDeviceInUse: Bool {
         isConversionRunning || deviceSyncProgress?.isRunning == true || isCleaningDeviceFiles || isFixingDeviceArt
-            || isWritingDeviceExtras || isReadingDevice || firmwareRun != nil
+            || isWritingDeviceExtras || isReadingDevice
     }
 
     /// The alert a refused start shows.
@@ -42,7 +46,7 @@ extension LibraryViewModel {
     /// installer has the iPod to itself, and calls this when it is over.
     @MainActor
     func refreshDeviceFirmware() {
-        guard firmwareRun == nil else { return }
+        guard iPodHeldByFirmware == nil else { return }
         let devices = mountedDevices
         let mountedIDs = Set(devices.map(\.id))
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
@@ -68,7 +72,7 @@ extension LibraryViewModel {
                 }
                 return (result, stamps)
             }
-            guard firmwareRun == nil else { return }
+            guard iPodHeldByFirmware == nil else { return }
             // Only devices still mounted now: one may have gone during the probe.
             let stillMounted = Set(mountedDevices.map(\.id))
             var next = deviceFirmware.filter { stillMounted.contains($0.key) }
@@ -91,10 +95,13 @@ extension LibraryViewModel {
     }
 
     /// What may be offered for `device`: from its probe and its file system
-    /// (`statfs`'s type name, "msdos", "exfat", "apfs").
+    /// (`statfs`'s type name, "msdos", "exfat", "apfs"), which comes from the
+    /// system's list: this is called while views are drawn, and an iPod that
+    /// hangs would stop the app.
     func capabilities(for device: MountedDevice) -> DeviceCapabilities {
         DeviceCapabilities(firmware: firmware(for: device),
-                           fileSystem: AppleDoubleSweeper.systemFileSystemType(device.volumeURL))
+                           fileSystem: MountedFirmwareVolume.fileSystemType(at: device.volumeURL)
+                               ?? AppleDoubleSweeper.systemFileSystemType(device.volumeURL))
     }
 
     /// The mounted device a saved profile belongs to right now, if any.
@@ -426,9 +433,12 @@ extension LibraryViewModel {
     /// is flushed as it is written). A failure shows the system's own words.
     @MainActor
     func ejectDevice(_ device: MountedDevice) {
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
+        guard !isDeviceInUse, !isFirmwareKeepingTheIPod else { return showDeviceBusyAlert("Eject \(device.name)") }
         let volume = device.volumeURL
         Task { @MainActor in
+            // Pressed right after a run of the firmware installer.
+            await iPodAnswer?.value
+            guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
             await stopQuietDeviceReads()
             let failure = await Task.detached(priority: .userInitiated) { () -> String? in
                 do {

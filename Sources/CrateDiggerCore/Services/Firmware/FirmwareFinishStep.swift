@@ -8,13 +8,16 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
         case run(FirmwareJob)
         /// Shows what it would do first.
         case open(FirmwareAction)
+        /// A page of the catalogue.
+        case openPage(URL)
     }
 
     public let title, text: String
     /// nil when there is nothing to press, only something to know.
     public let press: Press?
 
-    public var id: String { title }
+    /// Two folders can hold one build, so it is what a press does that counts.
+    public var id: String { press.map { "\($0)" } ?? title }
 
     /// `copies` are those that can be put back (`FirmwareActions.putBackable`).
     /// `mayInstall`: the check on this iPod has passed. It counts only beside a
@@ -23,7 +26,7 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
                              mayInstall: Bool, deviceName: String) -> [FirmwareFinishStep] {
         let live = installs.first(where: \.isLive)
         func name(_ folder: String) -> String? {
-            installs.first { $0.folderName == folder }.map(FirmwareText.name(of:))
+            FirmwareText.name(of: folder, among: installs, copies: copies)
         }
         let checked = "It is checked first. Nothing is changed when something is wrong with it."
         /// The copy that was begun with, on this Mac or not.
@@ -69,7 +72,7 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
                     title: live == nil ? "Go On with \(FirmwareText.name(of: found))"
                         : "Put Back \(FirmwareText.name(of: found)) Again",
                     text: "The copy on this Mac that the last run was putting back. "
-                        + (live == nil ? "What is on the iPod already is kept." : "From its beginning."),
+                        + (live == nil ? "What is on the iPod already is kept." : FirmwareSheetText.staysBeside),
                     press: .run(.putBack(copy))))
             case .putBackCopy:
                 // The one that was begun has its own line.
@@ -77,7 +80,18 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
                 steps.append(another(besides: begun, in: copies))
             }
         }
-        return steps
+        return steps.allSatisfy { $0.press == nil } ? steps + makersPages(steps, deviceName: deviceName) : steps
+    }
+
+    /// Neither the iPod nor this Mac has anything to start: the firmware can
+    /// still be had from who made it, and put on the iPod by hand.
+    private static func makersPages(_ steps: [FirmwareFinishStep], deviceName: String) -> [FirmwareFinishStep] {
+        guard !steps.isEmpty else { return [] }
+        return FirmwareCatalogue.sources.map { source in
+            .init(title: "Get \(source.name)…",
+                  text: "Opens \(source.name)'s page, which says how to put it on \(deviceName) yourself.",
+                  press: .openPage(source.homepage))
+        }
     }
 
     /// `begun` is the copy a run was putting back.
@@ -87,7 +101,8 @@ public struct FirmwareFinishStep: Equatable, Identifiable, Sendable {
         guard !copies.isEmpty else {
             return .init(title: "No Copy on This Mac",
                          text: isLost ? lost + ", nor is any other of this iPod. Connect the iPod to the Mac that began."
-                             : "This Mac has no copy of this iPod's firmware to put back.",
+                             : "This Mac has no copy of this iPod's firmware to put back. Connect it to the Mac that "
+                                 + "made one, if there is one.",
                          press: nil)
         }
         return .init(title: begun == nil ? "Put Back a Copy…" : "Put Back Another Copy…",

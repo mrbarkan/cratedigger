@@ -37,6 +37,8 @@ struct FirmwareOffer {
     let preview: FirmwareUpdatePreview?
     /// The owner's themes that the source's collection has.
     var themes: [(name: String, asset: FirmwareAsset)] = []
+    /// Those that nobody publishes a newer file of, as far as is known.
+    var themesFromElsewhere: [String] = []
 }
 
 /// Runs `FirmwareInstaller` for the firmware sheet: gives it the iPod alone,
@@ -72,7 +74,7 @@ extension LibraryViewModel {
             return
         }
         guard let device = mountedDevice(forProfileID: profileID), let state = firmwareStates[profileID] else { return }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Change the firmware of \(device.name)") }
+        guard !isBusyForFirmware else { return showDeviceBusyAlert("Change the firmware of \(device.name)") }
         firmwareSheet = FirmwareSheetModel(library: self, profileID: profileID, deviceName: device.name,
                                            state: state, action: action)
     }
@@ -112,10 +114,14 @@ extension LibraryViewModel {
             }
         }.get()
         var offer = FirmwareOffer(source: source, release: release, parkedAs: nil, preview: preview)
-        // Without the collection the themes come along as they are.
-        if !preview.ownThemes.isEmpty, let repository = source.themeRepository,
-           let assets = try? await GitHubFirmwareDownloader().themes(repository: repository) {
-            offer.themes = FirmwareUpdateNotes.inCollection(assets, of: preview.ownThemes)
+        if !preview.ownThemes.isEmpty {
+            // nil when it cannot be read: the themes come along as they are.
+            var collection: [FirmwareAsset]? = []
+            if let repository = source.themeRepository {
+                collection = try? await GitHubFirmwareDownloader().themes(repository: repository)
+            }
+            offer.themes = FirmwareUpdateNotes.inCollection(collection ?? [], of: preview.ownThemes)
+            offer.themesFromElsewhere = FirmwareUpdateNotes.fromElsewhere(preview.ownThemes, collection: collection)
         }
         return offer
     }
@@ -129,7 +135,7 @@ extension LibraryViewModel {
         let profile = device.flatMap(deviceProfile(for:))
         let isKnown = device.flatMap { device in profile.map { isMatchedByUUID(device, $0) } } ?? false
         if let problem = FirmwareRunFlow.startProblem(
-            lastRunHangs: givenUpFirmwareRun != nil, isDeviceBusy: isDeviceBusy || isScanningDevice,
+            lastRunHangs: givenUpFirmwareRun != nil || isIPodSilent, isBusy: isBusyForFirmware,
             isConnected: device != nil,
             isKnown: DeviceSessionGate.allows(.installFirmware, trigger: .userAction, matchedByUUID: isKnown),
             deviceName: sheet.deviceName) {
@@ -144,6 +150,8 @@ extension LibraryViewModel {
     private func begin(_ job: FirmwareJob, on device: MountedDevice, uuid: String, for sheet: FirmwareSheetModel) {
         let run = FirmwareRun(device: device, sheet: sheet)
         firmwareRun = run
+        iPodWaitedFor = nil
+        isIPodSilent = false
         sheet.started(job)
         firmwareRunTicker = FirmwareSheetText.ticker(nil, nil)
         oledView = .devices
@@ -152,10 +160,12 @@ extension LibraryViewModel {
                                                              reason: "Changing the firmware of an iPod")
         // Letting go of the iPod can hang on it too.
         run.token.enter(.preparing)
-        let watch = Timer(timeInterval: 1, repeats: true) { [weak run] _ in
+        let watch = Timer(timeInterval: 1, repeats: true) { [weak self, weak run] _ in
             MainActor.assumeIsolated {
-                guard let run else { return }
+                guard let self, let run else { return }
                 run.sheet.answers(!run.token.isWithoutAnswer())
+                let isSilent = run.sheet.flow.isWithoutAnswer
+                if isSilent != self.isIPodSilent { self.isIPodSilent = isSilent }
                 if !run.sheet.flow.keepsTheAppOpen { run.onEnded?() }
             }
         }
@@ -171,6 +181,7 @@ extension LibraryViewModel {
 
     @MainActor
     private func perform(_ job: FirmwareJob, in run: FirmwareRun, uuid: String) async throws -> FirmwareRunFlow.Outcome {
+        await iPodAnswer?.value
         await stopQuietDeviceReads()
         releasePlayback(from: run.device)
         try run.token.checkpoint()
@@ -303,8 +314,10 @@ extension LibraryViewModel {
         run.task?.cancel()
     }
 
-    /// Close on an iPod that stopped answering. The thread stays behind and
-    /// changes nothing any more; no other run starts until it has ended.
+    /// Close on an iPod that stopped answering. The thread stays behind, and no
+    /// other run starts until it has ended. It begins nothing new. Only a switch
+    /// that it is in the middle of is finished, should the iPod answer again:
+    /// between the two renames there is no firmware in place.
     @MainActor
     func giveUpFirmwareRun() {
         guard let run = firmwareRun else { return }
@@ -314,6 +327,8 @@ extension LibraryViewModel {
         // Not looked at again now: reading an iPod that hangs would hang the
         // app. Unplugging it does that, or the end of the thread.
         givenUpFirmwareRun = run
+        iPodWaitedFor = run.device
+        isIPodSilent = true
     }
 
     /// Whether Quit has to wait, and what `ended` is called for.
@@ -331,6 +346,10 @@ extension LibraryViewModel {
     private func end(_ run: FirmwareRun, with result: Result<FirmwareRunFlow.Outcome, Error>) {
         if givenUpFirmwareRun === run {
             givenUpFirmwareRun = nil
+            // Its sheet is closed, so nobody has been told.
+            if let news = FirmwareEnding.afterClose(result, deviceName: run.device.name, before: run.before) {
+                appAlert = .info(title: news.title, message: news.lines.joined(separator: "\n\n"))
+            }
         } else {
             let next = run.sheet.ended(result, before: run.before)
             let outcome: BusyOutcome
@@ -344,10 +363,75 @@ extension LibraryViewModel {
                 return begin(next, on: run.device, uuid: uuid, for: run.sheet)
             }
         }
-        // Whatever happened, look at what is there now.
+        run.onEnded?()
+        lookAgain(at: run.device)
+    }
+
+    // MARK: - After a run
+
+    /// Whatever happened, look at what is on the iPod now. A run may have ended
+    /// because the iPod hangs, and most of the app's looking is on the main
+    /// thread, so first the iPod is asked something on a thread that can be left
+    /// behind. Until it answers, or is unplugged, nothing else asks it anything.
+    @MainActor
+    private func lookAgain(at device: MountedDevice) {
+        iPodWaitedFor = device
+        let volume = device.volumeURL
+        let patience = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled, iPodWaitedFor == device { isIPodSilent = true }
+        }
+        iPodAnswer = Task { @MainActor in
+            try? await Self.onAThreadOfItsOwn {
+                _ = try FileManager.default.contentsOfDirectory(atPath: volume.path)
+                _ = volume.volumeFreeBytes
+            }
+            patience.cancel()
+            if iPodWaitedFor == device { stopWaitingForTheIPod() }
+        }
+    }
+
+    @MainActor
+    private func stopWaitingForTheIPod() {
+        iPodWaitedFor = nil
+        isIPodSilent = false
+        refreshCDs()
         refreshDevices()
         refreshDeviceFirmware()
-        run.onEnded?()
+    }
+
+    /// Called when a volume came or went. The iPod may be back at once, and
+    /// then it is another connection, which nothing hangs on.
+    @MainActor
+    func stopWaitingForAnUnpluggedIPod() {
+        guard let device = iPodWaitedFor, !MountedFirmwareVolume.isMounted(at: device.volumeURL) else { return }
+        stopWaitingForTheIPod()
+    }
+
+    /// The iPod that nothing but the installer may read or write now.
+    var iPodHeldByFirmware: MountedDevice? {
+        let isHeld = FirmwareRunFlow.holdsTheIPod(isRunning: firmwareRun != nil, isWaitedFor: iPodWaitedFor != nil) {
+            iPodWaitedFor.map { MountedFirmwareVolume.isMounted(at: $0.volumeURL) } ?? false
+        }
+        return isHeld ? firmwareRun?.device ?? iPodWaitedFor : nil
+    }
+
+    /// Not just asked whether it is there after a run, which takes a moment.
+    /// Whoever pressed a button in that moment waits for `iPodAnswer`.
+    var isFirmwareKeepingTheIPod: Bool {
+        iPodHeldByFirmware != nil && (firmwareRun != nil || givenUpFirmwareRun != nil || isIPodSilent)
+    }
+
+    /// true, with an alert, when one of `tracks` is on an iPod that a firmware
+    /// run holds. A file that is open there keeps it from unmounting, and one
+    /// that is being rewritten would be cut off.
+    @MainActor
+    func refuseDuringFirmwareRun(_ tracks: [LoadedTrack], _ action: String) -> Bool {
+        guard let device = iPodHeldByFirmware,
+              tracks.contains(where: { MountedDevice.containing($0.track.fileURL, in: [device]) != nil })
+        else { return false }
+        showDeviceBusyAlert(action)
+        return true
     }
 
     @MainActor
@@ -359,11 +443,12 @@ extension LibraryViewModel {
         firmwareRun = nil
     }
 
-    /// A scan started from Sources reads the whole iPod.
+    /// Whatever may have a file on the iPod open. SYNC is not busy yet while it
+    /// asks its questions, and tags and covers may be those of files there.
     @MainActor
-    private var isScanningDevice: Bool {
-        if case .device = currentSource { return scanProgress.isRunning }
-        return false
+    private var isBusyForFirmware: Bool {
+        isDeviceInUse || isFirmwareKeepingTheIPod || syncingQueueProfileID != nil || deviceScansRunning > 0 || tagWritesRunning > 0
+            || artworkEmbedsRunning > 0
     }
 
     /// An open file keeps the iPod from unmounting: stops what plays from it,

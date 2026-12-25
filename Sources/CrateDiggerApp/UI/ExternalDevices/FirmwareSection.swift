@@ -37,8 +37,8 @@ struct FirmwareSection: View {
             }
             if let live = state.live {
                 liveRows(live, actions: actions)
-            } else if actions.finish == nil {
-                caption("This iPod has no Rockbox or PodBox in place.")
+            } else if let empty = actions.emptyLine {
+                caption(empty)
             }
             if actions.finish == nil, let reason = actions.caption {
                 caption(reason)
@@ -69,8 +69,10 @@ struct FirmwareSection: View {
                 Text("Also on this iPod")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                let marks = FirmwareText.marks(state.installs, copies: state.copies)
                 ForEach(parked) { install in
-                    LabeledContent(FirmwareText.installLine(install)) {
+                    LabeledContent([FirmwareText.installLine(install), marks[install.folderName]].compactMap { $0 }
+                        .joined(separator: " · ")) {
                         HStack {
                             Text(state.sizes[install.folderName].map {
                                 ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)

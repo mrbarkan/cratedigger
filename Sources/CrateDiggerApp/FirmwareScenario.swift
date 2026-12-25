@@ -129,7 +129,7 @@ final class FirmwareScenario {
             guard sheet.flow.canClose else { return false }
             if sheet.flow.isRunning { sheet.giveUp() } else { sheet.controller?.close() }
         case "eject":
-            guard case .done = sheet.flow.stage, !model.isDeviceBusy else { return false }
+            guard case .done = sheet.flow.stage else { return false }
             sheet.eject()
         case "older":
             guard case .done(let ending) = sheet.flow.stage, !ending.removable.isEmpty else { return false }

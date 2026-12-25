@@ -75,6 +75,8 @@ struct DeviceKeepSection: View {
             space = nil
             return
         }
+        // A run of the firmware installer has the iPod to itself.
+        guard context.model.iPodHeldByFirmware == nil else { return }
         if let profile = context.model.deviceProfile(for: device) { work = context.model.syncWork(for: profile) }
         guard space == nil || space?.free != device.volumeURL.volumeFreeBytes else { return }
         if let measured = await context.model.deviceSpaceUse(profileID: context.profileID) { space = measured }

@@ -12,14 +12,30 @@ public enum FirmwareSheetText {
 
     // MARK: What is asked
 
-    public static func asking(_ action: FirmwareAction, installs: [FirmwareInstall], situation: FirmwareSituation?,
-                              deviceName: String) -> Asking {
+    /// What becomes of the firmware in use when a copy takes its place.
+    static let staysBeside = "What is in use now is copied to this Mac first and stays on the iPod beside it, "
+        + "with its settings and plays."
+
+    public static func asking(_ action: FirmwareAction, installs: [FirmwareInstall], copies: [FirmwareCopy],
+                              situation: FirmwareSituation?, deviceName: String) -> Asking {
         let live = installs.first(where: \.isLive)
         func name(_ folder: String) -> String {
-            installs.first { $0.folderName == folder }.map(FirmwareText.name(of:)) ?? "the other firmware"
+            FirmwareText.name(of: folder, among: installs, copies: copies) ?? "the other firmware"
         }
         let copied = "A full copy of what is in use goes to this Mac first."
         let untouched = "Music and playlists are not touched. Keep the iPod plugged in."
+        /// Each of the two has its own.
+        func settingsStay() -> String {
+            let present = live.map { name($0.folderName) } ?? "the one in use"
+            return "It has the settings and plays it had when it was last in use. Those of \(present) stay with that "
+                + "one, and are there again when you switch back."
+        }
+        /// Which it is not after an older copy was put back.
+        func isOlder(_ folder: String) -> Bool {
+            let day = installs.first { $0.folderName == folder }?.firmware.build?.buildDay
+            guard let day, let present = live?.firmware.build?.buildDay else { return false }
+            return day < present
+        }
 
         switch action {
         case .update:
@@ -27,14 +43,13 @@ public enum FirmwareSheetText {
                           button: "Back Up and Update")
         case .goBack(let folder):
             return Asking(title: "Go back to \(name(folder))?",
-                          lines: ["Settings and plays made since the update stay with the newer version, and are "
-                                  + "there again when you switch to it.", copied, untouched],
+                          lines: [isOlder(folder)
+                                  ? "Settings and plays made since the update stay with the newer version, and are "
+                                      + "there again when you switch to it."
+                                  : settingsStay(), copied, untouched],
                           button: "Go Back")
         case .switchTo(let folder):
-            let present = live.map(FirmwareText.name(of:)) ?? "the one in use"
-            return Asking(title: "Switch to \(name(folder))?",
-                          lines: ["It has the settings and plays it had when it was last in use. Those of \(present) "
-                                  + "stay with that one, and are there again when you switch back.", copied, untouched],
+            return Asking(title: "Switch to \(name(folder))?", lines: [settingsStay(), copied, untouched],
                           button: "Switch")
         case .remove(let folders):
             let safe = " goes to this Mac first, so it can be put back. The firmware in use is not touched."
@@ -47,12 +62,12 @@ public enum FirmwareSheetText {
                           button: "Remove")
         case .putBackACopy:
             return Asking(title: "Put back a copy on \(deviceName)?",
-                          lines: [live == nil
-                                  ? "\(deviceName) has no firmware in place now, so nothing is replaced. If the run "
-                                      + "stops half way, start it again: it goes on where it was."
-                                  : "What is in use now is copied to this Mac first and stays on the iPod beside it, "
-                                      + "with its settings and plays.", untouched],
+                          lines: [live != nil ? staysBeside : situation == nil ? FirmwareText.couldNotLook
+                                  : "\(deviceName) has no firmware in place now, so nothing is replaced. If the run "
+                                      + "stops half way, start it again: it goes on where it was.", untouched],
                           button: "Put Back")
+        case .finish where situation == nil:
+            return Asking(title: "The firmware on \(deviceName)", lines: [FirmwareText.couldNotLook], button: nil)
         case .finish where situation?.isUnfinished == false:
             // It was seen to meanwhile, perhaps by hand.
             return Asking(title: "The firmware on \(deviceName) is in order", lines: ["There is nothing left to do."],
@@ -74,7 +89,8 @@ public enum FirmwareSheetText {
     public static let staysYours = "Your settings, EQ and sound profiles, themes and their options, menus, library, "
         + "plays, bookmarks and game scores come along. They are never overwritten or lost."
     public static let keepDefaults = "Keep volume and dock sound as they are now"
-    public static let newestTheme = "Get its newest version too"
+    /// The name is in the label itself: several stand below each other.
+    public static func newestTheme(_ name: String) -> String { "Get the newest version of \(name) too" }
     public static let themesStay = "Themes come along as they are."
     public static let onlyTheNewestNotes = "These notes cover only the newest release."
 
@@ -90,6 +106,17 @@ public enum FirmwareSheetText {
         guard !files.isEmpty else { return nil }
         return "You changed \(FirmwareTree.named(files)). Your change\(files.count == 1 ? " stays" : "s stay") "
             + "with the version you have now."
+    }
+
+    /// The same for a theme whose newest version comes along.
+    public static func editedThemesLine(_ files: [String]?) -> String? {
+        guard let files else {
+            return "If you changed a file of a theme that gets its newest version, your change stays with the version "
+                + "you have now."
+        }
+        guard !files.isEmpty else { return nil }
+        return "You changed \(FirmwareTree.named(files)). If \(files.count == 1 ? "its theme gets its" : "a theme gets its") "
+            + "newest version, your change\(files.count == 1 ? " stays" : "s stay") with the version you have now."
     }
 
     /// Themes that neither the firmware nor its collection has.
@@ -161,12 +188,13 @@ public enum FirmwareSheetText {
         }
     }
 
-    public static func sentence(_ phase: FirmwarePhase) -> String {
+    public static func sentence(_ phase: FirmwarePhase, hasLive: Bool) -> String {
         switch phase {
         case .downloading: return "The new version comes to this Mac first."
         case .checkingDisk: return "macOS looks for faults on the iPod's disk. This can take up to 10 minutes."
         case .backingUp: return "A full copy goes to this Mac and is compared with the iPod."
-        case .preparing: return "The other version is put together beside the one in use."
+        case .preparing: return hasLive ? "The other version is put together beside the one in use."
+            : "The firmware is put together on the iPod."
         case .checking: return "All of it is read back from the iPod."
         case .switching: return "It takes its place now. This takes seconds and cannot be stopped."
         case .removing: return "The folder is taken off the iPod."
@@ -177,6 +205,15 @@ public enum FirmwareSheetText {
     public static func ticker(_ phase: FirmwarePhase?, _ fraction: Double?) -> String {
         guard let phase else { return "GETTING READY" }
         return word(phase) + (fraction.map { " · \(Int($0 * 100))%" } ?? "")
+    }
+
+    /// The same line for an iPod that stopped answering.
+    public static let silentTicker = "THE IPOD DOES NOT ANSWER"
+
+    /// Under the iPod's name on DEVICES, and in the sheet: an iPod that hangs
+    /// has to be unplugged, any other must not be.
+    public static func paneLine(isSilent: Bool) -> String {
+        isSilent ? "Unplug it, then restart it" : "Keep it plugged in"
     }
 
     /// Why the app is still open after Quit.
@@ -198,10 +235,10 @@ public enum FirmwareSheetText {
         public let yes: String
     }
 
-    public static func question(_ question: FirmwareQuestion, installs: [FirmwareInstall],
+    public static func question(_ question: FirmwareQuestion, installs: [FirmwareInstall], copies: [FirmwareCopy],
                                 deviceName: String) -> Question {
         func name(_ folder: String) -> String {
-            installs.first { $0.folderName == folder }.map(FirmwareText.name(of:)) ?? "the new firmware"
+            FirmwareText.name(of: folder, among: installs, copies: copies) ?? "the new firmware"
         }
         func unreadable(_ files: [String], of what: String) -> String {
             "\(files.count == 1 ? "This file" : "These files") of \(what) cannot be read: "
@@ -220,7 +257,7 @@ public enum FirmwareSheetText {
             return Question(title: "Switch to it without proof?",
                             lines: [unproven,
                                     "If it does not start: hold Menu + Select until the logo shows, connect the iPod, "
-                                    + "and CrateDigger offers the one you have now."],
+                                    + "and press Switch To… beside the one you have now in Preferences > Devices."],
                             no: "Keep the One in Use", yes: "Switch All the Same")
         case .damagedLive(let files):
             return Question(title: "Go on without a full copy?",

@@ -36,6 +36,8 @@ public struct FirmwareActions: Equatable, Sendable {
     public private(set) var finish: Button?
     /// Those of each parked folder.
     public private(set) var parked: [String: [Button]] = [:]
+    /// In place of the firmware in use, when there is none.
+    public private(set) var emptyLine: String?
     /// One line under the buttons: why they are off, or what is the matter.
     public private(set) var caption: String?
 
@@ -48,8 +50,7 @@ public struct FirmwareActions: Equatable, Sendable {
                                  isMatchedByUUID: Bool) -> FirmwareActions {
         var actions = FirmwareActions()
         guard let situation else {
-            actions.caption = "CrateDigger could not look at the firmware folders on this iPod. "
-                + "Disconnect it and connect it again."
+            actions.caption = FirmwareText.couldNotLook
             return actions
         }
         let unknown = "CrateDigger knows this iPod only by its name, so it does not change its firmware. "
@@ -85,6 +86,8 @@ public struct FirmwareActions: Equatable, Sendable {
                 }
                 actions.parked[install.folderName] = buttons
             }
+        } else {
+            actions.emptyLine = "This iPod has no Rockbox or PodBox in place."
         }
         if !putBackable(copies, live: live).isEmpty {
             actions.putBackACopy = Button(action: .putBackACopy, title: "Put Back a Copy…", isOn: mayInstall)
@@ -93,8 +96,9 @@ public struct FirmwareActions: Equatable, Sendable {
         if !isMatchedByUUID {
             if actions.hasButtons { actions.caption = unknown }
         } else if actions.hasButtonsThatAreOff {
-            actions.caption = "CrateDigger can only install once you have seen this iPod come back without a "
-                + "firmware folder. The steps are in the PodBox checks."
+            actions.caption = "CrateDigger can only install once you have checked that this iPod still connects to "
+                + "the Mac without its firmware folder. The steps are in CrateDigger's docs/PODBOX_CHECKS.md, "
+                + "under M16a."
         }
         return actions
     }
@@ -110,10 +114,15 @@ public struct FirmwareActions: Equatable, Sendable {
     }
 
     /// The copies that hold something to start and are of the live firmware's
-    /// maker. Without a live one any will do.
+    /// maker. When nobody knows who made that, only those of the very same
+    /// build: two unknown makers need not be one. Without a live one any will do.
     public static func putBackable(_ copies: [FirmwareCopy], live: FirmwareInstall?) -> [FirmwareCopy] {
         copies.filter { copy in
-            !copy.info.imageSHA256.isEmpty && (live == nil || copy.info.sourceID == live?.sourceID)
+            guard !copy.info.imageSHA256.isEmpty else { return false }
+            guard let live else { return true }
+            if let source = live.sourceID { return copy.info.sourceID == source }
+            return copy.info.sourceID == nil && copy.info.build != nil
+                && copy.info.build == live.firmware.build?.version
         }
     }
 

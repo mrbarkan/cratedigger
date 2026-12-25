@@ -176,7 +176,7 @@ public final class FirmwareInstaller: Sendable {
                !live.isSameFirmware(sourceID: copy.info.sourceID, imageSHA256: copy.info.imageSHA256) {
                 throw FirmwareInstallError.otherFirmware
             }
-            enter(.backingUp)
+            enter(live == nil ? .preparing : .backingUp)
             try check(copy)
             let plan = FirmwareInstallPlan.copy(copy.info.tree)
             try removeLeftovers(besidesALiveOne: starts)
@@ -565,11 +565,18 @@ public final class FirmwareInstaller: Sendable {
         try renameFolder(.new, to: .ready, under: root)
     }
 
-    /// What is in `-new`, when it was begun from this very copy.
+    /// What is in `-new`, when it was begun from this very copy. One that
+    /// cannot be read is not gone on with. It is no error either: that would
+    /// ask the owner about the firmware in use, and there may be none.
     private func unfinishedFolder(of copy: FirmwareCopy, under root: URL) throws -> FirmwareTree? {
         let folder = try at(.new, under: root).url
         guard Self.copyBegun(inFolder: folder) == copy.info.folderName else { return nil }
-        return try list(folder)
+        do {
+            return try list(folder)
+        } catch FirmwareTreeError.unreadable {
+            _ = try volume.root() // or it is the iPod that went
+            return nil
+        }
     }
 
     /// Keeps the files of an unfinished folder that have the planned size and
@@ -682,7 +689,7 @@ public final class FirmwareInstaller: Sendable {
         return FirmwareRunReport(
             parkedAs: parkedAs?.name, liveTitle: install.title, liveBuild: FirmwareText.buildText(install) ?? "",
             notes: notes + iPod.notes, wasWithoutLive: live?.starts != true,
-            removable: olderInstalls(than: live, in: iPod, besides: incoming))
+            removable: olderInstalls(than: [live?.install, install], in: iPod, besides: incoming))
     }
 
     /// Keeps on the Mac what is about to be done to the iPod.
@@ -788,10 +795,14 @@ public final class FirmwareInstaller: Sendable {
     // MARK: - Step 5: afterwards, on the Mac
 
     /// Installs CrateDigger built, of the source of the one just parked and
-    /// from an earlier day.
-    private func olderInstalls(than parked: Folder?, in iPod: OnTheIPod, besides incoming: FirmwareFolderName) -> [String] {
-        guard let parked, let source = parked.install.sourceID,
-              let day = parked.install.firmware.build?.buildDay else { return [] }
+    /// from an earlier day than that and the one now live: after Go Back the
+    /// one in between is no older one.
+    private func olderInstalls(than both: [FirmwareInstall?], in iPod: OnTheIPod,
+                               besides incoming: FirmwareFolderName) -> [String] {
+        let known = both.compactMap { $0 }
+        let days = known.compactMap(\.firmware.build?.buildDay)
+        guard known.count == both.count, let source = known.first?.sourceID,
+              days.count == both.count, let day = days.min() else { return [] }
         return iPod.folders.filter { folder in
             folder.name.isParked && folder.name != incoming && folder.install.receipt != nil
                 && folder.install.sourceID == source

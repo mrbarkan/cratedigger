@@ -397,6 +397,73 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         XCTAssertNil(rig.copies.problems(in: copy))
     }
 
+    /// "Remove 5 older firmwares … a full copy of each goes to this Mac first, so it can be put back."
+    func testEveryOneRemovedInARowCanBePutBack() throws {
+        for count in 3...5 {
+            let rig = try FirmwareRig()
+            let folders = (1...count).map { ".rockbox-cd-podbox-2026100\($0)" }
+            var images: [String] = []
+            for (index, folder) in folders.enumerated() {
+                try rig.ipod.addFirmware(folder)
+                try rig.ipod.addFile("\(folder)/rockbox.ipod", RockboxImageTests.image(code: [UInt8(index + 1), 5, 5, 5]))
+                images.append(try DeviceFileIO.sha256(of: rig.url("\(folder)/rockbox.ipod")))
+            }
+            for folder in folders { try rig.installer().remove(folderName: folder) }
+            try rig.update()
+            let there = Set(copies(rig).map(\.info.imageSHA256))
+            XCTAssertEqual(images.filter { !there.contains($0) }, [], "\(count) removed")
+        }
+    }
+
+    /// "Remove Older Ones…" after going to an older build.
+    func testOlderOnesAreOlderThanTheOneInUse() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        let oct = ".rockbox-cd-podbox-20261010"
+        try rig.ipod.addFirmware(oct)
+        for (folder, day) in [(nov, "261113"), (oct, "261010")] {
+            try rig.ipod.addFile("\(folder)/rockbox-info.txt", Data("Target: ipodvideo\nVersion: -\(day)\n".utf8))
+            let tree = try FirmwareTree.read(folder: rig.url(folder)).hashed(folder: rig.url(folder), checkpoint: {})
+            let receipt = FirmwareReceipt(
+                installID: UUID(), sourceID: "podbox", build: "-\(day)", packageSHA256: nil,
+                imageSHA256: try DeviceFileIO.sha256(of: rig.url("\(folder)/rockbox.ipod")), builtFrom: nil,
+                builtFromImageSHA256: nil, files: tree.files.filter { FirmwareUpdateCheck.isCompared($0.path) }
+                    .map { .init(path: $0.path, size: Int($0.size), sha256: $0.sha256!) })
+            try rig.ipod.addFile("\(folder)/cratedigger.json", JSONEncoder().encode(receipt))
+        }
+        let report = try rig.installer().switchTo(folderName: oct)
+        XCTAssertEqual(report.liveBuild, "build of 10 Oct 2026")
+        XCTAssertEqual(report.removable, [], "13 Nov is newer than the 10 Oct in use")
+    }
+
+    /// There is no firmware in use, so no question can be about it.
+    func testAnUnfinishedFolderThatCannotBeReadIsNoQuestion() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        let copy = try XCTUnwrap(copies(rig).last)
+        try remove([live, nov], rig)
+        XCTAssertThrowsError(try rig.installer { step in
+            if step == .write(self.new + "/rockbox.ipod") { throw Pulled() }
+        }.putBack(copy, acceptsDamagedLive: false))
+        let locked = rig.url(new + "/eqs")
+        try setMode(0, locked)
+        defer { try? setMode(0o755, locked) }
+        XCTAssertThrowsError(try rig.installer().putBack(copy, acceptsDamagedLive: false)) {
+            XCTAssertNil(FirmwareJob.putBack(copy.info.folderName).question(in: $0), "\($0)")
+        }
+        XCTAssertFalse(rig.folders().contains(new), "the next run begins anew")
+    }
+
+    /// Without a firmware that starts, `-new` and `-ready` may be what brings one back.
+    func testWhatIsBesideALiveOneThatDoesNotStartStays() throws {
+        let rig = try FirmwareRig()
+        for folder in [new, ready] { try rig.ipod.addFirmware(folder) }
+        try setMode(0, rig.url(live + "/rockbox.ipod"))
+        defer { try? setMode(0o644, rig.url(live + "/rockbox.ipod")) }
+        try rig.installer().removeUnfinished()
+        XCTAssertTrue(Set(rig.folders()).isSuperset(of: [new, ready]), "\(rig.folders())")
+    }
+
     func testTheCopyThatIsPutBackIsNotTidiedAway() throws {
         let rig = try FirmwareRig()
         let made = try (0..<5).map { _ in try makeCopy(rig) }
@@ -413,6 +480,22 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         rig.volume.remountError = FirmwareVolumeError.inUse
         for _ in 0..<6 { XCTAssertThrowsError(try rig.update()) }
         XCTAssertEqual(copies(rig).count, 6)
+    }
+
+    /// Its package may be among the downloads, and not be had again.
+    func testNoDownloadIsTidiedWhileAnInstallCannotBeRead() throws {
+        let rig = try FirmwareRig()
+        let downloads = rig.packages.folder(volumeUUID: rig.volume.uuid)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let zip = downloads.appendingPathComponent(String(repeating: "cd", count: 32) + ".zip")
+        try Data().write(to: zip)
+        try rig.ipod.addFirmware(".rockbox-aug")
+        try setMode(0, rig.url(".rockbox-aug/rockbox.ipod"))
+        try rig.update()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: zip.path))
+        try setMode(0o644, rig.url(".rockbox-aug/rockbox.ipod"))
+        _ = try rig.installer().switchTo(folderName: nov)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: zip.path), "no install came from it")
     }
 
     func testChangedPackageFilesAreNamed() throws {

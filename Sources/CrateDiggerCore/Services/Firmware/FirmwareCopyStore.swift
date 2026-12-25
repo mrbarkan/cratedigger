@@ -201,11 +201,11 @@ public final class FirmwareCopyStore: Sendable {
     }
 
     /// What may go now. For each iPod the very first copy stays, the newest
-    /// copy of every install still on it, the one made of each folder parked
-    /// there, and the two newest besides. For those two the only copy of an
-    /// install that is not on the iPod any more, one the owner removed among
-    /// them, comes before an older copy of an install that has a newer one. One
-    /// in use never goes.
+    /// copy of every install, on it or not, the one made of each folder parked
+    /// there, and of the older copies as many as make two with those of the
+    /// installs that are not on it any more. A build the owner removed may not
+    /// be had again, and they were told that it can be put back: its last copy
+    /// is theirs to delete. One in use never goes.
     ///
     /// `stillThere` names each install on the iPod, also when two of them are
     /// the same: nothing tells whose their copies are, so all of those stay.
@@ -217,15 +217,16 @@ public final class FirmwareCopyStore: Sendable {
         let installs = Dictionary(stillThere.map { ($0, 1) }, uniquingKeysWith: +)
         return Dictionary(grouping: copies, by: \.info.volumeUUID).values.flatMap { ofOneIPod in
             var copied: Set<FirmwareCopy.Install> = []
-            var lastOnes: [FirmwareCopy] = [], older: [FirmwareCopy] = []
+            var lastOnes = 0
+            var older: [FirmwareCopy] = []
             for copy in ofOneIPod.sorted(by: { $0.info.createdAt > $1.info.createdAt }) {
                 let count = installs[copy.install] ?? 0
                 let isNewest = copied.insert(copy.install).inserted
                 let isOfAFolderThere = copy.info.parkedAs.map(parkedAs.contains) ?? false
                 if copy.info.isFirst || isOfAFolderThere || count > 1 || (count == 1 && isNewest) { continue }
-                if isNewest { lastOnes.append(copy) } else { older.append(copy) }
+                if isNewest { lastOnes += 1 } else { older.append(copy) }
             }
-            return (lastOnes + older).dropFirst(2).filter { !used.contains($0.folder.standardizedFileURL.path) }
+            return older.dropFirst(max(0, 2 - lastOnes)).filter { !used.contains($0.folder.standardizedFileURL.path) }
         }
     }
 
