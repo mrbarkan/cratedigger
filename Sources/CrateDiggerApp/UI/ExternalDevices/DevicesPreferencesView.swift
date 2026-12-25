@@ -635,7 +635,7 @@ struct DevicesPreferencesView: View {
     }
 
     private func addProfile(_ profile: ExternalDeviceProfile) {
-        PreferencesStore.shared.upsertExternalDeviceProfile(profile)
+        PreferencesStore.shared.addExternalDeviceProfile(profile)
         selectedID = profile.id
         reload()
     }
@@ -647,7 +647,7 @@ struct DevicesPreferencesView: View {
             id: id,
             createdAt: existing?.createdAt ?? Date()
         )
-        PreferencesStore.shared.upsertExternalDeviceProfile(saved)
+        PreferencesStore.shared.changeExternalDeviceProfile(id) { $0 = saved }
         reload()
         selectedID = saved.id
         loadDraft(for: saved.id)

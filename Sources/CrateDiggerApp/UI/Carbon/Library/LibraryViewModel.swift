@@ -3036,12 +3036,10 @@ final class LibraryViewModel: ObservableObject {
     /// for the usual one-profile-one-device case; re-add the profile to re-point it.
     private func backfillVolumeUUIDs(for devices: [MountedDevice]) {
         for device in devices {
-            guard let uuid = device.volumeUUID,
-                  var profile = deviceProfile(for: device),
-                  profile.volumeUUID == nil else { continue }
-            profile.volumeUUID = uuid
-            profile.updatedAt = Date()
-            prefs.upsertExternalDeviceProfile(profile)
+            guard let uuid = device.volumeUUID, let profile = deviceProfile(for: device) else { continue }
+            prefs.changeExternalDeviceProfile(profile.id) {
+                if $0.volumeUUID == nil { $0.volumeUUID = uuid }
+            }
         }
     }
 

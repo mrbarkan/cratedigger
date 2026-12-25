@@ -262,13 +262,7 @@ extension LibraryViewModel {
         do {
             let batch = try DevicePlayImporter.undoLastImport(volumeUUID: volumeUUID, from: currentListeningStore(),
                                                              ledger: &ledger)
-            if var profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }),
-               profile.podBoxPreferences.importsPlaysOnSync {
-                var preferences = profile.podBoxPreferences
-                preferences.importsPlaysOnSync = false
-                profile.podBox = preferences
-                prefs.upsertExternalDeviceProfile(profile)
-            }
+            prefs.changeExternalDeviceProfile(profileID) { $0.changePodBox { $0.importsPlaysOnSync = false } }
             if batch != nil { showOLEDNotice("IMPORT UNDONE") }
         } catch {
             reportPlayImportFailure(error, title: "The import was not undone")

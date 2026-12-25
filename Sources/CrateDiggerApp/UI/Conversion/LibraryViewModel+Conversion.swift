@@ -226,11 +226,11 @@ extension LibraryViewModel {
     /// compares against them, so they must be what the cockpit showed. The
     /// transfer mode stays the device's: the cockpit has no row for it.
     func persistSelectionToDevice(_ selection: ConversionOptionsSelection, profileID: UUID) {
-        guard var profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
-        var settings = selection.deviceTransferSettings(over: profile.transferSettings)
-        settings.mode = profile.transferSettings.mode
-        profile.transferSettings = settings
-        prefs.upsertExternalDeviceProfile(profile)
+        prefs.changeExternalDeviceProfile(profileID) {
+            var settings = selection.deviceTransferSettings(over: $0.transferSettings)
+            settings.mode = $0.transferSettings.mode
+            $0.transferSettings = settings
+        }
     }
 }
 

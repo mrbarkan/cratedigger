@@ -244,7 +244,9 @@ public final class PreferencesStore {
 
     // MARK: - External device profiles
 
-    public var savedExternalDeviceProfiles: [ExternalDeviceProfile] {
+    /// Read anywhere, written only here: a caller that could save the list
+    /// would save old copies with it. See `changeExternalDeviceProfile`.
+    public internal(set) var savedExternalDeviceProfiles: [ExternalDeviceProfile] {
         get {
             guard let data = defaults.data(forKey: Key.externalDeviceProfiles) else {
                 return []
@@ -309,13 +311,32 @@ public final class PreferencesStore {
         return (profiles, undecodable)
     }
 
-    public func upsertExternalDeviceProfile(_ profile: ExternalDeviceProfile) {
+    /// Adds a device that is not saved yet; one with this id is left as it is.
+    public func addExternalDeviceProfile(_ profile: ExternalDeviceProfile) {
+        let profiles = savedExternalDeviceProfiles
+        guard !profiles.contains(where: { $0.id == profile.id }) else { return }
+        saveExternalDeviceProfiles(profiles + [profile])
+    }
+
+    /// Changes the device as it is saved now, never an older copy of it.
+    /// nil when it is no longer saved: a late change does not bring it back.
+    /// Saves, dates and announces it only when something changed.
+    @MainActor @discardableResult
+    public func changeExternalDeviceProfile(_ id: UUID,
+                                            _ change: (inout ExternalDeviceProfile) -> Void) -> ExternalDeviceProfile? {
         var profiles = savedExternalDeviceProfiles
-        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
-        }
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return nil }
+        var profile = profiles[index]
+        change(&profile)
+        guard profile != profiles[index] else { return profile }
+        profile.updatedAt = Date()
+        profiles[index] = profile
+        saveExternalDeviceProfiles(profiles)
+        return profile
+    }
+
+    /// Sorted by name, and announced.
+    private func saveExternalDeviceProfiles(_ profiles: [ExternalDeviceProfile]) {
         savedExternalDeviceProfiles = profiles.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }

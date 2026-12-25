@@ -724,7 +724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     if model.deviceProfile(for: device) == nil {
                         var profile = DeviceProfileSuggester.suggestedProfile(for: device)
                         profile.kind = .rockboxIPod
-                        PreferencesStore.shared.upsertExternalDeviceProfile(profile)
+                        PreferencesStore.shared.addExternalDeviceProfile(profile)
                     }
                     model.refreshDevices()
                     model.selectSource(.device(volumePath: device.volumeURL.path))

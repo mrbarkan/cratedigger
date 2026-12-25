@@ -74,13 +74,12 @@ final class FirmwareScenario {
         guard let scratch = environment["CRATEDIGGER_CRATES_DIR"], !scratch.isEmpty,
               environment["CFFIXED_USER_HOME"] != nil, ProcessInfo.processInfo.processName != "CrateDiggerApp",
               !device.volumeURL.resolvingSymlinksInPath().path.hasPrefix("/Volumes/"), isDiskImage(device.volumeURL),
-              var profile = model.deviceProfile(for: device), model.isMatchedByUUID(device, profile) else {
+              let profile = model.deviceProfile(for: device), model.isMatchedByUUID(device, profile) else {
             return NSLog("[firmware-ui] refusing: it needs a renamed copy of the app, CRATEDIGGER_CRATES_DIR, CFFIXED_USER_HOME, and a disk image outside /Volumes")
         }
-        var preferences = profile.podBoxPreferences
-        preferences.passedChecks.insert(FirmwareActions.m16aCheck)
-        profile.podBox = preferences
-        PreferencesStore.shared.upsertExternalDeviceProfile(profile)
+        PreferencesStore.shared.changeExternalDeviceProfile(profile.id) {
+            $0.changePodBox { $0.passedChecks.insert(FirmwareActions.m16aCheck) }
+        }
         let scenario = FirmwareScenario(model: model, device: device, profileID: profile.id,
                                         log: URL(fileURLWithPath: scratch).appendingPathComponent("firmware-scenario.log"),
                                         script: script)

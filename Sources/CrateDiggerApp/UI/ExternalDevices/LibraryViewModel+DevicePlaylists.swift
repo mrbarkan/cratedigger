@@ -179,13 +179,12 @@ extension LibraryViewModel {
     /// Called by every rename of a playlist or crate: the lists kept on each
     /// device follow it, so the next session moves the file.
     func keptPlaylistRenamed(_ kind: KeptPlaylist.Kind, from: String, to: String) {
-        for var profile in prefs.savedExternalDeviceProfiles {
-            var preferences = profile.podBoxPreferences
-            let renamed = KeptPlaylist.renaming(preferences.keptPlaylists, kind, from: from, to: to)
-            guard renamed != preferences.keptPlaylists else { continue }
-            preferences.keptPlaylists = renamed
-            profile.podBox = preferences
-            prefs.upsertExternalDeviceProfile(profile)
+        for profile in prefs.savedExternalDeviceProfiles {
+            let kept = profile.podBoxPreferences.keptPlaylists
+            guard KeptPlaylist.renaming(kept, kind, from: from, to: to) != kept else { continue }
+            prefs.changeExternalDeviceProfile(profile.id) {
+                $0.changePodBox { $0.keptPlaylists = KeptPlaylist.renaming($0.keptPlaylists, kind, from: from, to: to) }
+            }
             DeviceKeepMemoryStore().follow(.list(KeptPlaylist(kind: kind, name: from)),
                                            renamedTo: .list(KeptPlaylist(kind: kind, name: to)), profileID: profile.id)
         }

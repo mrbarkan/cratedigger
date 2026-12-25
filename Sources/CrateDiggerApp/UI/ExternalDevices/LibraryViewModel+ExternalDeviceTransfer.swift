@@ -415,6 +415,9 @@ extension LibraryViewModel {
 
     // MARK: - Mounted root
 
+    /// The device's folder on the mounted disk, asked for when the saved
+    /// bookmark no longer finds it. nil when the owner cancels, or the device
+    /// was removed meanwhile. `profile` ends as it is saved then.
     @MainActor
     func resolveMountedRoot(
         for profile: inout ExternalDeviceProfile,
@@ -423,10 +426,11 @@ extension LibraryViewModel {
         if let bookmark = profile.rootBookmark,
            let (refreshed, resolved) = PreferencesStore.refreshBookmarkIfStale(bookmark) {
             if refreshed != bookmark || profile.rootDisplayPath != resolved.url.path {
-                profile.rootBookmark = refreshed
-                profile.rootDisplayPath = resolved.url.path
-                profile.updatedAt = Date()
-                prefs.upsertExternalDeviceProfile(profile)
+                guard let saved = prefs.changeExternalDeviceProfile(profile.id, {
+                    $0.rootBookmark = refreshed
+                    $0.rootDisplayPath = resolved.url.path
+                }) else { return nil }
+                profile = saved
             }
             return resolved.url
         }
@@ -435,13 +439,40 @@ extension LibraryViewModel {
             return nil
         }
 
-        if let bookmark = try? PreferencesStore.makeBookmark(for: chosen) {
-            profile.rootBookmark = bookmark
-            profile.rootDisplayPath = chosen.path
-            profile.updatedAt = Date()
-            prefs.upsertExternalDeviceProfile(profile)
+        // The panel was open for as long as the owner wanted.
+        guard let now = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profile.id }) else { return nil }
+        profile = now
+        let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
+        // Another disk than the device's own is not its new place: nothing is
+        // saved, and the caller says so and writes nothing.
+        if let uuid, let known = profile.volumeUUID, uuid != known { return chosen }
+        guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else { return chosen }
+        if profile.forgetsTries(ifVolume: uuid) {
+            guard await confirmNewDisk(deviceName: profile.name, presentingFrom: host) else { return nil }
         }
+        guard let saved = prefs.changeExternalDeviceProfile(profile.id, {
+            $0.bind(bookmark: bookmark, path: chosen.path, volumeUUID: uuid)
+        }) else { return nil }
+        profile = saved
         return chosen
+    }
+
+    /// Asked before a place is taken that forgets what was tried
+    /// (`ExternalDeviceProfile.forgetsTries`), here and in Preferences ▸ Devices.
+    static func newDiskQuestion(deviceName: String) -> (title: String, message: String, key: String) {
+        ("Use this disk for \(deviceName)?", "What you tried on the last one has to be tried again.", "Use This Disk")
+    }
+
+    @MainActor
+    private func confirmNewDisk(deviceName: String, presentingFrom host: NSViewController) async -> Bool {
+        let question = Self.newDiskQuestion(deviceName: deviceName)
+        let alert = NSAlert()
+        alert.messageText = question.title
+        alert.informativeText = question.message
+        alert.addButton(withTitle: question.key)
+        alert.addButton(withTitle: "Cancel")
+        guard let window = host.view.window else { return alert.runModal() == .alertFirstButtonReturn }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
     @MainActor
