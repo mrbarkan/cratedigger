@@ -88,9 +88,15 @@ final class FirmwareDiskModeWaitTests: XCTestCase {
         XCTAssertEqual(steps(&wait, [nil, runningAgain]), [.restarting, .stillFirmware("PodBox")])
     }
 
-    func testAnIPodThatWasNotSightedStillHasToLeave() {
+    /// Nothing tells whether the first one seen is a new connection, so it is
+    /// the one to be left behind: a disguised PodBox that only mounted again
+    /// would pass for disk mode.
+    func testAnIPodThatWasNotSightedBeforeTheEjectHasToLeaveOnceItIs() {
         var wait = ejected(nil)
-        XCTAssertEqual(steps(&wait, [diskMode, nil, diskMode]), [.restarting, .restarting, .ready])
+        XCTAssertEqual(steps(&wait, [nil, disguised, nil, disguised]), [.restarting, .restarting, .restarting, .restarting])
+        XCTAssertEqual(steps(&wait, [nil, diskMode]), [.restarting, .ready])
+        wait = ejected(nil)
+        XCTAssertEqual(steps(&wait, [nil, runningAgain]), [.restarting, .stillFirmware("PodBox")])
     }
 
     func testARefusedEjectIsSaidAndAnEjectByHandStillCounts() {

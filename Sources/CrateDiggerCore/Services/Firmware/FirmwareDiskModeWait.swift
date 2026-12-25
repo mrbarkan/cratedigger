@@ -21,7 +21,8 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
     private var before: FirmwareUSBSighting?
     private var wasAway = false
 
-    /// `before` is what was on the bus before the eject.
+    /// `before` is what was on the bus before the eject; nil when that could
+    /// not be seen, and then it takes one restart more to be certain.
     public init(before: FirmwareUSBSighting?) {
         self.before = before
     }
@@ -45,10 +46,15 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
             step = .restarting
             return
         }
-        let isNew = sighting.device != before?.device
-        if let name = sighting.firmwareName, wasAway || isNew {
+        // Without a sighting from before the eject, the first one after it may
+        // be the same connection: that one has to be left behind.
+        let isNew = before.map { $0.device != sighting.device } ?? false
+        if let name = sighting.firmwareName, before == nil || wasAway || isNew {
             // The wait begins anew, with this connection to be left behind.
             step = .stillFirmware(name)
+            before = sighting
+            wasAway = false
+        } else if before == nil {
             before = sighting
             wasAway = false
         } else if wasAway, isNew {
