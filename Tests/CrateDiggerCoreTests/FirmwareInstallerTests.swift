@@ -78,8 +78,9 @@ final class FirmwareInstallerTests: XCTestCase {
 
         // On the Mac.
         let copies = rig.copies.copies(volumeUUID: rig.volume.uuid)
-        XCTAssertEqual(copies.map(\.info.parkedAs), [nov])
-        XCTAssertNil(copies.first.flatMap(rig.copies.problems))
+        XCTAssertEqual(copies.map(\.info.parkedAs), [nil, nov], "and one of the new one")
+        XCTAssertEqual(copies.first?.info.installID, receipt.installID)
+        for copy in copies { XCTAssertNil(rig.copies.problems(in: copy)) }
         XCTAssertNil(rig.records.record(volumeUUID: rig.volume.uuid))
         XCTAssertFalse(try rig.situation().isUnfinished)
         XCTAssertEqual(rig.steps.phases, [.checkingDisk, .backingUp, .preparing, .checking, .switching])
@@ -421,7 +422,7 @@ final class FirmwareInstallerTests: XCTestCase {
         let rig = try FirmwareRig()
         try rig.update()
         try rig.ipod.addFile("\(nov)/.DS_Store", Data("Finder".utf8))
-        try rig.ipod.addFile("\(nov)/eqs/mine.cfg", Data("eQ".utf8))
+        try rig.ipod.spoil("\(nov)/eqs/mine.cfg", Data("eQ".utf8))
         try assertRefused(rig, FirmwareFolderProblem.differsFromCopy(["eqs/mine.cfg"])) {
             _ = try rig.installer().switchTo(folderName: nov)
         }

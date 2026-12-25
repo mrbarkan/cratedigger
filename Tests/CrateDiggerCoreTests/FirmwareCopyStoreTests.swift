@@ -368,7 +368,7 @@ final class FirmwareCopyStoreTests: XCTestCase {
 
     private func refresh(_ copy: FirmwareCopy, limit: Int64 = 1000,
                          checkpoint: () throws -> Void = {}) throws -> FirmwareCopy {
-        try store.refreshed(copy, from: live, limit: limit, now: noon.addingTimeInterval(60),
+        try store.refreshed(copy, from: live, about: about, limit: limit, now: noon.addingTimeInterval(60),
                             progress: { _, _ in }, checkpoint: checkpoint)
     }
 
@@ -407,6 +407,37 @@ final class FirmwareCopyStoreTests: XCTestCase {
     }
 
     /// What is over it is not even begun with.
+    /// In another time zone all dates are off by the same hours. A file whose
+    /// date is off by anything else was written.
+    func testARefreshInAnotherTimeZoneReadsOnlyWhatDiffers() throws {
+        func setDates(_ date: (FirmwareTree.File) -> Date) throws {
+            for file in try FirmwareTree.read(folder: live).files {
+                try FileManager.default.setAttributes([.modificationDate: date(file)],
+                                                      ofItemAtPath: live.appendingPathComponent(file.path).path)
+            }
+        }
+        try ipod.addFile(".rockbox/docs/old.txt", Data("old".utf8))
+        try setDates { _ in noon }
+        let old = try make()
+        for shift in [3.0, -9.5, 5.75, 26].map({ $0 * 3600 }) {
+            try setDates { _ in noon + shift }
+            let listed = try FirmwareTree.read(folder: live)
+            XCTAssertEqual(listed.timeShift(from: old.info.tree), shift)
+            XCTAssertEqual(old.bytesChanged(in: listed), 0)
+        }
+        for shift in [2, 899, 27 * 3600.0] {
+            try setDates { _ in noon + shift }
+            let listed = try FirmwareTree.read(folder: live)
+            XCTAssertEqual(old.bytesChanged(in: listed), listed.bytes, "\(shift)")
+        }
+        try setDates { $0.path == "docs/old.txt" ? noon : noon + 3600 }
+        XCTAssertEqual(old.bytesChanged(in: try FirmwareTree.read(folder: live)), 3, "as if written since")
+
+        let new = try refresh(old, limit: 3)
+        XCTAssertTrue(new.info.tree.hasSameListing(as: try FirmwareTree.read(folder: live)), "with the dates of now")
+        XCTAssertNil(store.problems(in: new))
+    }
+
     func testARefreshOverTheLimitIsRefused() throws {
         let old = try madeAndUsed()
         try ipod.addFile(".rockbox/library/user/plays.dat", Data(count: 60))
@@ -541,6 +572,22 @@ final class FirmwareCopyStoreTests: XCTestCase {
                                                          inUse: [])), ["a"])
         XCTAssertEqual(names(FirmwareCopyStore.removable(copies, stillThere: [], inUse: [])),
                        ["a", "parked"])
+    }
+
+    /// One of a folder that was no longer what the copy says.
+    func testAKeptCopyStaysForGood() throws {
+        let old = try make()
+        try make(at: noon + 60)
+        let middle = store.copies(volumeUUID: "UUID-1")[0]
+        try store.keep(middle)
+        for minute in 2...6 { try make(at: noon + Double(minute) * 60) }
+        let all = store.copies(volumeUUID: "UUID-1")
+        XCTAssertEqual(all.filter { $0.info.isKept == true }.map(\.folder), [middle.folder])
+        let removable = FirmwareCopyStore.removable(all, stillThere: [old.install], inUse: []).map(\.folder)
+        XCTAssertEqual(removable.count, 2, "of five others the newest and two more stay")
+        XCTAssertFalse(removable.contains(middle.folder))
+        try store.note(parkedAs: ".rockbox-cd-a", of: middle, volumeUUID: "UUID-1")
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1").first { $0.folder == middle.folder }?.info.isKept, true)
     }
 
     /// Put Back a Copy leaves two installs of one build on the iPod.

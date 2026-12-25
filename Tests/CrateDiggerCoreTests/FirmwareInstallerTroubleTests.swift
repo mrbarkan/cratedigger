@@ -101,7 +101,7 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
             }
         }))
         _ = try rig.installer().switchTo(folderName: ready)
-        try rig.ipod.addFile("\(nov)/eqs/mine.cfg", Data("eQ".utf8)) // damaged meanwhile
+        try rig.ipod.spoil("\(nov)/eqs/mine.cfg", Data("eQ".utf8))
         XCTAssertThrowsError(try rig.installer().switchTo(folderName: nov)) {
             XCTAssertEqual($0 as? FirmwareFolderProblem, .differsFromCopy(["eqs/mine.cfg"]))
         }
@@ -382,6 +382,84 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         XCTAssertThrowsError(try rig.installer().switchTo(folderName: dec))
         XCTAssertNil(rig.copies.problems(in: copy))
         XCTAssertTrue(FileManager.default.fileExists(atPath: zipOfDec.path))
+    }
+
+    /// The iPod's disk damaged the parked one, and the owner removed it and
+    /// added that build anew: the copy from before the damage has the plays.
+    func testTheCopyFromBeforeTheDamageOutlivesARemoval() throws {
+        for damaged in ["codecs/mpa.codec", "library/user/plays.dat"] {
+            let rig = try usedAfterGoingBack()
+            _ = try rig.installer().switchTo(folderName: dec)
+            let good = try XCTUnwrap(copies(rig).first { $0.info.parkedAs == nov })
+            let data = try Data(contentsOf: rig.url("\(nov)/\(damaged)"))
+            try rig.ipod.spoil("\(nov)/\(damaged)", data.dropLast() + [data.last! ^ 1])
+            XCTAssertThrowsError(try rig.installer().switchTo(folderName: nov), damaged)
+            try rig.installer().remove(folderName: nov)
+            let (zip, package) = try FirmwareRig.package(info: "Target: ipodvideo\nVersion: -261113\n",
+                                                         image: RockboxImageTests.image())
+            let anew = try rig.installer().add(package: package, zip: zip, sourceID: "podbox", packageSHA256: nil).folderName
+            XCTAssertEqual(anew, nov)
+            for name in [nov, dec, nov, dec, nov] { _ = try rig.installer().switchTo(folderName: name) }
+
+            XCTAssertNil(rig.copies.problems(in: good), damaged)
+            _ = try rig.installer().putBack(good, acceptsDamagedLive: false)
+            XCTAssertEqual(try rig.text("\(live)/library/user/plays.dat"), "a month of plays")
+        }
+    }
+
+    /// A folder that cannot be read whole goes without a copy: the one from
+    /// before is all there is.
+    func testTheCopyOfAnUnreadableOneOutlivesItsRemoval() throws {
+        let rig = try usedAfterGoingBack()
+        _ = try rig.installer().switchTo(folderName: dec)
+        let good = try XCTUnwrap(copies(rig).first { $0.info.parkedAs == nov })
+        try setMode(0, rig.url("\(nov)/fonts/big.fnt"))
+        try rig.installer().remove(folderName: nov, acceptsNoCopy: true)
+        XCTAssertEqual(copies(rig).first { $0.folder == good.folder }?.info.isKept, true)
+    }
+
+    /// The copy of an update is made before the renames. One of a run that
+    /// failed after it is of a folder that is gone.
+    func testRunsThatFailAtTheEndDoNotPileUpCopies() throws {
+        let rig = try FirmwareRig()
+        for _ in 0..<5 {
+            XCTAssertThrowsError(try rig.update(rig.installer { step in
+                if step == .rename(from: self.live, to: self.nov) { throw Pulled() }
+            }))
+        }
+        XCTAssertEqual(copies(rig).filter { $0.info.buildDay == "2026-12-23" }.count, 1, "of the one that is there")
+        try rig.update()
+        XCTAssertEqual(copies(rig).filter { $0.info.buildDay == "2026-12-23" }.count, 1)
+    }
+
+    /// The copy of a folder that never went live can be the very one that is
+    /// put back, and that folder is removed on the way.
+    func testTheCopyOfAnUnfinishedUpdateCanBePutBack() throws {
+        for hasLive in [true, false] {
+            let rig = try FirmwareRig()
+            XCTAssertThrowsError(try rig.update(rig.installer { step in
+                if step == .rename(from: self.ready, to: self.live) || (!hasLive && step == .undoRename(from: self.nov, to: self.live)) {
+                    throw Pulled()
+                }
+            }))
+            XCTAssertEqual(rig.folders().contains(live), hasLive)
+            let copy = try XCTUnwrap(copies(rig).first)
+            XCTAssertEqual(copy.info.buildDay, "2026-12-23")
+            XCTAssertEqual(try rig.installer().putBack(copy, acceptsDamagedLive: false).liveBuild, "build of 23 Dec 2026")
+            XCTAssertNil(rig.copies.problems(in: copy))
+        }
+    }
+
+    /// The iPod is as good without it.
+    func testAnUpdateWithoutRoomForItsCopyOnTheMac() throws {
+        let rig = try FirmwareRig()
+        let bytes = try FirmwareTree.read(folder: rig.url(live)).bytes
+        // Room for the copy of the old one and not a byte more: the new folder is larger.
+        let report = try rig.update(rig.installer(freeOnMac: bytes + 500_000_000))
+        XCTAssertEqual(copies(rig).map(\.info.parkedAs), [nov])
+        XCTAssertTrue(report.notes.last?.hasPrefix("PodBox of 23 Dec 2026 is complete on IPOD, but this Mac has no copy of it yet. ")
+                      == true, "\(report.notes)")
+        XCTAssertEqual(rig.steps.phases, [.checkingDisk, .backingUp, .preparing, .checking, .switching])
     }
 
     /// Removing an install leaves a copy of it on the Mac, which older copies

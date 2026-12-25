@@ -115,6 +115,28 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
         return differing.sorted { (Self.key($0), $0) < (Self.key($1), $1) }
     }
 
+    /// By how much the dates of `other`, an older list of the same folder, read
+    /// differently now. FAT keeps local time, so after a change of time zone
+    /// every date on the disk is off by the same whole quarter hours. Zero when
+    /// most files kept their dates, or when they do not agree on a shift.
+    func timeShift(from other: FirmwareTree) -> TimeInterval {
+        let before = Dictionary(other.files.map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        var counts: [TimeInterval: Int] = [:]
+        for file in files {
+            guard let old = before[Data(file.path.utf8)], old.size == file.size else { continue }
+            let difference = file.modified.timeIntervalSince(old.modified)
+            let shift = (difference / 900).rounded() * 900
+            // From one end of the world to the other.
+            guard abs(shift) <= 26 * 3600, abs(difference - shift) < Self.sameDate else { continue }
+            counts[shift, default: 0] += 1
+        }
+        let most = counts.values.max() ?? 0
+        return counts[0] == most ? 0 : counts.first { $0.value == most }?.key ?? 0
+    }
+
+    /// Dates that are less apart are one: adding a shift can round the last digits.
+    static let sameDate: TimeInterval = 0.001
+
     /// Without the files that `isExtra` says, by key, and that `list` does not
     /// have: what may turn up in a folder without anyone having changed it.
     func ignoring(besides list: FirmwareTree, _ isExtra: (String) -> Bool) -> FirmwareTree {
@@ -124,6 +146,15 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
             return listed.contains(key) || !isExtra(key)
         }, folders: folders)
     }
+
+    /// The same files with the same bytes, but for what turns up by itself.
+    func isLike(_ other: FirmwareTree) -> Bool {
+        ignoring(besides: other, Self.turnsUpByItself).differences(from: other).isEmpty
+    }
+
+    /// Finder's file, and `database.ignore`: the installer adds a missing one
+    /// itself before a folder goes live, and may be stopped right after.
+    static func turnsUpByItself(_ key: String) -> Bool { isFinderFile(key) || key == FirmwareInstallPlan.ignoreMarker }
 
     /// Finder leaves a `.DS_Store` in any folder it shows, a copy on the Mac
     /// opened with Show in Finder among them.

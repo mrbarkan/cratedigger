@@ -106,4 +106,12 @@ extension FakeIPod {
         try FileManager.default.createDirectory(
             at: root.appendingPathComponent("\(folder)/eqs", isDirectory: true), withIntermediateDirectories: true)
     }
+
+    /// Other bytes under the old date, as when they go bad on the disk.
+    func spoil(_ path: String, _ data: Data) throws {
+        let file = root.appendingPathComponent(path).path
+        let date = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate]
+        try addFile(path, data)
+        try FileManager.default.setAttributes([.modificationDate: date ?? Date()], ofItemAtPath: file)
+    }
 }

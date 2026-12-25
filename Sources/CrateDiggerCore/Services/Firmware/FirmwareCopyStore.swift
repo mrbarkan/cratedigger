@@ -74,6 +74,10 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         /// uses it there, so it still has to be the same.
         /// At most one copy of an iPod has a name, the last one parked by it.
         public var parkedAs: String?
+        /// The folder on the iPod was no longer what this copy says, by damage or
+        /// by another Mac: it is never tidied away, and the owner's to delete.
+        /// Copies from before this was noted have no value.
+        public var isKept: Bool?
     }
 
     public let folder: URL
@@ -85,13 +89,15 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
 
     /// The hashes of the files of `listed` that are in this copy with the same
     /// name, size and date, by the exact bytes of their names: a key can stand
-    /// for two.
+    /// for two. In another time zone every date is off by one and the same shift.
     fileprivate func knownHashes(in listed: FirmwareTree) -> [Data: String] {
         let had = Dictionary(info.tree.files.map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        let shift = listed.timeShift(from: info.tree)
         var known: [Data: String] = [:]
         for file in listed.files {
             let name = Data(file.path.utf8)
-            if let before = had[name], before.size == file.size, before.modified == file.modified {
+            if let before = had[name], before.size == file.size,
+               abs(file.modified.timeIntervalSince(before.modified) - shift) < FirmwareTree.sameDate {
                 known[name] = before.sha256
             }
         }
@@ -213,14 +219,17 @@ public final class FirmwareCopyStore: Sendable {
     /// bytes, and all others are taken from `copy` and compared with its list.
     /// It is proven as any other. `copy` stays, also after it. This is for
     /// Apple's disk mode, which cannot be trusted with reading a whole folder.
-    func refreshed(_ copy: FirmwareCopy, from folder: URL, limit: Int64, now: Date = Date(),
+    func refreshed(_ copy: FirmwareCopy, from folder: URL, about: FirmwareCopy.About, limit: Int64, now: Date = Date(),
                    progress: (Int64, Int64) -> Void, checkpoint: () throws -> Void) throws -> FirmwareCopy {
-        let info = copy.info
-        let about = FirmwareCopy.About(
-            volumeUUID: info.volumeUUID, deviceName: info.deviceName, title: info.title, sourceID: info.sourceID,
-            build: info.build, buildDay: info.buildDay, installID: info.installID)
-        return try makeCopy(of: folder, about: about, startingFrom: (copy, limit), now: now, progress: progress,
-                            checkpoint: checkpoint)
+        try makeCopy(of: folder, about: about, startingFrom: (copy, limit), now: now, progress: progress,
+                     checkpoint: checkpoint)
+    }
+
+    /// Notes that this copy stays, whatever other copies there are.
+    func keep(_ copy: FirmwareCopy) throws {
+        guard var info = info(of: copy.folder) else { throw FirmwareCopyError.notOurs(copy.info.folderName) }
+        info.isKept = true
+        try save(JSONEncoder().encode(info), to: copy.folder.appendingPathComponent(Self.infoName))
     }
 
     /// Notes, before it is done, that the folder `copy` was made of is parked
@@ -257,8 +266,8 @@ public final class FirmwareCopyStore: Sendable {
         }
     }
 
-    /// What may go now. For each iPod the very first copy stays, the newest
-    /// copy of every install, on it or not, the one made of each folder parked
+    /// What may go now. For each iPod the very first copy stays, those that are
+    /// kept (`Info.isKept`), the newest copy of every install, on it or not, the one made of each folder parked
     /// there, and of the older copies as many as make two with those of the
     /// installs that are not on it any more. A build the owner removed may not
     /// be had again, and they were told that it can be put back: its last copy
@@ -280,7 +289,7 @@ public final class FirmwareCopyStore: Sendable {
                 let count = installs[copy.install] ?? 0
                 let isNewest = copied.insert(copy.install).inserted
                 let isOfAFolderThere = copy.info.parkedAs.map(parkedAs.contains) ?? false
-                if copy.info.isFirst || isOfAFolderThere || count > 1 || (count == 1 && isNewest) { continue }
+                if copy.info.isFirst || copy.info.isKept == true || isOfAFolderThere || count > 1 || (count == 1 && isNewest) { continue }
                 if isNewest { lastOnes += 1 } else { older.append(copy) }
             }
             return older.dropFirst(max(0, 2 - lastOnes)).filter { !used.contains($0.folder.standardizedFileURL.path) }

@@ -54,11 +54,16 @@ public struct FirmwareFolderCheck: Sendable {
     public let changedPackageFiles: [String]
     /// A receipt or a copy on the Mac says what the folder should hold.
     public let isProven: Bool
+    /// What was written since the copy was made, by a firmware or by hand. With
+    /// anything here the copy says nothing about the folder any more.
+    let usedSinceCopy: [String]
+
+    var isCopyOutdated: Bool { !usedSinceCopy.isEmpty }
 
     /// The checks for a folder that is about to go live, with every file read
     /// once. `copy` is the one made when the folder was parked, when this Mac
-    /// has it: then everything in the folder must be as it was. `progress`
-    /// counts the bytes read, of all there are.
+    /// has it: then everything in the folder must be as it was, or have been
+    /// used since. `progress` counts the bytes read, of all there are.
     public static func check(folder: URL, target: String, copy: FirmwareCopy?,
                              progress: (Int64, Int64) -> Void = { _, _ in },
                              checkpoint: () throws -> Void) throws -> FirmwareFolderCheck {
@@ -138,15 +143,42 @@ public struct FirmwareFolderCheck: Sendable {
             wrong += decoders.filter { !brought.contains($0) }.compactMap { files[$0]?.path }
             guard wrong.isEmpty else { throw FirmwareFolderProblem.differsFromReceipt(wrong.sorted()) }
         }
+        var used: [String] = []
         if let copy {
-            // The installer adds a missing `database.ignore` itself, before the
-            // folder goes live, and may be stopped right after.
-            let differences = tree.ignoring(besides: copy.info.tree) {
-                FirmwareTree.isFinderFile($0) || $0 == FirmwareInstallPlan.ignoreMarker
-            }.differences(from: copy.info.tree, acceptsUnread: !readsAll)
-            guard differences.isEmpty else { throw FirmwareFolderProblem.differsFromCopy(differences) }
+            used = tree.ignoring(besides: copy.info.tree, FirmwareTree.turnsUpByItself)
+                .differences(from: copy.info.tree, acceptsUnread: !readsAll)
+            guard used.isEmpty || wasUsed(tree, since: copy.info.tree, differences: used, receipt: receipt)
+            else { throw FirmwareFolderProblem.differsFromCopy(used) }
         }
         return FirmwareFolderCheck(tree: tree, changedPackageFiles: changed.sorted(),
-                                   isProven: receipt != nil || copy != nil)
+                                   isProven: receipt != nil || (copy != nil && used.isEmpty),
+                                   usedSinceCopy: used)
+    }
+
+    /// Whether a firmware or a person made these differences: they leave a new
+    /// date on what they write. Bytes that went bad keep the old one, and a
+    /// folder that lost files and has nothing new was not used either.
+    private static func wasUsed(_ tree: FirmwareTree, since old: FirmwareTree, differences: [String],
+                                receipt: FirmwareReceipt?) -> Bool {
+        func byKey(_ files: [FirmwareTree.File]) -> [String: FirmwareTree.File] {
+            Dictionary(files.map { (FirmwareTree.key($0.path), $0) }) { first, _ in first }
+        }
+        let now = byKey(tree.files), before = byKey(old.files)
+        let brought = Set((receipt?.files ?? []).map { FirmwareTree.key($0.path) })
+        let shift = tree.timeShift(from: old)
+        var hasNew = false
+        for key in Set(differences.map(FirmwareTree.key)) {
+            if FirmwareUpdateCheck.isCompared(key) { return false }
+            switch (now[key], before[key]) {
+            case let (file?, was?):
+                let isSameDate = abs(file.modified.timeIntervalSince(was.modified) - shift) < FirmwareTree.sameDate
+                if isSameDate { return false }
+                hasNew = true
+            case (_?, nil): hasNew = true
+            case (nil, _?): if brought.contains(key) { return false }
+            case (nil, nil): break // a folder
+            }
+        }
+        return hasNew
     }
 }

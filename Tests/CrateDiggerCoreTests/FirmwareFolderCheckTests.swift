@@ -147,20 +147,56 @@ final class FirmwareFolderCheckTests: XCTestCase {
         let copy = try store.makeCopy(of: folder, about: about, progress: { _, _ in }, checkpoint: {})
 
         XCTAssertTrue(try check(copy: copy).isProven)
-        try add("library/user/plays.dat", Data("PLYX".utf8))
+        try ipod.spoil("\(parkedName)/library/user/plays.dat", Data("PLYX".utf8))
         assert(.differsFromCopy(["library/user/plays.dat"]), copy: copy)
 
         // Finder's file and the installer's own marker are no difference.
         try add("library/user/plays.dat", Data("PLYS".utf8))
         try add("eqs/.DS_Store", Data("Finder".utf8))
         XCTAssertTrue(try check(copy: copy).isProven)
-        try add("eqs/database.ignore", Data())
-        assert(.differsFromCopy(["eqs/database.ignore"]), copy: copy)
-        try remove("eqs/database.ignore")
         try remove("database.ignore")
         let without = try store.makeCopy(of: folder, about: about, progress: { _, _ in }, checkpoint: {})
         try add("database.ignore", Data())
         XCTAssertTrue(try check(copy: without).isProven)
+    }
+
+    /// A firmware and a person leave a new date on what they write: then the
+    /// copy is out of date and only a receipt vouches for the folder.
+    func testAFolderThatWasUsedSinceIsNotCalledDamaged() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderCheck-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let about = FirmwareCopy.About(volumeUUID: "UUID-1", deviceName: "IPOD", title: "PodBox",
+                                       sourceID: "podbox", build: nil, buildDay: nil, installID: nil)
+        func copyNow() throws -> FirmwareCopy {
+            try FirmwareCopyStore(root: base).makeCopy(of: folder, about: about, progress: { _, _ in }, checkpoint: {})
+        }
+        var copy = try copyNow()
+        XCTAssertFalse(try check(copy: copy).isCopyOutdated)
+
+        // Gone, and nothing new: that is no use.
+        try remove("eqs")
+        assert(.differsFromCopy(["eqs"]), copy: copy)
+        try add("library/user/plays.dat", Data("PLYS, more".utf8))
+        for found in [try check(copy: copy), try quickly(copy: copy)] {
+            XCTAssertTrue(found.isCopyOutdated)
+            XCTAssertFalse(found.isProven, "nothing vouches for it")
+        }
+        // A bad file among those that were used is still a bad one.
+        try ipod.spoil("\(parkedName)/config.cfg", Data("volume".utf8))
+        assert(.differsFromCopy(["config.cfg", "eqs", "library/user/plays.dat"]), copy: copy)
+
+        try writeReceipt(files: brought)
+        copy = try copyNow()
+        try add("library/user/new.dat", Data("new".utf8))
+        XCTAssertTrue(try check(copy: copy).isCopyOutdated)
+        XCTAssertTrue(try check(copy: copy).isProven)
+        // Nobody takes a file of the package away.
+        try remove("config.cfg")
+        assert(.differsFromCopy(["config.cfg", "library/user/new.dat"]), copy: copy)
+        try add("config.cfg", Data("a".utf8))
+        try add("codecs/new.codec", FirmwareFixtures.codec())
+        assert(.differsFromReceipt(["codecs/new.codec"]), copy: copy)
     }
 
     // MARK: The quick one, for Apple's disk mode
@@ -200,19 +236,16 @@ final class FirmwareFolderCheckTests: XCTestCase {
                                                               checkpoint: {})
         XCTAssertTrue(try quickly(copy: copy).isProven)
         let plays = "library/user/plays.dat", good = Data("PLYS".utf8)
-        try add(plays, Data("PLYX".utf8))
+        try ipod.spoil("\(parkedName)/\(plays)", Data("PLYX".utf8))
         XCTAssertTrue(try quickly(copy: copy).isProven, "not read")
 
         for bad in [Data("PLY".utf8), Data("PLYS2".utf8)] {
-            try add(plays, bad)
+            try ipod.spoil("\(parkedName)/\(plays)", bad)
             assertQuickly(.differsFromCopy([plays]), copy: copy)
         }
         try remove(plays)
         assertQuickly(.differsFromCopy([plays]), copy: copy)
         try add(plays, good)
-        try add("extra", Data())
-        assertQuickly(.differsFromCopy(["extra"]), copy: copy)
-        try remove("extra")
         try remove("eqs")
         assertQuickly(.differsFromCopy(["eqs"]), copy: copy)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("eqs"), withIntermediateDirectories: false)

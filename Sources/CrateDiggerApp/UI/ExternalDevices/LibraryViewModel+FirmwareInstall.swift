@@ -213,6 +213,8 @@ extension LibraryViewModel {
                 copies: folders.copies, packages: folders.packages, records: folders.records,
                 target: FirmwareInstallFinder.target(of: installs, copies: copies) ?? "", deviceName: deviceName,
                 token: token, progress: show)
+            // RockWheel gives Apple's name too: then it counts as not running.
+            func isFirmwareRunning() -> Bool { usbSighting(volumeRoot)?.isFirmware == true }
             switch job {
             case .update:
                 guard let supplies else { throw FirmwareFetchError.unreadable }
@@ -221,7 +223,8 @@ extension LibraryViewModel {
                 report.notes += supplies.notes
                 return .installed(report)
             case .switchTo(let folder, let acceptsUnproven):
-                return .installed(try installer.switchTo(folderName: folder, acceptsUnproven: acceptsUnproven))
+                return .installed(try installer.switchTo(folderName: folder, acceptsUnproven: acceptsUnproven,
+                                                         isFirmwareRunning: isFirmwareRunning()))
             case .putBack(let name, let acceptsDamagedLive):
                 guard let copy = copies.first(where: { $0.info.folderName == name }) else { throw FirmwareCopyGone() }
                 return .installed(try installer.putBack(copy, acceptsDamagedLive: acceptsDamagedLive))
@@ -234,9 +237,8 @@ extension LibraryViewModel {
                 return .added(try installer.add(package: added.package, zip: added.zip, sourceID: sourceID,
                                                 packageSHA256: added.sha256))
             case .prepareSwitch(let folder, let acceptsUnproven):
-                let isRunning = usbSighting(volumeRoot)?.isFirmware == true
                 return .prepared(try installer.prepareSwitch(folderName: folder, acceptsUnproven: acceptsUnproven,
-                                                             isFirmwareRunning: isRunning))
+                                                             isFirmwareRunning: isFirmwareRunning()))
             case .finishSwitch(let folder):
                 return .switched(try installer.finishSwitch(folderName: folder))
             }

@@ -277,6 +277,110 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
         }
     }
 
+    // MARK: Another Mac, another time zone
+
+    /// An installer of a Mac that never saw this iPod.
+    private func otherMac(_ rig: FirmwareRig) -> FirmwareInstaller {
+        let root = rig.mac.appendingPathComponent("Other")
+        return FirmwareInstaller(volume: rig.volume, copies: FirmwareCopyStore(root: root.appendingPathComponent("Copies")),
+                                 packages: FirmwarePackageStore(root: root.appendingPathComponent("Packages")),
+                                 records: FirmwareRunRecordStore(folder: root.appendingPathComponent("Runs")),
+                                 target: "ipodvideo", deviceName: "IPOD", token: FirmwareRunToken(), progress: { _, _ in })
+    }
+
+    /// Parked by this Mac, made live by another one, used, and parked again
+    /// under the same name: it is not damaged, and its receipt vouches for it.
+    func testAFolderThatAnotherMacParkedSinceIsNotCalledDamaged() throws {
+        let rig = try onRockPod()
+        try switchOver(rig, nov)
+        let old = try parkedCopy(rig, rockPod)
+        try otherMac(rig).prepareSwitch(folderName: rockPod, isFirmwareRunning: true)
+        _ = try otherMac(rig).finishSwitch(folderName: rockPod)
+        try use(rig, "two months of plays")
+        try otherMac(rig).prepareSwitch(folderName: nov, acceptsUnproven: true, isFirmwareRunning: true)
+        _ = try otherMac(rig).finishSwitch(folderName: nov)
+
+        // The second half does not go by a copy that is out of date.
+        try assertRefused(rig, FirmwareInstallError.notPrepared(device: "IPOD")) { try finish(rig, rockPod) }
+        // Known to be in disk mode, the names and sizes tell, and then all is read.
+        for isRunning in [true, false] {
+            let notes = try prepare(rig, rockPod, isRunning: isRunning)
+            if isRunning { XCTAssertTrue(notes.first?.contains("used since") == true, "\(notes)") }
+        }
+        let new = try parkedCopy(rig, rockPod)
+        XCTAssertNotEqual(new.folder, old.folder)
+        XCTAssertEqual(try String(contentsOf: new.firmwareFolder.appendingPathComponent(plays), encoding: .utf8),
+                       "two months of plays")
+        XCTAssertNil(rig.copies.problems(in: old), "the older copy stays, whatever was wrong")
+        XCTAssertEqual(try finish(rig, rockPod).liveTitle, "RockPod")
+        XCTAssertEqual(try rig.text("\(live)/\(plays)"), "two months of plays")
+        for round in 0..<4 { try switchOver(rig, round % 2 == 0 ? nov : rockPod) }
+        XCTAssertNil(rig.copies.problems(in: old))
+    }
+
+    /// Between two builds of one firmware, where the older one has no receipt:
+    /// nothing vouches for it, so the owner is asked.
+    func testGoingBackAfterAnotherMacUsedThePair() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        _ = try otherMac(rig).switchTo(folderName: nov, acceptsUnproven: true)
+        try use(rig, "played on the older one")
+        _ = try otherMac(rig).switchTo(folderName: dec)
+        try assertRefused(rig, FirmwareInstallError.unproven(nov)) { _ = try rig.installer().switchTo(folderName: nov) }
+        let report = try rig.installer().switchTo(folderName: nov, acceptsUnproven: true)
+        XCTAssertTrue(report.notes.first?.contains("used since") == true, "\(report.notes)")
+        XCTAssertEqual(try rig.text("\(live)/\(plays)"), "played on the older one")
+    }
+
+    /// Both halves of a switch.
+    private func switchOver(_ rig: FirmwareRig, _ folder: String) throws {
+        try prepare(rig, folder)
+        try finish(rig, folder)
+    }
+
+    /// FAT keeps local time: after a change of time zone every date on the disk
+    /// reads shifted by the same hours.
+    private func shiftDates(_ rig: FirmwareRig, hours: Double) throws {
+        for folder in rig.folders() {
+            for file in try FirmwareTree.read(folder: rig.url(folder)).files {
+                try FileManager.default.setAttributes(
+                    [.modificationDate: Date(timeIntervalSince1970: file.modified.timeIntervalSince1970.rounded() + hours * 3600)],
+                    ofItemAtPath: rig.url("\(folder)/\(file.path)").path)
+            }
+        }
+    }
+
+    /// RockPod does not start, so the iPod is in Apple's disk mode.
+    func testTheWayBackInAnotherTimeZoneReadsLittle() throws {
+        let rig = try FirmwareRig()
+        try shiftDates(rig, hours: 0) // whole seconds, as on FAT
+        try rig.add()
+        try shiftDates(rig, hours: 0)
+        try prepare(rig, rockPod)
+        try finish(rig, rockPod)
+        try rig.ipod.addFile("\(live)/docs/large.txt", Data(count: 21_000_000))
+        try shiftDates(rig, hours: 0)
+        try prepare(rig, nov, isRunning: false)
+        try shiftDates(rig, hours: -9.5)
+        XCTAssertNoThrow(try readingLittle(rig) { try prepare(rig, nov, isRunning: false) })
+        XCTAssertNoThrow(try readingLittle(rig) { try finish(rig, nov) })
+        XCTAssertNil(rig.copies.problems(in: try parkedCopy(rig, rockPod)))
+    }
+
+    /// A file that was written since is one that was, in any time zone.
+    func testTheSecondHalfInAnotherTimeZone() throws {
+        let rig = try FirmwareRig()
+        try rig.ipod.addFile("\(live)/library/cache/art/all.dat", Data(count: 21_000_000))
+        try shiftDates(rig, hours: 0)
+        try rig.add()
+        try prepare(rig, rockPod)
+        try shiftDates(rig, hours: 1)
+        try rig.ipod.addFile("\(live)/eqs/mine.cfg", Data("eQ".utf8)) // of the same size
+        XCTAssertNoThrow(try finish(rig, rockPod))
+        let copy = try parkedCopy(rig, nov)
+        XCTAssertEqual(try String(contentsOf: copy.firmwareFolder.appendingPathComponent("eqs/mine.cfg"), encoding: .utf8), "eQ")
+    }
+
     // MARK: Pulled between the renames (Review Focus 4)
 
     /// It comes back in disk mode without a live folder, where nothing long can
@@ -409,7 +513,7 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
         let rig = try withRockPod()
         try prepare(rig, rockPod)
         let file = "\(rockPod)/docs/rockpod.txt"
-        try rig.ipod.addFile(file, Data("about it, longer".utf8))
+        try rig.ipod.spoil(file, Data("about it, longer".utf8))
         try assertRefused(rig, FirmwareFolderProblem.differsFromCopy(["docs/rockpod.txt"])) { try finish(rig, rockPod) }
         try rig.ipod.addFile(file, Data("about it".utf8))
         try rig.ipod.addFile("\(rockPod)/.DS_Store", Data("Finder".utf8))
@@ -542,6 +646,46 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
         try FileManager.default.moveItem(at: kept, to: rig.copies.root)
         XCTAssertEqual(try rig.installer().switchTo(folderName: nov).liveBuild, "build of 13 Nov 2026")
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: rig.url("\(live)/fonts/big.fnt").path)
+    }
+
+    /// The iPod is in Apple's disk mode then too, and what is there does not
+    /// start. The other files are the owner's, and only what this Mac has no
+    /// copy of is read.
+    func testWithADamagedLiveOneLittleIsRead() throws {
+        let rig = try FirmwareRig()
+        try rig.update()
+        _ = try rig.installer().switchTo(folderName: nov)
+        try use(rig, "last plays")
+        try FileManager.default.removeItem(at: rig.url("\(live)/rockbox.ipod"))
+        let damaged = try rig.contents(live)
+        let report = try readingLittle(rig, besides: [plays, ".resume.cfg"]) { try rig.installer().switchTo(folderName: dec) }
+        XCTAssertEqual(report.liveBuild, "build of 23 Dec 2026")
+        let parked = try XCTUnwrap(report.parkedAs)
+        XCTAssertEqual(try rig.contents(parked), damaged)
+        let copy = try parkedCopy(rig, parked)
+        XCTAssertNil(rig.copies.problems(in: copy))
+        XCTAssertEqual(copy.info.imageSHA256, "")
+        XCTAssertNil(copy.info.installID)
+    }
+
+    /// Go Back is the way out of an update that does not start, and the iPod is
+    /// in Apple's disk mode. All of both firmwares is on this Mac.
+    func testGoingBackFromAnUpdateThatDoesNotStartReadsLittle() throws {
+        let rig = try FirmwareRig()
+        let old = try rig.contents(live)
+        try rig.update()
+        let new = try rig.contents(live)
+        let report = try readingLittle(rig) { try rig.installer().switchTo(folderName: nov, isFirmwareRunning: false) }
+        XCTAssertTrue(report.wasWithoutLive, "it does not start by itself")
+        XCTAssertEqual(try rig.contents(live), old)
+        XCTAssertEqual(try rig.contents(dec), new)
+        XCTAssertNil(rig.copies.problems(in: try parkedCopy(rig, dec)))
+        // What was written since is copied, however much it is.
+        try rig.ipod.addFile("\(live)/library/art.dat", Data(count: 21_000_000))
+        _ = try readingLittle(rig, besides: ["library/art.dat"]) {
+            try rig.installer().switchTo(folderName: dec, isFirmwareRunning: false)
+        }
+        XCTAssertNil(rig.copies.problems(in: try parkedCopy(rig, nov)))
     }
 
     /// It was read back whole before it got its name.
