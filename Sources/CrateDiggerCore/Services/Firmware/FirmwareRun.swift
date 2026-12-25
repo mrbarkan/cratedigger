@@ -195,7 +195,7 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     /// back. After every error but this one and `unconfirmed`, the firmware on
     /// the iPod has not changed.
     case withoutFirmware(device: String)
-    /// The renames were made, and the iPod did not confirm them.
+    /// The renames may have been made: the iPod did not confirm them.
     case unconfirmed(device: String)
 
     public var errorDescription: String? {

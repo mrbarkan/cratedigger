@@ -625,9 +625,16 @@ public final class FirmwareInstaller: Sendable {
             }
             try renameFolder(incoming, to: .live, under: root)
         } catch {
-            // Without a live folder before, nothing was taken away, and the
-            // record goes on saying what was meant.
-            if let parkedAs { try undo(parkedAs) }
+            guard let parkedAs else {
+                // Without a live folder before, nothing was taken away, and
+                // the record goes on saying what was meant. But a rename can
+                // report an error and be made all the same.
+                guard let live = try? at(.live, under: volume.root()).url,
+                      (try? DeviceFileIO.isThere(live)) == false
+                else { throw FirmwareInstallError.unconfirmed(device: deviceName) }
+                throw error
+            }
+            try undo(parkedAs)
             throw error
         }
         do {
