@@ -88,6 +88,19 @@ final class DeviceFileIOFolderTests: XCTestCase {
         XCTAssertEqual(names("kept"), ["file"])
     }
 
+    /// Locked in Finder, or read-only on Windows: FAT has one bit for both.
+    func testALockedFileOrFolderIsRemovedToo() throws {
+        for path in ["gone/a/file", "gone/b", "kept"] { try add(path) }
+        for path in ["gone/a/file", "gone/b", "gone/a", "gone", "kept"] {
+            XCTAssertEqual(lchflags(url(path).path, UInt32(UF_IMMUTABLE)), 0)
+        }
+        defer { _ = lchflags(url("kept").path, 0) }
+        try DeviceFileIO.removeTree(url("gone")) { _ in }
+        XCTAssertEqual(names(), ["kept"])
+        // One file by itself is somebody's: the lock counts.
+        assert(EPERM) { try DeviceFileIO.remove(url("kept")) }
+    }
+
     func testRemovingIsStoppedBetweenTwoFiles() throws {
         try add("gone/a")
         try add("gone/b")

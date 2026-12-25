@@ -9,7 +9,8 @@ public enum FirmwareTreeError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreadable(let paths):
-            return "\(FirmwareTree.named(paths)) could not be read. CrateDigger only updates after a complete copy."
+            return "\(FirmwareTree.named(paths)) could not be read, and CrateDigger only goes on after a complete copy. "
+                + "Check the iPod's disk with First Aid in Disk Utility, then try again."
         }
     }
 }
@@ -181,22 +182,26 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
     /// what was just written is read back from the disk.
     static func readFile(_ url: URL, checkpoint: () throws -> Void,
                          piece: (Data) throws -> Void) throws -> (sha256: String, size: Int64) {
-        try autoreleasepool {
-            let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
-            guard descriptor >= 0 else { throw DeviceFileIOError(operation: "Read", path: url.path, code: errno) }
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            _ = fcntl(descriptor, F_NOCACHE, 1)
-            var hasher = SHA256()
-            var size: Int64 = 0
-            while true {
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard descriptor >= 0 else { throw DeviceFileIOError(operation: "Read", path: url.path, code: errno) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        _ = fcntl(descriptor, F_NOCACHE, 1)
+        var hasher = SHA256()
+        var size: Int64 = 0
+        /// false at the end. A pool for each piece, or all of a large file
+        /// would be in memory at once.
+        func readPiece() throws -> Bool {
+            try autoreleasepool {
                 try checkpoint()
-                guard let data = try handle.read(upToCount: 1 << 20), !data.isEmpty else { break }
+                guard let data = try handle.read(upToCount: 1 << 20), !data.isEmpty else { return false }
                 hasher.update(data: data)
                 size += Int64(data.count)
                 try piece(data)
+                return true
             }
-            return (hasher.finalize().hexString, size)
         }
+        while try readPiece() {}
+        return (hasher.finalize().hexString, size)
     }
 
     /// The key of the file the iPod starts.

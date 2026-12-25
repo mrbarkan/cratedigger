@@ -485,7 +485,9 @@ extension DeviceFileIO {
 
     /// Removes a folder with everything in it, `willRemove` first being told
     /// of each file and folder. A link is removed, never followed, and a
-    /// folder on which a disk is mounted is refused.
+    /// folder on which a disk is mounted is refused. A file that is locked, by
+    /// Finder or by Windows (FAT's read-only bit), is unlocked first: it would
+    /// stay, and the folder with it, each time.
     static func removeTree(_ folder: URL, willRemove: (URL) throws -> Void) throws {
         var info = stat(), parent = stat()
         guard lstat(folder.path, &info) == 0, lstat(folder.deletingLastPathComponent().path, &parent) == 0 else {
@@ -497,6 +499,7 @@ extension DeviceFileIO {
         guard info.st_dev == parent.st_dev else {
             throw DeviceFileIOError(operation: "Delete", path: folder.path, code: EBUSY)
         }
+        try unlock(folder, info)
         // With the `._` files, which Foundation would leave out.
         guard let names = AppleDoubleSweeper.entryNames(inFolder: folder.path) else {
             throw DeviceFileIOError(operation: "Read", path: folder.path, code: EIO)
@@ -511,10 +514,17 @@ extension DeviceFileIO {
                 try removeTree(entry, willRemove: willRemove)
             } else {
                 try willRemove(entry)
+                try unlock(entry, info)
                 try remove(entry)
             }
         }
         try willRemove(folder)
         guard rmdir(folder.path) == 0 else { throw posixError("Delete", folder) }
+    }
+
+    private static func unlock(_ url: URL, _ info: stat) throws {
+        let locked = UInt32(UF_IMMUTABLE)
+        guard info.st_flags & locked != 0 else { return }
+        guard lchflags(url.path, info.st_flags & ~locked) == 0 else { throw posixError("Unlock", url) }
     }
 }

@@ -45,7 +45,8 @@ final class FirmwareTreeTests: XCTestCase {
         XCTAssertThrowsError(try FirmwareTree.read(folder: folder)) {
             XCTAssertEqual($0 as? FirmwareTreeError, .unreadable(["library", "link"]))
             XCTAssertEqual($0.localizedDescription,
-                           "library, link could not be read. CrateDigger only updates after a complete copy.")
+                           "library, link could not be read, and CrateDigger only goes on after a complete copy. "
+                           + "Check the iPod's disk with First Aid in Disk Utility, then try again.")
         }
     }
 
@@ -146,6 +147,38 @@ final class FirmwareTreeTests: XCTestCase {
         XCTAssertThrowsError(try tree.hashed(folder: folder, checkpoint: {})) {
             XCTAssertEqual($0 as? FirmwareTreeError, .unreadable(["config.cfg"]))
         }
+    }
+
+    /// A theme's backdrops or a voice file: one piece at a time is in memory.
+    func testALargeFileIsNotHeldInMemory() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Large-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: file)
+        for number in 0..<120 {
+            try autoreleasepool { try handle.write(contentsOf: Data(repeating: UInt8(number), count: 1 << 20)) }
+        }
+        try handle.close()
+        var peak: Int64 = 0, pieces = 0
+        let before = footprint()
+        let size = try FirmwareTree.readFile(file, checkpoint: {}) { _ in
+            pieces += 1
+            peak = max(peak, footprint())
+        }.size
+        XCTAssertEqual(size, 120 << 20)
+        XCTAssertEqual(pieces, 120)
+        XCTAssertLessThan(peak - before, 50 << 20)
+    }
+
+    private func footprint() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return Int64(info.phys_footprint)
     }
 
     func testRoomIsInWholeClusters() {
