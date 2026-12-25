@@ -42,8 +42,12 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
     /// each file in whole ones, and one for each folder, itself included. A
     /// folder so full that it takes a second is left to the caller's margin.
     public func room(clusterSize: Int) -> Int64 {
+        Self.room(sizes: files.map(\.size), folders: folders.count, clusterSize: clusterSize)
+    }
+
+    static func room(sizes: [Int64], folders: Int, clusterSize: Int) -> Int64 {
         let cluster = Int64(clusterSize)
-        return files.reduce(Int64(folders.count + 1)) { $0 + ($1.size + cluster - 1) / cluster } * cluster
+        return sizes.reduce(Int64(folders + 1)) { $0 + ($1 + cluster - 1) / cluster } * cluster
     }
 
     /// Lists a folder without opening any file. A folder that cannot be

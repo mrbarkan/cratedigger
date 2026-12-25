@@ -24,13 +24,18 @@ public struct FirmwareSource: Identifiable, Sendable {
     public let homepage: URL
     /// How this firmware finds the music on the iPod.
     public let musicNote: String
+    /// Settings a newer build takes differently when the owner never set them.
+    public let changedDefaults: [ChangedDefault]
+    /// "owner/name" of a release with one zip for each theme.
+    public let themeRepository: String?
     /// The heading in the release notes where what changed begins, for a
     /// project that puts how to install first.
     let notesStart: String?
 
     init(id: String, name: String, repository: String, tag: Tag, flavour: RockboxFlavour,
          buildMark: BuildMark, assetNames: [String: [String]], musicNote: String,
-         notesStart: String? = nil) {
+         notesStart: String? = nil, changedDefaults: [ChangedDefault] = [],
+         themeRepository: String? = nil) {
         self.id = id
         self.name = name
         self.repository = repository
@@ -41,6 +46,8 @@ public struct FirmwareSource: Identifiable, Sendable {
         homepage = URL(string: "https://github.com/\(repository)")!
         self.musicNote = musicNote
         self.notesStart = notesStart
+        self.changedDefaults = changedDefaults
+        self.themeRepository = themeRepository
     }
 }
 
@@ -52,7 +59,9 @@ public enum FirmwareCatalogue {
                        // Without the Windows tools first: the same firmware, smaller.
                        assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g-no-tools.zip", "rockbox-ipodvideo-5g.zip"]],
                        musicNote: "PodBox builds its own library from the files on the iPod.",
-                       notesStart: "### Before you update"),
+                       notesStart: "### Before you update",
+                       changedDefaults: FirmwareDefaults.podBox,
+                       themeRepository: "anthonyfletcher/podbox-themes"),
         FirmwareSource(id: "rockpod", name: "RockPod", repository: "nuxcodes/rockpod",
                        tag: .newest, flavour: .stockRockbox, buildMark: .day,
                        assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g.zip", "rockbox-5g.zip"]],

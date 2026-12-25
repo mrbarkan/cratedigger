@@ -10,6 +10,8 @@ public enum FirmwarePackageError: Error, Equatable, LocalizedError {
     case tooLarge
     case decodersDisagree
     case decoderMissing(String)
+    /// The theme's name.
+    case notTheme(String)
 
     public var errorDescription: String? {
         switch self {
@@ -31,6 +33,8 @@ public enum FirmwarePackageError: Error, Equatable, LocalizedError {
                 + "Download it again."
         case .decoderMissing(let name):
             return "This firmware has no \(name), so it could not play all your music. Download it again."
+        case .notTheme(let name):
+            return "The theme \(name) is damaged or holds more than a theme, so it stays as it was."
         }
     }
 }
@@ -45,6 +49,8 @@ public struct FirmwarePackage: Sendable {
     }
 
     public let files: [File]
+    /// The folders the zip names inside `.rockbox`, some of them empty.
+    public let folders: [String]
     /// Files of the zip that are not installed, as the zip names them.
     public let leftOut: [String]
     public let build: RockboxBuildInfo
@@ -57,6 +63,9 @@ public struct FirmwarePackage: Sendable {
 
         var files: [File] = []
         var leftOut: [String] = []
+        let folders = zip.entries.filter { $0.isFolder && $0.path.hasPrefix(Self.folder) }
+            .map { String($0.path.dropFirst(Self.folder.count).dropLast()) }
+            .filter { !$0.isEmpty }
         for entry in zip.entries where !entry.isFolder {
             let name = entry.path.split(separator: "/").last.map { $0.lowercased() } ?? ""
             let isInFolder = entry.path.hasPrefix(Self.folder)
@@ -101,6 +110,7 @@ public struct FirmwarePackage: Sendable {
         guard Set(decoders.values).count == 1 else { throw FirmwarePackageError.decodersDisagree }
 
         self.files = files
+        self.folders = folders
         self.leftOut = leftOut
         self.build = build
     }
@@ -108,7 +118,7 @@ public struct FirmwarePackage: Sendable {
     /// No link, no path that leaves its folder or is too long, no name FAT
     /// cannot hold, and no two names that are one name there (FAT ignores
     /// letter case).
-    private static func checkNames(_ entries: [FirmwareZip.Entry]) throws {
+    static func checkNames(_ entries: [FirmwareZip.Entry]) throws {
         var spellings: [String: (path: String, isFolder: Bool)] = [:]
         for entry in entries {
             let refused = FirmwarePackageError.unsafeName(entry.path)
