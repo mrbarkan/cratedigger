@@ -143,6 +143,11 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "makes the store and the folders of a copy, on the Mac"),
         ("Firmware/FirmwareCopyStore.swift", "try data.write(to: url, options: .atomic)",
          "writes copy.json and the unfinished mark, on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift", "try FileManager.default.moveItem(at: copy.folder, to: part)",
+         "marks a copy that is being removed as unfinished, inside the store on the Mac"),
+        ("Firmware/FirmwareCopyStore.swift",
+         "try FileManager.default.removeItem(at: folder.appendingPathComponent(name))",
+         "empties one folder directly in the store on the Mac (`discard` refuses any other)"),
         ("Firmware/FirmwareCopyStore.swift", "try FileManager.default.removeItem(at: folder)",
          "removes one folder directly in the store on the Mac (`discard` refuses any other)"),
         // Covers: a device run passes DeviceTransferDoor.writeCover; only an

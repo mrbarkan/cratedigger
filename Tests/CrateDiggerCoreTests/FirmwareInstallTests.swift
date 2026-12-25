@@ -70,6 +70,19 @@ final class FirmwareInstallTests: XCTestCase {
         XCTAssertTrue(install.installKey.contains("-261108"))
     }
 
+    /// An update takes the tools from the package alone, so it has to bring some.
+    func testAnInstallWithToolsAsksForTheZipWithTools() throws {
+        let ipod = try FakeIPod() // PodBox by its flavour
+        try addInstall(ipod, ".rockbox")
+        func first() throws -> String? {
+            let install = try XCTUnwrap(FirmwareInstallFinder.installs(volumeRoot: ipod.root).first)
+            return try XCTUnwrap(install.updateSource).assetNames["ipodvideo"]?.first
+        }
+        XCTAssertEqual(try first(), "rockbox-ipodvideo-5g-no-tools.zip")
+        try ipod.addFile(".rockbox/Tools/artcache_pb.exe", Data())
+        XCTAssertEqual(try first(), "rockbox-ipodvideo-5g.zip")
+    }
+
     func testSizeLeavesMacTwinsOut() throws {
         let ipod = try FakeIPod(flavour: .noRockbox)
         try ipod.addFile(".rockbox/rockbox.ipod", Data(count: 10))

@@ -9,14 +9,17 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
     /// Who made it, as far as the folder tells: its receipt, then a
     /// `Distribution:` line in `rockbox-info.txt`, then PodBox's own layout.
     public let sourceID: String?
+    /// Whether it has PodBox's `tools/`, which not every zip brings.
+    let hasTools: Bool
     /// Changes with the name, size or date of any decoder.
     let decoderMark: String
 
     public init(folderName: String, firmware: DeviceFirmware, receipt: FirmwareReceipt?,
-                distribution: String? = nil, decoderMark: String = "") {
+                distribution: String? = nil, hasTools: Bool = false, decoderMark: String = "") {
         self.folderName = folderName
         self.firmware = firmware
         self.receipt = receipt
+        self.hasTools = hasTools
         self.decoderMark = decoderMark
         let named = distribution.flatMap { line in
             FirmwareCatalogue.sources.first { line.localizedCaseInsensitiveContains($0.name) }
@@ -31,12 +34,12 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
     }
 
     /// Where to look for a newer build: nil when the maker is unknown or has
-    /// no file for this model.
+    /// no file for this model. Its files are in the order that suits this install.
     public var updateSource: FirmwareSource? {
         guard let source = sourceID.flatMap(FirmwareCatalogue.source(id:)),
               let target = firmware.build?.target, source.assetNames[target] != nil
         else { return nil }
-        return source
+        return hasTools ? source.preferringTools : source
     }
 
     /// Changes when another firmware is in the folder, or other decoders for
@@ -78,6 +81,7 @@ public enum FirmwareInstallFinder {
         }
         return FirmwareInstall(folderName: name, firmware: firmware,
                                receipt: FirmwareReceipt.read(inFolder: folder), distribution: distribution,
+                               hasTools: type(folder.appendingPathComponent("tools")) == .typeDirectory,
                                decoderMark: decoderMark(folder: folder))
     }
 

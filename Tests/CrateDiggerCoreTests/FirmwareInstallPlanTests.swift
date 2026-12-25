@@ -118,14 +118,21 @@ final class FirmwareInstallPlanTests: XCTestCase {
         XCTAssertEqual(without.paths.filter { $0.lowercased().hasPrefix("codecs/") }.count, 5)
         XCTAssertFalse(without.paths.contains("codecs/old.codec"))
         XCTAssertFalse(without.plan.folders.contains("tools"))
+        XCTAssertEqual(without.plan.notes, ["This firmware comes without the tools folder, so yours stays "
+                                            + "with the previous one."])
 
         let with = try Make.planned(old, package: ["tools/new.exe": "new"])
         XCTAssertEqual(with.paths.filter { $0.hasPrefix("tools/") }, ["tools/new.exe"])
+        XCTAssertEqual(with.plan.notes, [])
+        XCTAssertEqual(try Make.planned([:]).plan.notes, [])
     }
 
     func testTheReceiptIsNotCarriedOver() throws {
         let made = try Make.planned([FirmwareReceipt.fileName: "{}"])
         XCTAssertFalse(made.paths.contains(FirmwareReceipt.fileName))
+        // Nor one a zip brings: the installer writes its own at that path.
+        let brought = try Make.planned([:], package: ["CrateDigger.json": "{}"])
+        XCTAssertFalse(brought.paths.contains { FirmwareTree.key($0) == FirmwareReceipt.fileName })
     }
 
     /// Every name that holds the owner's choices.
@@ -136,6 +143,8 @@ final class FirmwareInstallPlanTests: XCTestCase {
         "sound-usb-dac.cfg", "sound-dock.cfg", "sound-bluetooth.cfg", "eq_fits.dat", "hearing.txt",
         "shortcuts.txt", "eqs/mine.cfg", "eqs/headphones/hd600.txt", "library/format.dat",
         "library/user/trim.txt", "logs/upgrade.log", "notes/a.txt", "games/scores/a.sco", "games/saves/a.sus",
+        "games/options/spike.cfg", "games/data/cart/name.json", "sound/Car.cfg", "stations.dat", "keyremap.kmf",
+        "bt_last.dat", "most-recent.bmark", "video/resume-00000001.dat", "cue/a.cue",
     ]
 
     func testTheOwnersFilesWin() throws {
@@ -157,7 +166,7 @@ final class FirmwareInstallPlanTests: XCTestCase {
         let theirs = [
             "tagnavi.config", "trim.config", "default-config.cfg", "themes/scrim.cfg", "themes/sub/a.usercfg",
             "wps/a.preferences", "fonts/config.cfg", "docs/sound-dock.cfg", "sound-dock.txt", "games/spike.pbg",
-            "langs/english.lng", "eqs.txt",
+            "langs/english.lng", "eqs.txt", "sound.cfg", "docs/stations.dat", "games/data.txt",
         ]
         let made = try Make.planned(Dictionary(uniqueKeysWithValues: theirs.map { ($0, "owner") }),
                                     package: Dictionary(uniqueKeysWithValues: theirs.map { ($0, "brought") }))
@@ -251,6 +260,23 @@ final class FirmwareInstallPlanTests: XCTestCase {
         }
     }
 
+    /// A theme's zip brings its own look, not a newer version of another.
+    func testAThemeDoesNotReplaceAnotherThemeOfTheOwners() throws {
+        let jive = try Make.theme("jive", ["themes/Jive.cfg": "newest jive", "themes/mine.cfg": "brought",
+                                           "themes/extra.cfg": "brought"])
+        let made = try Make.planned(["themes/Mine.cfg": "owner", "themes/jive.cfg": "old"], themes: [jive])
+        XCTAssertEqual(try made.text("themes/Mine.cfg"), "owner")
+        XCTAssertEqual(try made.text("themes/jive.cfg"), "newest jive")
+        XCTAssertEqual(try made.text("themes/extra.cfg"), "brought")
+
+        // Ticked as well, it gets its newest version from its own zip, in either order.
+        let mine = try Make.theme("mine")
+        for themes in [[jive, mine], [mine, jive]] {
+            let both = try Make.planned(["themes/Mine.cfg": "owner"], themes: themes)
+            XCTAssertEqual(try both.text("themes/Mine.cfg"), "theme's own mine")
+        }
+    }
+
     // MARK: - The files the settings and the theme name
 
     func testAFileTheSettingsOrTheThemeNameMustNotBeLost() throws {
@@ -274,6 +300,9 @@ final class FirmwareInstallPlanTests: XCTestCase {
             "config.cfg": "# font: /.rockbox/tools/a.fnt\nwps: /Music/a.wps\n", "tools/a.fnt": "a",
             "themes/unused.cfg": "font: /.rockbox/tools/a.fnt\n",
         ]))
+        // A folder counts too, as long as the new one has it.
+        XCTAssertNoThrow(try Make.planned(["config.cfg": "icons: /.rockbox/icons/jive\n", "icons/jive/a.bmp": "a"]))
+        assertLost("tools/icons", ["config.cfg": "icons: /.rockbox/tools/icons\n", "tools/icons/a.bmp": "a"])
         XCTAssertEqual(FirmwarePlanError.themeFileLost("tools/a.fnt").errorDescription,
                        "The update would lose tools/a.fnt, which your settings or theme use. "
                        + "Choose another theme on the iPod, then try again.")
@@ -363,6 +392,11 @@ final class FirmwareInstallPlanTests: XCTestCase {
                                                   .old("rockbox.ipod"), .old("tools/a")])
         XCTAssertEqual(plan.folders, ["codecs", "eqs", "tools"])
         XCTAssertEqual(plan.addedDefaults, [])
+        XCTAssertEqual(plan.notes, [])
+
+        // Two files FAT holds apart are both put back, though we compare them as one.
+        let both = FirmwareInstallPlan.copy(Make.tree(["k\u{131}r.txt": Data(), "kir.txt": Data()]))
+        XCTAssertEqual(Set(both.items.map(\.path)), ["k\u{131}r.txt", "kir.txt", "database.ignore"])
     }
 
     func testTheRoomItNeeds() throws {
@@ -469,6 +503,7 @@ final class FirmwareInstallPlanTests: XCTestCase {
             "sound-bluetooth.cfg": "bluetooth", "library/format.dat": "LYOT",
             "library/user/playback.log": "plays", "logs/upgrade.log": "log",
             "games/scores/f7.sco": "score", "games/saves/f7.sus": "save", ".DS_Store": "finder",
+            "sound/Car.cfg": "profile", "stations.dat": "stations", "games/options/f7.cfg": "options",
         ]
         let config = "volume: -47\ntheme: /.rockbox/themes/jive.cfg\nwps: /.rockbox/wps/jive.wps\n"
         var files = mine
@@ -481,7 +516,7 @@ final class FirmwareInstallPlanTests: XCTestCase {
         let made = try Make.planned(old, package: [
             "themes/scrim.cfg": "new scrim", "themes/scrim.preferences": "new", "themes/scrim_p.preferences": "new",
             "tagnavi.config": "new tagnavi", "games/spike.pbg": "new game", "default-config.cfg": "defaults",
-            "database.ignore": "",
+            "database.ignore": "", "sound/Car.cfg": "new", "stations.dat": "new",
         ], packageFolders: ["eqs", "backdrops"])
 
         for (path, content) in mine {

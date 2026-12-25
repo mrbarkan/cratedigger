@@ -42,8 +42,23 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Which install a copy is of. Two installs can be the same build, so its
+    /// receipt's ID tells; one without a receipt has only its `rockbox.ipod`.
+    public struct Install: Hashable, Sendable {
+        public let installID: UUID?
+        public let imageSHA256: String
+
+        public init(installID: UUID?, imageSHA256: String) {
+            self.installID = installID
+            self.imageSHA256 = imageSHA256.lowercased()
+        }
+    }
+
     /// What is noted beside a copy (`copy.json`).
     public struct Info: Codable, Equatable, Sendable {
+        /// The name the copy was given. A folder with another one was
+        /// duplicated or renamed by somebody, so it is no longer ours.
+        public let folderName: String
         public let volumeUUID, deviceName, title: String
         public let sourceID, build, buildDay: String?
         public let installID: UUID?
@@ -60,12 +75,14 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
     public let info: Info
 
     public var id: URL { folder }
+    public var install: Install { Install(installID: info.installID, imageSHA256: info.imageSHA256) }
     public var firmwareFolder: URL { folder.appendingPathComponent(".rockbox", isDirectory: true) }
 }
 
 /// The copies of firmware folders on this Mac. A folder is one of them only
 /// with our `copy.json`, which it gets after every file was read back and
-/// compared; anything else in the store is never listed and never removed.
+/// compared, and under the name noted there. Anything else in the store, a copy
+/// the owner duplicated or renamed among it, is never listed and never removed.
 public final class FirmwareCopyStore: Sendable {
     private static let infoName = "copy.json"
     /// In a `….part` folder, so that only our own unfinished copies are removed.
@@ -81,14 +98,9 @@ public final class FirmwareCopyStore: Sendable {
 
     /// Newest first.
     public func copies(volumeUUID: String) -> [FirmwareCopy] {
-        let found = folders().compactMap { folder -> FirmwareCopy? in
-            guard folder.pathExtension != Self.unfinished,
-                  let data = try? Data(contentsOf: folder.appendingPathComponent(Self.infoName)),
-                  let info = try? JSONDecoder().decode(FirmwareCopy.Info.self, from: data),
-                  info.volumeUUID == volumeUUID
-            else { return nil }
-            return FirmwareCopy(folder: folder, info: info)
-        }
+        let found = folders().compactMap { folder in
+            info(of: folder).map { FirmwareCopy(folder: folder, info: $0) }
+        }.filter { $0.info.volumeUUID == volumeUUID }
         return found.sorted {
             ($0.info.createdAt, $0.folder.lastPathComponent) > ($1.info.createdAt, $1.folder.lastPathComponent)
         }
@@ -135,7 +147,7 @@ public final class FirmwareCopyStore: Sendable {
             let tree = FirmwareTree(files: files, folders: listed.folders)
             let image = tree.files.first { FirmwareTree.key($0.path) == "rockbox.ipod" }
             let info = FirmwareCopy.Info(
-                volumeUUID: about.volumeUUID, deviceName: about.deviceName, title: about.title,
+                folderName: name, volumeUUID: about.volumeUUID, deviceName: about.deviceName, title: about.title,
                 sourceID: about.sourceID, build: about.build, buildDay: about.buildDay,
                 installID: about.installID, imageSHA256: image?.sha256 ?? "", createdAt: now,
                 isFirst: isFirst, tree: tree)
@@ -166,39 +178,59 @@ public final class FirmwareCopyStore: Sendable {
     }
 
     /// What may go now. For each iPod the very first copy stays, the newest
-    /// copy of every install still on it (`stillThere`: the hashes of their
-    /// `rockbox.ipod`), and the two newest besides; one in use never goes.
-    public static func removable(_ copies: [FirmwareCopy], stillThere: Set<String>,
+    /// copy of every install still on it, and the two newest besides; one in
+    /// use never goes. `stillThere` names each install on the iPod, also when
+    /// two of them are the same: nothing tells whose their copies are, so all
+    /// of those stay.
+    public static func removable(_ copies: [FirmwareCopy], stillThere: [FirmwareCopy.Install],
                                  inUse: Set<URL>) -> [FirmwareCopy] {
         let used = Set(inUse.map(\.standardizedFileURL.path))
+        let installs = Dictionary(stillThere.map { ($0, 1) }, uniquingKeysWith: +)
         return Dictionary(grouping: copies, by: \.info.volumeUUID).values.flatMap { ofOneIPod in
-            var parked: Set<String> = []
+            var copied: Set<FirmwareCopy.Install> = []
             let rest = ofOneIPod.sorted { $0.info.createdAt > $1.info.createdAt }.filter { copy in
-                let isNewestOfAnInstall = stillThere.contains(copy.info.imageSHA256)
-                    && parked.insert(copy.info.imageSHA256).inserted
-                return !copy.info.isFirst && !isNewestOfAnInstall
+                let count = installs[copy.install] ?? 0
+                let isNewest = copied.insert(copy.install).inserted
+                return !copy.info.isFirst && !(count == 1 && isNewest) && count < 2
             }
             return rest.dropFirst(2).filter { !used.contains($0.folder.standardizedFileURL.path) }
         }
     }
 
+    /// The copy becomes an unfinished one first, so that the next `makeCopy`
+    /// finishes a removal that was cut off.
     public func remove(_ copy: FirmwareCopy) throws {
-        let info = copy.folder.appendingPathComponent(Self.infoName)
-        guard FileManager.default.fileExists(atPath: info.path) else {
-            throw FirmwareCopyError.notOurs(copy.folder.lastPathComponent)
-        }
-        try discard(copy.folder)
+        let name = copy.folder.lastPathComponent
+        guard info(of: copy.folder) != nil else { throw FirmwareCopyError.notOurs(name) }
+        let part = root.appendingPathComponent("\(name).\(Self.unfinished)", isDirectory: true)
+        try save(Data("{}".utf8), to: copy.folder.appendingPathComponent(Self.marker))
+        try FileManager.default.moveItem(at: copy.folder, to: part)
+        try discard(part)
     }
 
     // MARK: - Private, all of it on the Mac
 
-    /// The folders directly in the store; a link is not one.
+    /// The folders directly in the store.
     private func folders() -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        return names.map { root.appendingPathComponent($0, isDirectory: true) }.filter {
-            let attributes = try? FileManager.default.attributesOfItem(atPath: $0.path)
-            return attributes?[.type] as? FileAttributeType == .typeDirectory
-        }
+        return names.map { root.appendingPathComponent($0, isDirectory: true) }.filter(isInStore)
+    }
+
+    /// A folder directly in the store; a link is not one.
+    private func isInStore(_ folder: URL) -> Bool {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: folder.path)
+        return attributes?[.type] as? FileAttributeType == .typeDirectory
+            && folder.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path
+    }
+
+    /// What is noted about a folder, when it is one of our copies.
+    private func info(of folder: URL) -> FirmwareCopy.Info? {
+        guard isInStore(folder),
+              let data = try? Data(contentsOf: folder.appendingPathComponent(Self.infoName)),
+              let info = try? JSONDecoder().decode(FirmwareCopy.Info.self, from: data),
+              info.folderName == folder.lastPathComponent
+        else { return nil }
+        return info
     }
 
     /// `<device> <title> <build day> <now>`, and a number when that is taken.
@@ -261,9 +293,12 @@ public final class FirmwareCopyStore: Sendable {
     }
 
     /// The only removal of a folder here, and only of one directly in the store.
+    /// Its marker goes last: without it the rest would be nobody's.
     private func discard(_ folder: URL) throws {
-        guard folder.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path
-        else { throw FirmwareCopyError.notOurs(folder.lastPathComponent) }
+        guard isInStore(folder) else { throw FirmwareCopyError.notOurs(folder.lastPathComponent) }
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name != Self.marker {
+            try FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
         try FileManager.default.removeItem(at: folder)
     }
 }

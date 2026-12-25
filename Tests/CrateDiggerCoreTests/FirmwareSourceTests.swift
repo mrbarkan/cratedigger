@@ -17,4 +17,15 @@ final class FirmwareSourceTests: XCTestCase {
         XCTAssertEqual(FirmwareCatalogue.source(id: "podbox")?.assetNames["ipodvideo"],
                        ["rockbox-ipodvideo-5g-no-tools.zip", "rockbox-ipodvideo-5g.zip"])
     }
+
+    func testAFolderWithToolsGetsTheZipWithTools() throws {
+        let source = FirmwareFixtures.source("podbox").preferringTools
+        XCTAssertEqual(source.assetNames["ipodvideo"],
+                       ["rockbox-ipodvideo-5g.zip", "rockbox-ipodvideo-5g-no-tools.zip"])
+        let release = try FirmwareRelease.parse(FirmwareFixtures.releaseJSON("podbox"), source: source,
+                                                target: "ipodvideo")
+        XCTAssertEqual(release.assetName, "rockbox-ipodvideo-5g.zip")
+        XCTAssertEqual(FirmwareFixtures.source("rockpod").preferringTools.assetNames,
+                       FirmwareFixtures.source("rockpod").assetNames)
+    }
 }

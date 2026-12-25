@@ -77,6 +77,8 @@ public struct FirmwareInstallPlan: Sendable {
     /// Empty ones too.
     public let folders: [String]
     public let addedDefaults: [ChangedDefault]
+    /// What the owner is told when it is done.
+    public let notes: [String]
 
     private static let ignoreMarker = "database.ignore"
     /// Both are read by the player, which at its start takes a `.new` one for
@@ -126,8 +128,16 @@ public struct FirmwareInstallPlan: Sendable {
             if isThemeFile(key, ".preferences"), oldKeys.contains(key + ".new") { return true }
             return isOwners(key) && oldKeys.contains(key)
         }
+        /// A theme's zip brings the newest version of that one theme, not of
+        /// another the owner has.
+        func isAnotherTheme(_ path: String, than theme: FirmwareTheme) -> Bool {
+            let key = FirmwareTree.key(path)
+            return isThemeFile(key, ".cfg") && oldKeys.contains(key)
+                && key != FirmwareTree.key("themes/\(theme.name).cfg")
+        }
         for (themeIndex, theme) in themes.enumerated() {
-            for (fileIndex, file) in theme.files.enumerated() where !isKeptFromTheOwner(file.path) {
+            for (fileIndex, file) in theme.files.enumerated()
+            where !isKeptFromTheOwner(file.path) && !isAnotherTheme(file.path, than: theme) {
                 try builder.add(file.path, size: Int64(file.entry.size), origin: .theme(themeIndex, fileIndex))
             }
         }
@@ -156,7 +166,13 @@ public struct FirmwareInstallPlan: Sendable {
                                        origin: .text(changed.config))
             added.formUnion(changed.added.map(\.setting))
         }
-        return builder.plan(addedDefaults: due.filter { added.contains($0.setting) })
+        // `FirmwareSource.preferringTools` asks for a package that has them.
+        func isTool(_ path: String) -> Bool { FirmwareTree.key(path).hasPrefix("tools/") }
+        let losesTools = old.files.contains { isTool($0.path) } && !package.files.contains { isTool($0.path) }
+        return builder.plan(
+            addedDefaults: due.filter { added.contains($0.setting) },
+            notes: losesTools ? ["This firmware comes without the tools folder, so yours stays "
+                                 + "with the previous one."] : [])
     }
 
     /// Put Back a Copy: the folder as it was, without its receipt, which the
@@ -169,7 +185,7 @@ public struct FirmwareInstallPlan: Sendable {
             items.append(Item(path: ignoreMarker, size: 0, origin: .text(Data())))
         }
         return FirmwareInstallPlan(items: items.sorted { FirmwareTree.key($0.path) < FirmwareTree.key($1.path) },
-                                   folders: tree.folders, addedDefaults: [])
+                                   folders: tree.folders, addedDefaults: [], notes: [])
     }
 
     /// As `FirmwareTree.room`.
@@ -180,14 +196,17 @@ public struct FirmwareInstallPlan: Sendable {
     // MARK: - Whose a file is
 
     /// Whether the file of this key holds the owner's choices: settings, sound,
-    /// menus, theme options, library, plays and scores.
+    /// menus, theme options, library, plays, stations, bookmarks and what games
+    /// keep. These are the places PodBox writes to.
     static func isOwners(_ key: String) -> Bool {
-        let folders = ["eqs/", "library/", "logs/", "notes/", "games/scores/", "games/saves/"]
+        let folders = ["eqs/", "sound/", "library/", "logs/", "notes/", "video/", "cue/",
+                       "games/scores/", "games/saves/", "games/options/", "games/data/"]
         if folders.contains(where: key.hasPrefix) { return true }
         if isThemeFile(key, ".usercfg") || isThemeFile(key, ".preferences") { return true }
         if key == "langs/overrides.cfg" { return true }
         guard !key.contains("/") else { return false }
-        let names = ["fixed.cfg", "tagnavi_user.config", "tagnavi_custom.config", "eq_fits.dat", "hearing.txt"]
+        let names = ["fixed.cfg", "tagnavi_user.config", "tagnavi_custom.config", "eq_fits.dat", "hearing.txt",
+                     "stations.dat", "keyremap.kmf", "bt_last.dat", "most-recent.bmark"]
         let starts = ["config.cfg", ".resume.cfg", ".playlist_control", "shortcuts"]
         return names.contains(key) || starts.contains(where: key.hasPrefix)
             || (key.hasPrefix("sound-") && key.hasSuffix(".cfg"))
@@ -269,10 +288,10 @@ public struct FirmwareInstallPlan: Sendable {
             items[key] = Item(path: items[key]?.path ?? spelled, size: size, origin: origin)
         }
 
-        func plan(addedDefaults: [ChangedDefault]) -> FirmwareInstallPlan {
+        func plan(addedDefaults: [ChangedDefault], notes: [String]) -> FirmwareInstallPlan {
             FirmwareInstallPlan(items: items.sorted { $0.key < $1.key }.map(\.value),
                                 folders: folders.sorted { $0.key < $1.key }.map(\.value),
-                                addedDefaults: addedDefaults)
+                                addedDefaults: addedDefaults, notes: notes)
         }
     }
 }

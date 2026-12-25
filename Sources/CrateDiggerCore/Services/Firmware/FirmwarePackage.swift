@@ -61,18 +61,23 @@ public struct FirmwarePackage: Sendable {
     public init(zip: FirmwareZip, target: String) throws {
         try Self.checkNames(zip.entries)
 
+        /// CrateDigger writes its own at that name, so a zip cannot bring one.
+        func isReceipt(_ inside: String) -> Bool {
+            inside.split(separator: "/").first.map { FirmwareTree.key(String($0)) } == FirmwareReceipt.fileName
+        }
         var files: [File] = []
         var leftOut: [String] = []
         let folders = zip.entries.filter { $0.isFolder && $0.path.hasPrefix(Self.folder) }
             .map { String($0.path.dropFirst(Self.folder.count).dropLast()) }
-            .filter { !$0.isEmpty }
+            .filter { !$0.isEmpty && !isReceipt($0) }
         for entry in zip.entries where !entry.isFolder {
             let name = entry.path.split(separator: "/").last.map { $0.lowercased() } ?? ""
             let isInFolder = entry.path.hasPrefix(Self.folder)
             if !isInFolder, name.hasPrefix("bootloader") { throw FirmwarePackageError.ownBootloader }
+            let inside = String(entry.path.dropFirst(Self.folder.count))
             // A "._" file is a Mac's own metadata, never part of a firmware.
-            if isInFolder, !name.hasPrefix("._") {
-                files.append(File(path: String(entry.path.dropFirst(Self.folder.count)), entry: entry))
+            if isInFolder, !name.hasPrefix("._"), !isReceipt(inside) {
+                files.append(File(path: inside, entry: entry))
             } else {
                 leftOut.append(entry.path)
             }

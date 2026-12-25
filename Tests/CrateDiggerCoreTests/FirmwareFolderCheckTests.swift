@@ -89,6 +89,12 @@ final class FirmwareFolderCheckTests: XCTestCase {
         assert(.decoders)
     }
 
+    /// Read in pieces of 1 MB, and only the first begins with the header.
+    func testALargeDecoder() throws {
+        try add("codecs/flac.codec", FirmwareFixtures.codec() + Data(count: 3 << 20))
+        XCTAssertNoThrow(try check())
+    }
+
     func testAFileThatCannotBeReadIsNamed() throws {
         let locked = folder.appendingPathComponent("config.cfg")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)

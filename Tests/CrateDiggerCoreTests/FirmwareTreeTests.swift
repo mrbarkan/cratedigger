@@ -115,6 +115,37 @@ final class FirmwareTreeTests: XCTestCase {
         XCTAssertEqual(one.differences(from: other),
                        ["added", "changed", "emptied", "gone", "longer", "new", "unhashed"])
         XCTAssertEqual(tree([("a", 1, "aa")]).differences(from: tree([("a", 1, "aa")])), [])
+
+        // We compare names more loosely than FAT does. Files it holds apart
+        // are each compared with their own namesake.
+        let pair = tree([("k\u{131}r", 1, "aa"), ("kir", 1, "bb")], folders: ["s\u{131}r", "sir"])
+        XCTAssertEqual(pair.differences(from: pair), [])
+        XCTAssertEqual(tree([("k\u{131}r", 1, "aa"), ("kir", 1, "cc")], folders: ["s\u{131}r", "sir"])
+            .differences(from: pair), ["kir"])
+        XCTAssertEqual(tree([("k\u{131}r", 1, "cc"), ("kir", 1, "bb")], folders: ["s\u{131}r", "sir"])
+            .differences(from: pair), ["k\u{131}r"])
+        let single = tree([("k\u{131}r", 1, "aa")], folders: ["s\u{131}r"])
+        XCTAssertEqual(single.differences(from: pair), ["kir", "sir"])
+        XCTAssertEqual(pair.differences(from: single), ["kir", "sir"])
+    }
+
+    /// The disk may name two such files in another order the next time.
+    func testTheOrderOfTheListingDoesNotDependOnTheDisk() {
+        func tree(_ paths: [String]) -> FirmwareTree {
+            FirmwareTree(files: paths.map { .init(path: $0, size: 1, modified: Date(timeIntervalSince1970: 0)) },
+                         folders: paths.map { "in " + $0 })
+        }
+        XCTAssertTrue(tree(["k\u{131}r", "kir"]).hasSameListing(as: tree(["kir", "k\u{131}r"])))
+    }
+
+    /// As from an iPod pulled out while it is read.
+    func testAFileThatIsNotAsLongAsListedIsUnreadable() throws {
+        let (ipod, folder) = try ipodWithFirmware()
+        let tree = try FirmwareTree.read(folder: folder)
+        try ipod.addFile(".rockbox/config.cfg", Data("vol".utf8))
+        XCTAssertThrowsError(try tree.hashed(folder: folder, checkpoint: {})) {
+            XCTAssertEqual($0 as? FirmwareTreeError, .unreadable(["config.cfg"]))
+        }
     }
 
     func testRoomIsInWholeClusters() {

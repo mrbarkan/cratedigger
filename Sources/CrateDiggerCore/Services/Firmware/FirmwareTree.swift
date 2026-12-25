@@ -26,14 +26,15 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
         public var sha256: String?
     }
 
-    /// Sorted by key, as are the folders.
+    /// Sorted by key, as are the folders; two names FAT holds apart and our
+    /// key does not, such as "kır" and "kir", then by their letters.
     public let files: [File]
     /// Empty ones too.
     public let folders: [String]
 
     init(files: [File], folders: [String]) {
-        self.files = files.sorted { Self.key($0.path) < Self.key($1.path) }
-        self.folders = folders.sorted { Self.key($0) < Self.key($1) }
+        self.files = files.sorted { (Self.key($0.path), $0.path) < (Self.key($1.path), $1.path) }
+        self.folders = folders.sorted { (Self.key($0), $0) < (Self.key($1), $1) }
     }
 
     public var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -102,22 +103,38 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
     /// the two has, with names compared as FAT does. A file without a hash is
     /// not proven to be the same.
     public func differences(from other: FirmwareTree) -> [String] {
-        func byKey<T>(_ items: [T], _ path: (T) -> String) -> [String: T] {
-            Dictionary(items.map { (Self.key(path($0)), $0) }) { first, _ in first }
+        let (filePairs, onlyInOneFiles) = Self.paired(files, other.files, \.path)
+        let (_, onlyInOneFolders) = Self.paired(folders, other.folders, \.self)
+        let changed = filePairs.filter { file, match in
+            file.sha256 == nil || file.sha256 != match.sha256 || file.size != match.size
         }
-        let mine = byKey(files, \.path), theirs = byKey(other.files, \.path)
-        let myFolders = byKey(folders, \.self), theirFolders = byKey(other.folders, \.self)
-        var differing: [String: String] = [:]
-        for (key, file) in theirs where mine[key] == nil { differing[key] = file.path }
-        for (key, path) in theirFolders where myFolders[key] == nil { differing[key] = path }
-        for (key, path) in myFolders where theirFolders[key] == nil { differing[key] = path }
-        for (key, file) in mine {
-            if let match = theirs[key], match.size == file.size, file.sha256 != nil, match.sha256 == file.sha256 {
-                continue
+        // A set, since a name can be a file here and a folder there.
+        let differing = Set(changed.map(\.0.path) + onlyInOneFiles.map(\.path) + onlyInOneFolders)
+        return differing.sorted { (Self.key($0), $0) < (Self.key($1), $1) }
+    }
+
+    /// Each item of `mine` with the one of `theirs` that has its name, and the
+    /// items of both that have no such match. Where a key stands for more than
+    /// one name, the exact name decides, so that no item is passed over.
+    private static func paired<T>(_ mine: [T], _ theirs: [T],
+                                  _ path: (T) -> String) -> (pairs: [(T, T)], onlyInOne: [T]) {
+        let mineByKey = Dictionary(grouping: mine) { key(path($0)) }
+        var theirsByKey = Dictionary(grouping: theirs) { key(path($0)) }
+        var pairs: [(T, T)] = []
+        var onlyInOne: [T] = []
+        for (key, items) in mineByKey {
+            var candidates = theirsByKey.removeValue(forKey: key) ?? []
+            let isOneName = items.count == 1 && candidates.count == 1
+            for item in items {
+                if let index = candidates.firstIndex(where: { isOneName || path($0) == path(item) }) {
+                    pairs.append((item, candidates.remove(at: index)))
+                } else {
+                    onlyInOne.append(item)
+                }
             }
-            differing[key] = file.path
+            onlyInOne += candidates
         }
-        return differing.sorted { $0.key < $1.key }.map(\.value)
+        return (pairs, onlyInOne + theirsByKey.values.joined())
     }
 
     /// The same tree with every file read and hashed; `piece` sees the bytes

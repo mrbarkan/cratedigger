@@ -76,6 +76,7 @@ final class FirmwareCopyStoreTests: XCTestCase {
     func testWhatIsNotedAboutACopy() throws {
         let first = try make()
 
+        XCTAssertEqual(first.info.folderName, first.folder.lastPathComponent)
         XCTAssertEqual(first.info.volumeUUID, "UUID-1")
         XCTAssertEqual(first.info.title, "PodBox")
         XCTAssertEqual(first.info.sourceID, "podbox")
@@ -221,6 +222,64 @@ final class FirmwareCopyStoreTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: copy.folder.path))
     }
 
+    /// It carries our copy.json along, and still it is the owner's.
+    func testACopyTheOwnerDuplicatedOrRenamedIsTheirs() throws {
+        let copy = try make()
+        let duplicate = store.root.appendingPathComponent("KEEP THIS", isDirectory: true)
+        try FileManager.default.copyItem(at: copy.folder, to: duplicate)
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [copy])
+        XCTAssertThrowsError(try store.remove(FirmwareCopy(folder: duplicate, info: copy.info))) {
+            XCTAssertEqual($0 as? FirmwareCopyError, .notOurs("KEEP THIS"))
+        }
+
+        try FileManager.default.moveItem(at: copy.folder, to: store.root.appendingPathComponent("Mine"))
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [])
+        try make(at: noon.addingTimeInterval(60))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: duplicate.appendingPathComponent(".rockbox").path))
+    }
+
+    func testALinkInTheStoreIsNotACopy() throws {
+        let copy = try make()
+        let elsewhere = base.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.moveItem(at: copy.folder, to: elsewhere)
+        try FileManager.default.createSymbolicLink(at: copy.folder, withDestinationURL: elsewhere)
+
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [])
+        XCTAssertThrowsError(try store.remove(copy))
+        XCTAssertNil(store.problems(in: FirmwareCopy(folder: elsewhere, info: copy.info)))
+    }
+
+    func testAnUnfinishedFolderThatIsNotOursKeepsItsName() throws {
+        let first = try make()
+        try store.remove(first)
+        let theirs = store.root.appendingPathComponent(first.folder.lastPathComponent + ".part", isDirectory: true)
+        try FileManager.default.createDirectory(at: theirs, withIntermediateDirectories: true)
+        try Data("theirs".utf8).write(to: theirs.appendingPathComponent("a"))
+
+        let copy = try make()
+
+        XCTAssertEqual(copy.folder.lastPathComponent, first.folder.lastPathComponent + " 2")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: theirs.path), ["a"])
+    }
+
+    func testARemovalThatWasCutOffIsFinishedByTheNextCopy() throws {
+        let copy = try make()
+        let part = store.root.appendingPathComponent(copy.folder.lastPathComponent + ".part", isDirectory: true)
+        func lock(_ folder: URL, _ mode: Int) throws {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: folder.path)
+        }
+        // A folder that will not go stops the removal halfway.
+        try lock(copy.firmwareFolder.appendingPathComponent("library/user"), 0o555)
+        XCTAssertThrowsError(try store.remove(copy))
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [])
+        XCTAssertEqual(namesInStore(), [part.lastPathComponent])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: part.appendingPathComponent("part.json").path))
+
+        try lock(part.appendingPathComponent(".rockbox/library/user"), 0o755)
+        let next = try make(at: noon.addingTimeInterval(60))
+        XCTAssertEqual(namesInStore(), [next.folder.lastPathComponent])
+    }
+
     func testProblemsNamesAChangedAMissingAndAnExtraFile() throws {
         let copy = try make()
         XCTAssertNil(store.problems(in: copy))
@@ -235,16 +294,19 @@ final class FirmwareCopyStoreTests: XCTestCase {
         XCTAssertEqual(store.problems(in: copy), [".rockbox"])
     }
 
+    private func copy(_ name: String, day: Int, image: String, install: UUID? = nil, volume: String = "UUID-1",
+                      isFirst: Bool = false) -> FirmwareCopy {
+        FirmwareCopy(
+            folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true),
+            info: .init(folderName: name, volumeUUID: volume, deviceName: "IPOD", title: "PodBox",
+                        sourceID: "podbox", build: nil, buildDay: nil, installID: install, imageSHA256: image,
+                        createdAt: noon.addingTimeInterval(Double(day) * 86_400), isFirst: isFirst,
+                        tree: FirmwareTree(files: [], folders: [])))
+    }
+
+    private func names(_ copies: [FirmwareCopy]) -> [String] { copies.map(\.folder.lastPathComponent).sorted() }
+
     func testWhatMayBeRemoved() {
-        func copy(_ name: String, day: Int, image: String, volume: String = "UUID-1",
-                  isFirst: Bool = false) -> FirmwareCopy {
-            FirmwareCopy(
-                folder: URL(fileURLWithPath: "/copies/\(name)", isDirectory: true),
-                info: .init(volumeUUID: volume, deviceName: "IPOD", title: "PodBox", sourceID: "podbox",
-                            build: nil, buildDay: nil, installID: nil, imageSHA256: image,
-                            createdAt: noon.addingTimeInterval(Double(day) * 86_400), isFirst: isFirst,
-                            tree: FirmwareTree(files: [], folders: [])))
-        }
         let copies = [
             copy("first", day: 1, image: "a", isFirst: true),
             copy("parked-older", day: 2, image: "parked"),
@@ -257,14 +319,37 @@ final class FirmwareCopyStoreTests: XCTestCase {
             copy("other-first", day: 1, image: "g", volume: "UUID-2", isFirst: true),
             copy("other-old", day: 2, image: "h", volume: "UUID-2"),
         ]
-        func names(_ copies: [FirmwareCopy]) -> [String] { copies.map(\.folder.lastPathComponent).sorted() }
 
         let removable = FirmwareCopyStore.removable(
-            copies.shuffled(), stillThere: ["parked"],
+            copies.shuffled(), stillThere: [.init(installID: nil, imageSHA256: "PARKED")],
             inUse: [URL(fileURLWithPath: "/copies/being-put-back", isDirectory: true)])
 
         XCTAssertEqual(names(removable), ["old", "older", "parked-older"])
         XCTAssertEqual(FirmwareCopyStore.removable([], stillThere: [], inUse: []), [])
         XCTAssertEqual(names(FirmwareCopyStore.removable(Array(copies.prefix(3)), stillThere: [], inUse: [])), [])
+    }
+
+    /// Put Back a Copy leaves two installs of one build on the iPod.
+    func testTwoInstallsOfOneBuildEachKeepTheirNewestCopy() {
+        let parked = UUID(), live = UUID()
+        let copies = [
+            copy("first", day: 1, image: "nov", isFirst: true),
+            copy("parked", day: 2, image: "dec", install: parked),
+            copy("live 1", day: 3, image: "dec", install: live),
+            copy("live 2", day: 4, image: "dec", install: live),
+            copy("live 3", day: 5, image: "dec", install: live),
+            copy("live 4", day: 6, image: "dec", install: live),
+        ]
+        XCTAssertEqual(names(FirmwareCopyStore.removable(
+            copies, stillThere: [.init(installID: parked, imageSHA256: "dec"),
+                                 .init(installID: live, imageSHA256: "dec")], inUse: [])), ["live 1"])
+
+        // Without a receipt nothing tells the two apart, so no copy of either goes.
+        let unknown = copies.map { copy($0.info.folderName, day: Int($0.info.createdAt.timeIntervalSince(noon) / 86_400),
+                                        image: $0.info.imageSHA256, isFirst: $0.info.isFirst) }
+        let build = FirmwareCopy.Install(installID: nil, imageSHA256: "dec")
+        XCTAssertEqual(names(FirmwareCopyStore.removable(unknown, stillThere: [build, build], inUse: [])), [])
+        XCTAssertEqual(names(FirmwareCopyStore.removable(unknown, stillThere: [build], inUse: [])),
+                       ["live 1", "parked"])
     }
 }

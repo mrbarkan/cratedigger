@@ -20,7 +20,7 @@ public struct FirmwareSource: Identifiable, Sendable {
     public let flavour: RockboxFlavour
     public let buildMark: BuildMark
     /// `rockbox-info.txt` target to the release's file names, best first.
-    public let assetNames: [String: [String]]
+    public private(set) var assetNames: [String: [String]]
     public let homepage: URL
     /// How this firmware finds the music on the iPod.
     public let musicNote: String
@@ -48,6 +48,17 @@ public struct FirmwareSource: Identifiable, Sendable {
         self.notesStart = notesStart
         self.changedDefaults = changedDefaults
         self.themeRepository = themeRepository
+    }
+
+    /// For a folder that has `tools/`, which an update takes from the package
+    /// alone: the zips that have them come first.
+    public var preferringTools: FirmwareSource {
+        var source = self
+        source.assetNames = assetNames.mapValues { names in
+            func lacksTools(_ name: String) -> Bool { name.contains("-no-tools") }
+            return names.filter { !lacksTools($0) } + names.filter(lacksTools)
+        }
+        return source
     }
 }
 

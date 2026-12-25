@@ -50,6 +50,19 @@ final class FirmwarePackageTests: XCTestCase {
         XCTAssertEqual(package.files.count, 7)
     }
 
+    /// `cratedigger.json` is CrateDigger's own note, so a zip cannot bring one.
+    func testAReceiptInTheZipIsLeftOut() throws {
+        let file = try open(good + [.init(".rockbox/CrateDigger.json", "{}")])
+        XCTAssertEqual(file.leftOut, [".rockbox/CrateDigger.json"])
+        XCTAssertEqual(file.files.count, 7)
+
+        let folder = try open(good + [.init(".rockbox/cratedigger.json/"), .init(".rockbox/cratedigger.json/a", "a"),
+                                      .init(".rockbox/docs/cratedigger.json", "{}")])
+        XCTAssertEqual(folder.leftOut, [".rockbox/cratedigger.json/a"])
+        XCTAssertEqual(folder.folders, [])
+        XCTAssertEqual(folder.files.last?.path, "docs/cratedigger.json")
+    }
+
     func testDecodersElsewhereAndTwinsAreIgnored() throws {
         XCTAssertNoThrow(try open(good + [
             .init(".rockbox/tools/codecs/x.codec", codec(loadAddress: 1)),
