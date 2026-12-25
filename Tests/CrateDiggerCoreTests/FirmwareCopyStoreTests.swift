@@ -40,6 +40,35 @@ final class FirmwareCopyStoreTests: XCTestCase {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Show in Finder leaves one in the copy, or in any folder of it.
+    func testAFileOfFindersIsNoDifference() throws {
+        let copy = try make()
+        for name in [".DS_Store", "codecs/.DS_Store"] {
+            try Data("Finder".utf8).write(to: copy.firmwareFolder.appendingPathComponent(name))
+        }
+        XCTAssertNil(store.problems(in: copy))
+        try Data().write(to: copy.firmwareFolder.appendingPathComponent("codecs/other"))
+        XCTAssertEqual(store.problems(in: copy), ["codecs/other"])
+    }
+
+    /// One that was on the iPod is a file like any other.
+    func testAFileOfFindersThatWasCopiedCounts() throws {
+        try ipod.addFile(".rockbox/.DS_Store", Data("iPod".utf8))
+        let copy = try make()
+        try Data("Mac".utf8).write(to: copy.firmwareFolder.appendingPathComponent(".DS_Store"))
+        XCTAssertEqual(store.problems(in: copy), [".DS_Store"])
+    }
+
+    func testTheNameItWasParkedUnderIsNoted() throws {
+        let copy = try make()
+        XCTAssertNil(copy.info.parkedAs)
+        try store.note(copy, parkedAs: ".rockbox-cd-podbox-20261113")
+        let read = try XCTUnwrap(store.copies(volumeUUID: "UUID-1").first)
+        XCTAssertEqual(read.info.parkedAs, ".rockbox-cd-podbox-20261113")
+        XCTAssertEqual(read.info.tree, copy.info.tree)
+        XCTAssertNil(store.problems(in: read))
+    }
+
     func testACopyIsByteForByteWithItsDates() throws {
         try ipod.addFile(".rockbox/._config.cfg", FakeIPod.appleDoubleBytes())
         try ipod.addFile(".rockbox/fonts/big.fnt", Data((0..<(3 << 20)).map { UInt8($0 % 251) }))

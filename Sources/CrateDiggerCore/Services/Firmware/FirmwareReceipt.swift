@@ -4,7 +4,8 @@ import Foundation
 /// What CrateDigger notes inside a firmware folder it built
 /// (`cratedigger.json`). The disk decides, not the Mac's memory.
 public struct FirmwareReceipt: Codable, Equatable, Sendable {
-    /// One file the packages brought.
+    /// One file the packages brought. For a copy put back of a build whose
+    /// package is not known, `rockbox.ipod` and the decoders.
     public struct File: Codable, Equatable, Sendable {
         public let path: String
         public let size: Int
@@ -22,15 +23,19 @@ public struct FirmwareReceipt: Codable, Equatable, Sendable {
     private static let imageCap = 32 * 1024 * 1024
 
     public let installID: UUID
-    public let sourceID, build: String
+    /// nil in a copy put back of a build CrateDigger does not know.
+    public let sourceID, build: String?
+    /// nil when the package is not known.
     public let packageSHA256: String?
     /// Of the `rockbox.ipod` this receipt was written beside.
     public let imageSHA256: String
+    /// The install this one took the place of, which Go Back returns to: its
+    /// receipt's ID or, when that had none, the hash of its `rockbox.ipod`.
     public let builtFrom: UUID?
     public let builtFromImageSHA256: String?
     public let files: [File]
 
-    public init(installID: UUID, sourceID: String, build: String, packageSHA256: String?, imageSHA256: String,
+    public init(installID: UUID, sourceID: String?, build: String?, packageSHA256: String?, imageSHA256: String,
                 builtFrom: UUID?, builtFromImageSHA256: String?, files: [File]) {
         self.installID = installID
         self.sourceID = sourceID

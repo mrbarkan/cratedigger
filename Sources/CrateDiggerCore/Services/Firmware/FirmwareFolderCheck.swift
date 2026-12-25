@@ -45,8 +45,6 @@ public struct FirmwareFolderCheck: Sendable {
     /// A receipt or a copy on the Mac says what the folder should hold.
     public let isProven: Bool
 
-    private static let image = "rockbox.ipod"
-
     /// The checks for a folder that is about to go live, with every file read
     /// once. `copy` is the one made when the folder was parked, when this Mac
     /// has it: then everything in the folder must be as it was.
@@ -59,7 +57,7 @@ public struct FirmwareFolderCheck: Sendable {
             tree = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
                 .hashed(folder: folder, checkpoint: checkpoint) { file, piece in
                     let key = FirmwareTree.key(file.path)
-                    if key == image {
+                    if key == FirmwareTree.image {
                         imageData.append(piece)
                     } else if key == "rockbox-info.txt" {
                         info.append(piece)
@@ -72,19 +70,19 @@ public struct FirmwareFolderCheck: Sendable {
         }
 
         let files = Dictionary(tree.files.map { (FirmwareTree.key($0.path), $0) }) { first, _ in first }
-        guard files[image] != nil else { throw FirmwareFolderProblem.noImage }
+        guard files[FirmwareTree.image] != nil else { throw FirmwareFolderProblem.noImage }
         // The model first: another model's image is also not this one's.
         let found = DeviceFirmwareProbe.buildInfo(rockboxInfo: String(decoding: info, as: UTF8.self)).target
         guard found == target else { throw FirmwareFolderProblem.otherModel(found ?? "") }
         guard RockboxImage.isIntact(imageData, target: target) else { throw FirmwareFolderProblem.damagedImage }
 
-        let decoders = files.keys.filter { $0 != image && FirmwareUpdateCheck.isCompared($0) }
+        let decoders = files.keys.filter { $0 != FirmwareTree.image && FirmwareUpdateCheck.isCompared($0) }
         let headers = decoders.compactMap { heads[$0].flatMap(RockboxCodecHeader.init) }
         guard FirmwarePackage.neededDecoders.allSatisfy(decoders.contains),
               headers.count == decoders.count, Set(headers).count == 1
         else { throw FirmwareFolderProblem.decoders }
 
-        let receipt = FirmwareReceipt.read(inFolder: folder) { files[image]?.sha256 }
+        let receipt = FirmwareReceipt.read(inFolder: folder) { files[FirmwareTree.image]?.sha256 }
         var changed: [String] = []
         if let receipt {
             var wrong: [String] = []
@@ -102,7 +100,11 @@ public struct FirmwareFolderCheck: Sendable {
             guard wrong.isEmpty else { throw FirmwareFolderProblem.differsFromReceipt(wrong.sorted()) }
         }
         if let copy {
-            let differences = tree.differences(from: copy.info.tree)
+            // The installer adds a missing `database.ignore` itself, before the
+            // folder goes live, and may be stopped right after.
+            let differences = tree.ignoring(besides: copy.info.tree) {
+                FirmwareTree.isFinderFile($0) || $0 == FirmwareInstallPlan.ignoreMarker
+            }.differences(from: copy.info.tree)
             guard differences.isEmpty else { throw FirmwareFolderProblem.differsFromCopy(differences) }
         }
         return FirmwareFolderCheck(tree: tree, changedPackageFiles: changed.sorted(),

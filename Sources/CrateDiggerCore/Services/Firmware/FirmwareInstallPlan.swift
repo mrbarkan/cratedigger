@@ -80,7 +80,7 @@ public struct FirmwareInstallPlan: Sendable {
     /// What the owner is told when it is done.
     public let notes: [String]
 
-    private static let ignoreMarker = "database.ignore"
+    static let ignoreMarker = "database.ignore"
     /// Both are read by the player, which at its start takes a `.new` one for
     /// its settings.
     private static let settingsFiles = ["config.cfg", "config.cfg.new"]
@@ -251,11 +251,7 @@ public struct FirmwareInstallPlan: Sendable {
 
     /// "2026-11-13", from the old folder's `rockbox-info.txt`.
     private static func buildDay(_ rockboxInfo: Data) -> String? {
-        let text = String(decoding: rockboxInfo, as: UTF8.self)
-        guard let date = DeviceFirmwareProbe.buildInfo(rockboxInfo: text).buildDate,
-              let year = date.year, let month = date.month, let day = date.day
-        else { return nil }
-        return String(format: "%04d-%02d-%02d", year, month, day)
+        DeviceFirmwareProbe.buildInfo(rockboxInfo: String(decoding: rockboxInfo, as: UTF8.self)).buildDay
     }
 
     /// Files and folders by name as FAT compares it. The first spelling of a
@@ -324,11 +320,11 @@ public enum FirmwareUpdateNotes {
     }
 
     /// The firmware's own files that were changed since CrateDigger installed
-    /// them and that the update replaces. nil: there is no receipt, so it
-    /// cannot be told.
+    /// them and that the update replaces. nil: it cannot be told, for want of a
+    /// receipt that lists what the package brought.
     public static func editedFiles(old: FirmwareTree, receipt: FirmwareReceipt?,
                                    package: FirmwarePackage) -> [String]? {
-        guard let receipt else { return nil }
+        guard let receipt, receipt.packageSHA256 != nil else { return nil }
         let installed = Dictionary(receipt.files.map { (FirmwareTree.key($0.path), $0.sha256.lowercased()) }) {
             first, _ in first
         }

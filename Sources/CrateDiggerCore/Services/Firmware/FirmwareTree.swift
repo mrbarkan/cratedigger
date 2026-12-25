@@ -113,6 +113,22 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
         return differing.sorted { (Self.key($0), $0) < (Self.key($1), $1) }
     }
 
+    /// Without the files that `isExtra` says, by key, and that `list` does not
+    /// have: what may turn up in a folder without anyone having changed it.
+    func ignoring(besides list: FirmwareTree, _ isExtra: (String) -> Bool) -> FirmwareTree {
+        let listed = Set(list.files.map { Self.key($0.path) })
+        return FirmwareTree(files: files.filter { file in
+            let key = Self.key(file.path)
+            return listed.contains(key) || !isExtra(key)
+        }, folders: folders)
+    }
+
+    /// Finder leaves a `.DS_Store` in any folder it shows, a copy on the Mac
+    /// opened with Show in Finder among them.
+    static func isFinderFile(_ key: String) -> Bool {
+        key == ".ds_store" || key.hasSuffix("/.ds_store")
+    }
+
     /// Each item of `mine` with the one of `theirs` that has its name, and the
     /// items of both that have no such match. Where a key stands for more than
     /// one name, the exact name decides, so that no item is passed over.
@@ -182,6 +198,9 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
             return (hasher.finalize().hexString, size)
         }
     }
+
+    /// The key of the file the iPod starts.
+    static let image = "rockbox.ipod"
 
     static func key(_ path: String) -> String { DeviceWritePolicy.key(forRelativePath: path) }
 

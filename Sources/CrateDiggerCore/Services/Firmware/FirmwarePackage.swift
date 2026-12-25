@@ -147,8 +147,14 @@ public struct FirmwarePackage: Sendable {
         }
     }
 
+    /// The same rules for one path inside the folder, for the installer.
+    static func isSafePath(_ path: String) -> Bool {
+        path.utf16.count <= FATName.maximumComponentUnits
+            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { isSafe(String($0)) }
+    }
+
     /// An empty part is what "/x" and "a//b" leave; "." and ".." end in a dot.
-    private static func isSafe(_ name: String) -> Bool {
+    static func isSafe(_ name: String) -> Bool {
         !name.isEmpty && !name.hasSuffix(".") && !name.hasSuffix(" ")
             && !name.unicodeScalars.contains {
                 $0.value < 0x20 || $0.value == 0x7F || "\\:*?\"<>|".unicodeScalars.contains($0)

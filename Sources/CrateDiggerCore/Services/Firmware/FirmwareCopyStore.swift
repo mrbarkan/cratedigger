@@ -69,6 +69,9 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         public let isFirst: Bool
         /// Names, sizes and dates as the iPod had them, and every hash.
         public let tree: FirmwareTree
+        /// The name the folder got when it was parked right after this copy
+        /// was made: nothing uses it there, so it still has to be the same.
+        public var parkedAs: String?
     }
 
     public let folder: URL
@@ -145,7 +148,7 @@ public final class FirmwareCopyStore: Sendable {
             guard listed.hasSameListing(as: after) else { throw FirmwareCopyError.changed(device: about.deviceName) }
 
             let tree = FirmwareTree(files: files, folders: listed.folders)
-            let image = tree.files.first { FirmwareTree.key($0.path) == "rockbox.ipod" }
+            let image = tree.files.first { FirmwareTree.key($0.path) == FirmwareTree.image }
             let info = FirmwareCopy.Info(
                 folderName: name, volumeUUID: about.volumeUUID, deviceName: about.deviceName, title: about.title,
                 sourceID: about.sourceID, build: about.build, buildDay: about.buildDay,
@@ -162,13 +165,23 @@ public final class FirmwareCopyStore: Sendable {
         }
     }
 
+    /// Notes under which name the folder was parked that `copy` was made of.
+    public func note(_ copy: FirmwareCopy, parkedAs name: String) throws {
+        guard var info = info(of: copy.folder) else {
+            throw FirmwareCopyError.notOurs(copy.folder.lastPathComponent)
+        }
+        info.parkedAs = name
+        try save(JSONEncoder().encode(info), to: copy.folder.appendingPathComponent(Self.infoName))
+    }
+
     /// Reads the whole copy again. nil: it is proven. Else the paths that are
-    /// missing, extra or different.
+    /// missing, extra or different; a `.DS_Store` that Finder added is not.
     public func problems(in copy: FirmwareCopy) -> [String]? {
         do {
             let tree = try FirmwareTree.read(folder: copy.firmwareFolder)
                 .hashed(folder: copy.firmwareFolder, checkpoint: {})
-            let differences = tree.differences(from: copy.info.tree)
+            let differences = tree.ignoring(besides: copy.info.tree, FirmwareTree.isFinderFile)
+                .differences(from: copy.info.tree)
             return differences.isEmpty ? nil : differences
         } catch FirmwareTreeError.unreadable(let paths) {
             return paths

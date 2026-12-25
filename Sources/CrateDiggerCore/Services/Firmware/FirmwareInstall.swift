@@ -50,10 +50,44 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The name of a firmware folder in the root of an iPod: `.rockbox`, or one
+/// that begins with it. Two are equal when FAT takes them for one name.
+public struct FirmwareFolderName: Hashable, Sendable {
+    /// The one the iPod starts.
+    public static let live = FirmwareFolderName(known: ".rockbox")
+    /// Being built. Never an install.
+    public static let new = FirmwareFolderName(known: ".rockbox-cd-new")
+    /// Built and read back, about to go live.
+    public static let ready = FirmwareFolderName(known: ".rockbox-cd-ready")
+    /// Being removed. Never an install.
+    public static let trash = FirmwareFolderName(known: ".rockbox-cd-trash")
+
+    public let name: String
+    private let key: String
+
+    /// nil for anything that is not directly in the root, not a name FAT can
+    /// hold, or not a firmware folder's.
+    public init?(_ name: String) {
+        guard !name.contains("/"), FirmwarePackage.isSafe(name),
+              FirmwareTree.key(name).hasPrefix(Self.live.name) else { return nil }
+        self.init(known: name)
+    }
+
+    private init(known name: String) {
+        self.name = name
+        key = FirmwareTree.key(name)
+    }
+
+    /// An install that is not live: neither `.rockbox` nor one of the
+    /// installer's own unfinished folders.
+    public var isParked: Bool { ![Self.live, .new, .ready, .trash].contains(self) }
+
+    public static func == (one: Self, other: Self) -> Bool { one.key == other.key }
+    public func hash(into hasher: inout Hasher) { hasher.combine(key) }
+}
+
 /// Finds the firmware folders on a mounted iPod. Reads only.
 public enum FirmwareInstallFinder {
-    /// The installer's own folders that are not installs.
-    private static let unfinished: Set<String> = [".rockbox-cd-new", ".rockbox-cd-ready", ".rockbox-cd-trash"]
 
     /// The live one first, then the parked ones by name.
     public static func installs(volumeRoot: URL) -> [FirmwareInstall] {
@@ -63,15 +97,28 @@ public enum FirmwareInstallFinder {
     }
 
     private static func install(named name: String, volumeRoot: URL) -> FirmwareInstall? {
-        let key = DeviceWritePolicy.key(forRelativePath: name)
-        guard key.hasPrefix(".rockbox"), !unfinished.contains(key) else { return nil }
+        guard let folderName = FirmwareFolderName(name), folderName == .live || folderName.isParked,
+              hasImage(folderNamed: name, volumeRoot: volumeRoot)
+        else { return nil }
+        return describe(folderNamed: name, volumeRoot: volumeRoot)
+    }
+
+    /// A folder with a `rockbox.ipod` in it, both looked at by name alone.
+    static func hasImage(folderNamed name: String, volumeRoot: URL) -> Bool {
+        let folder = volumeRoot.appendingPathComponent(name)
+        return type(folder) == .typeDirectory && type(folder.appendingPathComponent("rockbox.ipod")) == .typeRegular
+    }
+
+    /// Does not follow a symlink.
+    static func type(_ url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+    }
+
+    /// Any firmware folder, the installer's own and one without a
+    /// `rockbox.ipod` too. nil when it is not a folder.
+    static func describe(folderNamed name: String, volumeRoot: URL) -> FirmwareInstall? {
         let folder = volumeRoot.appendingPathComponent(name, isDirectory: true)
-        // Neither attribute read follows a symlink.
-        func type(_ url: URL) -> FileAttributeType? {
-            (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-        }
         guard type(volumeRoot.appendingPathComponent(name)) == .typeDirectory,
-              type(folder.appendingPathComponent("rockbox.ipod")) == .typeRegular,
               let firmware = DeviceFirmwareProbe.probe(volumeRoot: volumeRoot, folderName: name)
         else { return nil }
         let info = DeviceFirmwareProbe.readCapped(folder.appendingPathComponent("rockbox-info.txt"),

@@ -435,16 +435,20 @@ final class FirmwareInstallPlanTests: XCTestCase {
             file("wps/a.wps", "same"), file("tools/x", "edited"), file("fonts/gone-in-new.fnt", "edited"),
             file("mine.txt", "edited"),
         ], folders: [])
-        let receipt = FirmwareReceipt(
-            installID: UUID(), sourceID: "podbox", build: "-261113", packageSHA256: nil, imageSHA256: "",
-            builtFrom: nil, builtFromImageSHA256: nil,
-            files: ["tagnavi.config", "themes/scrim.preferences", "wps/a.wps", "tools/x",
-                    "fonts/gone-in-new.fnt", "trim.config"].map { .init(path: $0, size: 1, sha256: "SAME") })
+        func receipt(packageSHA256: String?) -> FirmwareReceipt {
+            FirmwareReceipt(
+                installID: UUID(), sourceID: "podbox", build: "-261113", packageSHA256: packageSHA256,
+                imageSHA256: "", builtFrom: nil, builtFromImageSHA256: nil,
+                files: ["tagnavi.config", "themes/scrim.preferences", "wps/a.wps", "tools/x",
+                        "fonts/gone-in-new.fnt", "trim.config"].map { .init(path: $0, size: 1, sha256: "SAME") })
+        }
 
         // The owner's own files are not replaced, and one the package no longer has stays.
-        XCTAssertEqual(FirmwareUpdateNotes.editedFiles(old: tree, receipt: receipt, package: package),
+        XCTAssertEqual(FirmwareUpdateNotes.editedFiles(old: tree, receipt: receipt(packageSHA256: "ab"), package: package),
                        ["TagNavi.config", "tools/x"])
         XCTAssertNil(FirmwareUpdateNotes.editedFiles(old: tree, receipt: nil, package: package))
+        XCTAssertNil(FirmwareUpdateNotes.editedFiles(old: tree, receipt: receipt(packageSHA256: nil),
+                                                     package: package), "a copy put back of an unknown package")
     }
 
     // MARK: - A theme's zip

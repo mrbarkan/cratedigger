@@ -149,6 +149,18 @@ final class FirmwareFolderCheckTests: XCTestCase {
         XCTAssertTrue(try check(copy: copy).isProven)
         try add("library/user/plays.dat", Data("PLYX".utf8))
         assert(.differsFromCopy(["library/user/plays.dat"]), copy: copy)
+
+        // Finder's file and the installer's own marker are no difference.
+        try add("library/user/plays.dat", Data("PLYS".utf8))
+        try add("eqs/.DS_Store", Data("Finder".utf8))
+        XCTAssertTrue(try check(copy: copy).isProven)
+        try add("eqs/database.ignore", Data())
+        assert(.differsFromCopy(["eqs/database.ignore"]), copy: copy)
+        try remove("eqs/database.ignore")
+        try remove("database.ignore")
+        let without = try store.makeCopy(of: folder, about: about, progress: { _, _ in }, checkpoint: {})
+        try add("database.ignore", Data())
+        XCTAssertTrue(try check(copy: without).isProven)
     }
 
     func testCancelling() throws {
