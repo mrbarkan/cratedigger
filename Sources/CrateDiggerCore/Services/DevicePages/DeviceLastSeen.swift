@@ -41,6 +41,20 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
             self.videoLimit = videoLimit
             self.notes = notes
         }
+
+        /// A kind of note another build knows does not take the rest with it.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            model = try container.decodeIfPresent(String.self, forKey: .model)
+            firmwareName = try container.decodeIfPresent(String.self, forKey: .firmwareName)
+            firmwareBuildDay = try container.decodeIfPresent(String.self, forKey: .firmwareBuildDay)
+            otherFirmwares = try container.decode([String].self, forKey: .otherFirmwares)
+            hasRockboxFolder = try container.decode(Bool.self, forKey: .hasRockboxFolder)
+            hasFirmwareCopy = try container.decode(Bool.self, forKey: .hasFirmwareCopy)
+            hasUnfinishedFirmware = try container.decode(Bool.self, forKey: .hasUnfinishedFirmware)
+            videoLimit = try container.decodeIfPresent(String.self, forKey: .videoLimit)
+            notes = try container.decode([Lossy<PodBoxNote>].self, forKey: .notes).compactMap(\.value)
+        }
     }
 
     public struct Music: Codable, Equatable, Sendable {
@@ -86,9 +100,9 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
         lastSync = try? container.decodeIfPresent(Dated<SyncEnd>.self, forKey: .lastSync)
     }
 
-    /// For a device that is now another disk: what was read from the old one
-    /// is not this one's.
-    public mutating func forget(exceptVolume uuid: String?) {
+    /// What was read from another disk is not this one's. A disk with no ID
+    /// cannot be told from any other, so then nothing stays.
+    mutating func forget(exceptVolume uuid: String?) {
         func isOfIt<Value>(_ part: Dated<Value>?) -> Bool { uuid != nil && part?.volumeUUID == uuid }
         if !isOfIt(connected) { connected = nil }
         if !isOfIt(settings) { settings = nil }
@@ -105,6 +119,11 @@ public struct DeviceLastSeenStore: Sendable {
         var seen: DeviceLastSeen
     }
 
+    /// Read first: the rest of a newer file may have another shape.
+    private struct Header: Decodable {
+        var version: Int
+    }
+
     private static let version = 1
     /// Two notes made at once would each write over the other's part.
     private static let lock = NSLock()
@@ -118,23 +137,27 @@ public struct DeviceLastSeenStore: Sendable {
             .appendingPathComponent("CrateDigger/DeviceLastSeen", isDirectory: true)
     }
 
-    /// Empty when there is no file, or it is damaged or from a newer build.
-    public func load(profileID: UUID) -> DeviceLastSeen {
-        guard let data = try? Data(contentsOf: file(profileID)),
-              let stored = try? JSONDecoder().decode(Stored.self, from: data),
-              stored.version <= Self.version else { return DeviceLastSeen() }
-        return stored.seen
+    /// What was noted of the disk the device is saved with. Empty when there
+    /// is no file, or it is damaged or from a newer build.
+    public func load(profileID: UUID, volumeUUID: String?) -> DeviceLastSeen {
+        guard let data = try? Data(contentsOf: file(profileID)), !isNewer(data),
+              var seen = (try? JSONDecoder().decode(Stored.self, from: data))?.seen else { return DeviceLastSeen() }
+        seen.forget(exceptVolume: volumeUUID)
+        return seen
     }
 
-    /// A failure to write is logged, not thrown: these are only notes.
+    /// Drops the notes of any other disk, and never writes over the file of a
+    /// newer build. A failure to write is logged, not thrown: these are only
+    /// notes.
     @discardableResult
-    public func update(profileID: UUID, _ change: (inout DeviceLastSeen) -> Void) -> DeviceLastSeen {
+    public func update(profileID: UUID, volumeUUID: String?, _ change: (inout DeviceLastSeen) -> Void) -> DeviceLastSeen {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        let before = load(profileID: profileID)
+        let before = load(profileID: profileID, volumeUUID: volumeUUID)
         var seen = before
         change(&seen)
         guard seen != before else { return seen }
+        if let data = try? Data(contentsOf: file(profileID)), isNewer(data) { return seen }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(Stored(version: Self.version, seen: seen))
@@ -151,6 +174,11 @@ public struct DeviceLastSeenStore: Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         try? FileManager.default.removeItem(at: file(profileID))
+    }
+
+    private func isNewer(_ data: Data) -> Bool {
+        guard let header = try? JSONDecoder().decode(Header.self, from: data) else { return false }
+        return header.version > Self.version
     }
 
     private func file(_ profileID: UUID) -> URL {

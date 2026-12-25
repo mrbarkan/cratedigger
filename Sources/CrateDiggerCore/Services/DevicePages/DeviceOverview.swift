@@ -48,7 +48,8 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     public var isConnected: Bool
     public var isMatchedByUUID: Bool
     public var lastSeen = DeviceLastSeen()
-    /// nil while the firmware has not been looked at.
+    /// nil only until the firmware was looked at. A device without one, or
+    /// that could not be listed, has `FirmwareActions` that say so.
     public var firmwareActions: FirmwareActions?
     /// The check of the firmware that is in use now.
     public var firmwareRecord: FirmwareCheckRecord?
@@ -60,6 +61,8 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     public var writesCoverJPG = false
     /// `DeviceCapabilities.playlistCatalog`.
     public var takesPlaylists = false
+    /// `DeviceCapabilities.centralPeopleArtwork`.
+    public var takesArtistPictures = false
     /// The menu path of a step left on the device.
     public var nextStep: String?
     /// Set while firmware work holds the iPod.
@@ -104,23 +107,31 @@ public struct DeviceOverview: Equatable, Sendable {
         if urgent > 0 {
             return urgent == 1 ? "1 thing on your \(noun) needs you." : "\(urgent) things on your \(noun) need you."
         }
-        switch cards.count {
-        case 0: return "Your \(noun) is fine. Nothing is waiting."
-        case 1: return "Your \(noun) is fine. 1 thing is waiting."
-        default: return "Your \(noun) is fine. \(cards.count) things are waiting."
+        let waiting = cards.isEmpty ? " Nothing is waiting."
+            : cards.count == 1 ? " 1 thing is waiting." : " \(cards.count) things are waiting."
+        // Only a firmware that was seen can be called fine.
+        guard let actions = facts.firmwareActions, actions.wasLookedAt else {
+            return notSeen(facts, "your \(noun)") + (cards.isEmpty ? "" : waiting)
         }
+        if facts.kind == .rockboxIPod, let empty = actions.emptyLine { return empty + waiting }
+        return "Your \(noun) is fine." + waiting
+    }
+
+    /// Why nothing is known of the firmware on a connected device now.
+    private static func notSeen(_ facts: DeviceOverviewFacts, _ object: String) -> String {
+        facts.firmwareActions?.caption ?? "CrateDigger is still looking at \(object)."
     }
 
     private static func cutOffFirmware(_ facts: DeviceOverviewFacts) -> DeviceCard? {
         let title = "The firmware is not finished"
-        guard facts.isConnected else {
+        guard facts.isConnected, let actions = facts.firmwareActions, actions.wasLookedAt else {
             guard facts.lastSeen.connected?.value.hasUnfinishedFirmware == true else { return nil }
             return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title,
                               text: "The firmware on this \(facts.noun) was not finished when it was last seen. "
-                                  + "Connect it to see what is left to do.",
+                                  + (facts.isConnected ? notSeen(facts, "it") : "Connect it to see what is left to do."),
                               needsDevice: true)
         }
-        guard let actions = facts.firmwareActions, let finish = actions.finish else { return nil }
+        guard let finish = actions.finish else { return nil }
         return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title, text: actions.caption ?? "",
                           key: finish.isOn ? finish.title : nil,
                           action: finish.isOn ? .firmware(finish.action) : nil, needsDevice: true)
@@ -135,8 +146,12 @@ public struct DeviceOverview: Equatable, Sendable {
     }
 
     private static func syncCannotRemove(_ facts: DeviceOverviewFacts) -> DeviceCard? {
-        guard facts.isConnected, let first = facts.stops.first else { return nil }
-        let others = facts.stops.count - 1
+        guard facts.isConnected else { return nil }
+        var stops = facts.stops
+        // Also when no sync was compared, which is so with nothing ticked.
+        if facts.preferences.keptListsAreIncomplete, !stops.contains(.ticksIncomplete) { stops.append(.ticksIncomplete) }
+        guard let first = stops.first else { return nil }
+        let others = stops.count - 1
         let more = others == 0 ? "" : others == 1 ? " There is 1 more reason." : " There are \(others) more reasons."
         return DeviceCard(id: "syncCannotRemove", level: .syncCannotRemove, title: "Sync cannot remove anything",
                           text: DeviceKeepText.message(first, deviceName: facts.deviceName) + more,
@@ -212,7 +227,8 @@ public struct DeviceOverview: Equatable, Sendable {
                               key: "Show Me How", action: .openPage(page))
         }
         return [
-            card(ArtistPictureSession.m5Check, isOn: preferences.artistPictures != .off, "Try artist pictures first",
+            card(ArtistPictureSession.m5Check, isOn: facts.takesArtistPictures && preferences.artistPictures != .off,
+                 "Try artist pictures first",
                  "Only one artist picture is sent until you have seen it show up.", .artwork),
             card(DevicePlaylistPlanner.m7Check, isOn: facts.takesPlaylists && !preferences.keptPlaylists.isEmpty,
                  "Try playlists first",

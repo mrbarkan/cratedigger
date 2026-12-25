@@ -8,9 +8,13 @@ final class DeviceOverviewTests: XCTestCase {
     private let seenAt = Date(timeIntervalSince1970: 1_798_113_600)
     private let dec = ".rockbox-cd-podbox-20261223"
 
+    /// A device whose firmware was looked at and has nothing to say.
     private func facts(connected: Bool = true, matched: Bool = true,
                        kind: ExternalDeviceKind = .rockboxIPod) -> DeviceOverviewFacts {
-        DeviceOverviewFacts(kind: kind, deviceName: "IPOD", isConnected: connected, isMatchedByUUID: matched)
+        var facts = DeviceOverviewFacts(kind: kind, deviceName: "IPOD", isConnected: connected,
+                                        isMatchedByUUID: matched)
+        firmware(&facts, answer: .upToDate)
+        return facts
     }
 
     private func lastSeen(unfinished: Bool = false, notes: [PodBoxNote] = []) -> DeviceLastSeen {
@@ -27,14 +31,15 @@ final class DeviceOverviewTests: XCTestCase {
     }
 
     private func firmware(_ facts: inout DeviceOverviewFacts, answer: FirmwareUpdateAnswer = .newer,
-                          installs: [FirmwareInstall] = [.make()], situation: FirmwareSituation = .calm,
+                          installs: [FirmwareInstall] = [.make()], copies: [FirmwareCopy] = [],
+                          situation: FirmwareSituation? = .calm,
                           passed: Set<String> = [FirmwareActions.m16aCheck]) {
         let record = FirmwareCheckRecord(checkedAt: seenAt, installKey: installs.first?.installKey ?? "",
                                          answer: answer, release: FirmwareFixtures.release())
         facts.firmwareRecord = record
         facts.firmwareActions = FirmwareActions.available(
-            installs: installs, record: record, previous: [], copies: [], situation: situation, passed: passed,
-            isMatchedByUUID: facts.isMatchedByUUID)
+            installs: installs, record: record, previous: [], copies: copies, situation: situation, passed: passed,
+            isMatchedByUUID: facts.isMatchedByUUID, isIPod: facts.kind == .rockboxIPod)
     }
 
     private var cutOff: FirmwareSituation { .decide(.init(hasLive: true, hasNew: true), record: nil) }
@@ -104,6 +109,29 @@ final class DeviceOverviewTests: XCTestCase {
         facts.stops = [.libraryDisconnected, .catalogOutOfDate, .ticksIncomplete]
         card = try onlyCard(facts)
         XCTAssertEqual(card.text, first + " There are 2 more reasons.")
+    }
+
+    /// With nothing ticked, or with the device's music not read, no sync is
+    /// compared, so nothing else gives this reason.
+    func testTicksOfAnotherVersionAreSaidWithoutAComparison() throws {
+        var facts = facts()
+        facts.preferences.keptListsAreIncomplete = true
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .syncCannotRemove)
+        XCTAssertEqual(card.text, DeviceKeepText.message(.ticksIncomplete, deviceName: "IPOD"))
+        XCTAssertEqual(card.action, .openPage(.music))
+        XCTAssertEqual(DeviceOverview(facts).line, "1 thing on your iPod needs you.")
+
+        facts.preferences.keptArtists = ["Air"]
+        facts.preferences.passedChecks = [DeviceKeepPlanner.m15Check]
+        XCTAssertEqual(try onlyCard(facts), card)
+
+        facts.stops = [.ticksIncomplete]
+        XCTAssertEqual(try onlyCard(facts), card, "said once")
+        facts.stops = [.libraryDisconnected]
+        XCTAssertTrue(try onlyCard(facts).text.hasSuffix(" There is 1 more reason."))
+        facts.isConnected = false
+        XCTAssertEqual(cards(facts), [])
     }
 
     func testANoteThatStopsSomething() throws {
@@ -195,6 +223,7 @@ final class DeviceOverviewTests: XCTestCase {
     func testAFirstTryOnlyForWhatIsSwitchedOn() {
         var facts = facts()
         facts.takesPlaylists = true
+        facts.takesArtistPictures = true
         XCTAssertEqual(cards(facts), [])
 
         facts.preferences.artistPictures = .artworkFolder
@@ -216,6 +245,13 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(cards(facts).map(\.id), ["firstTry.M15"])
     }
 
+    /// The setting stays when PodBox gives way to another firmware.
+    func testNoPictureTryOnADeviceThatTakesNone() {
+        var facts = facts()
+        facts.preferences.artistPictures = .artworkFolder
+        XCTAssertEqual(cards(facts), [])
+    }
+
     func testAStepLeftOnTheIPodHasNoKey() throws {
         var facts = facts()
         facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
@@ -232,6 +268,7 @@ final class DeviceOverviewTests: XCTestCase {
         var facts = facts(matched: matched)
         facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
         facts.preferences.artistPictures = .artworkFolder
+        facts.takesArtistPictures = true
         facts.newPlays = 3
         facts.notes = [note(.musicNotScanned), note(.pathTooLong), note(.playLogOff)]
         facts.stops = [.notMatchedByVolumeID]
@@ -283,6 +320,63 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine. 2 things are waiting.")
     }
 
+    // MARK: A firmware that was not seen
+
+    func testBeforeTheFirmwareWasLookedAtNothingIsCalledFine() {
+        var facts = facts()
+        facts.firmwareActions = nil
+        XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your iPod.")
+        facts.newPlays = 2
+        XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your iPod. 1 thing is waiting.")
+        facts.kind = .sdCard
+        facts.newPlays = 0
+        XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger is still looking at your device.")
+    }
+
+    func testAFirmwareThatCouldNotBeLookedAtIsSaid() {
+        var facts = facts()
+        firmware(&facts, situation: nil)
+        XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger could not look at the firmware folders on this iPod. "
+                       + "Disconnect it and connect it again.")
+        XCTAssertEqual(cards(facts), [])
+        facts.newPlays = 2
+        XCTAssertTrue(DeviceOverview(facts).line.hasSuffix(" connect it again. 1 thing is waiting."))
+    }
+
+    /// What was seen the last time counts until it was looked at again.
+    func testCutOffWorkStaysUntilTheIPodWasLookedAtAgain() throws {
+        var facts = facts()
+        facts.lastSeen = lastSeen(unfinished: true)
+        XCTAssertEqual(cards(facts), [], "it was looked at, and the work is done")
+
+        facts.firmwareActions = nil
+        var card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertNil(card.key)
+        XCTAssertEqual(card.text, "The firmware on this iPod was not finished when it was last seen. "
+                       + "CrateDigger is still looking at it.")
+        XCTAssertEqual(DeviceOverview(facts).line, "1 thing on your iPod needs you.")
+
+        firmware(&facts, situation: nil)
+        card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertNil(card.key)
+        XCTAssertEqual(card.text, "The firmware on this iPod was not finished when it was last seen. "
+                       + (try XCTUnwrap(facts.firmwareActions?.caption)))
+    }
+
+    func testAnIPodWithoutAFirmwareIsNotCalledFine() {
+        var facts = facts()
+        firmware(&facts, installs: [], copies: [.make()], situation: .empty)
+        XCTAssertEqual(DeviceOverview(facts).line, "This iPod has no Rockbox or PodBox in place. Nothing is waiting.")
+        facts.newPlays = 1
+        XCTAssertEqual(DeviceOverview(facts).line, "This iPod has no Rockbox or PodBox in place. 1 thing is waiting.")
+        // Any other device needs none.
+        facts = self.facts(kind: .sdCard)
+        firmware(&facts, installs: [], situation: .empty)
+        XCTAssertEqual(DeviceOverview(facts).line, "Your device is fine. Nothing is waiting.")
+    }
+
     func testAnIPodHeldByFirmwareWorkShowsItsLine() {
         var facts = facts()
         facts.firmwareHoldLine = "Keep it plugged in"
@@ -315,6 +409,7 @@ final class DeviceOverviewTests: XCTestCase {
                        "Your device is not connected. Connect it to see this.")
         var facts = facts(matched: false, kind: .directFilePlayer)
         facts.takesPlaylists = true
+        facts.takesArtistPictures = true
         facts.newPlays = 1
         facts.nextStep = "Settings"
         facts.preferences.artistPictures = .artworkFolder
@@ -323,9 +418,30 @@ final class DeviceOverviewTests: XCTestCase {
         facts.notes = [note(.musicNotScanned), note(.playLogOff), note(.artistArtOff), note(.macFiles)]
         let overview = DeviceOverview(facts)
         XCTAssertEqual(overview.line, "5 things on your device need you.")
-        for card in overview.cards {
-            XCTAssertFalse(card.title.contains("iPod"), card.title)
-            XCTAssertFalse(card.text.contains("iPod"), card.text)
+        assertNoIPod(facts)
+    }
+
+    /// PodBox also runs on players that are not iPods.
+    func testTheFirmwareOfWhatIsNotAnIPodIsADevices() {
+        for matched in [true, false] {
+            var facts = facts(matched: matched, kind: .directFilePlayer)
+            firmware(&facts, passed: [])
+            XCTAssertTrue(cards(facts).contains { $0.level == .firmwareUpdate })
+            assertNoIPod(facts)
+            firmware(&facts, situation: cutOff)
+            XCTAssertTrue(cards(facts).contains { $0.level == .cutOffFirmware })
+            assertNoIPod(facts)
+            firmware(&facts, situation: nil)
+            assertNoIPod(facts)
+            facts.lastSeen = lastSeen(unfinished: true)
+            assertNoIPod(facts)
+        }
+    }
+
+    private func assertNoIPod(_ facts: DeviceOverviewFacts, line: UInt = #line) {
+        let overview = DeviceOverview(facts)
+        for text in [overview.line] + overview.cards.flatMap({ [$0.title, $0.text] }) {
+            XCTAssertFalse(text.contains("iPod"), text, line: line)
         }
     }
 

@@ -97,7 +97,7 @@ public enum FirmwareSheetText {
                           lines: [folders.map(name).joined(separator: ", "), "A full copy of each" + safe],
                           button: "Remove")
         case .putBackACopy:
-            var lines = [live != nil ? staysBeside : situation == nil ? FirmwareText.couldNotLook
+            var lines = [live != nil ? staysBeside : situation == nil ? FirmwareText.couldNotLook()
                          : "\(deviceName) has no firmware in place now, so nothing is replaced. If the run "
                              + "stops half way, start it again: it goes on where it was.", untouched]
             var button = "Put Back"
@@ -107,7 +107,7 @@ public enum FirmwareSheetText {
             }
             return Asking(title: "Put back a copy on \(deviceName)?", lines: lines, button: button)
         case .finish where situation == nil:
-            return Asking(title: "The firmware on \(deviceName)", lines: [FirmwareText.couldNotLook], button: nil)
+            return Asking(title: "The firmware on \(deviceName)", lines: [FirmwareText.couldNotLook()], button: nil)
         case .finish where situation?.isUnfinished == false:
             // It was seen to meanwhile, perhaps by hand.
             return Asking(title: "The firmware on \(deviceName) is in order", lines: ["There is nothing left to do."],

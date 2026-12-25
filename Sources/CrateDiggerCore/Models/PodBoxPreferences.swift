@@ -111,7 +111,9 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     }
 }
 
-private struct Lossy<Value: Decodable>: Decodable {
+/// One value of a list, nil when this build cannot read it, so that it does
+/// not take the others with it.
+struct Lossy<Value: Decodable>: Decodable {
     let value: Value?
 
     init(from decoder: Decoder) throws {

@@ -41,22 +41,22 @@ final class DeviceLastSeenTests: XCTestCase {
     }
 
     func testNothingNotedReadsAsEmpty() {
-        XCTAssertEqual(store.load(profileID: id), DeviceLastSeen())
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen())
     }
 
     func testEverythingSurvivesARoundTrip() {
         let noted = full()
-        store.update(profileID: id) { $0 = noted }
-        XCTAssertEqual(store.load(profileID: id), noted)
-        XCTAssertEqual(DeviceLastSeenStore(directory: directory).load(profileID: id), noted)
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = noted }
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), noted)
+        XCTAssertEqual(DeviceLastSeenStore(directory: directory).load(profileID: id, volumeUUID: "DISK-A"), noted)
     }
 
     func testEachPartKeepsItsOwnDate() {
-        store.update(profileID: id) { $0 = self.full() }
-        store.update(profileID: id) {
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
+        store.update(profileID: id, volumeUUID: "DISK-A") {
             $0.music = .init(.init(songs: 1_300, videos: 3, lists: 4), at: self.tuesday, volumeUUID: "DISK-A")
         }
-        let seen = store.load(profileID: id)
+        let seen = store.load(profileID: id, volumeUUID: "DISK-A")
         XCTAssertEqual(seen.music?.at, tuesday)
         XCTAssertEqual(seen.music?.value.songs, 1_300)
         XCTAssertEqual(seen.connected?.at, monday)
@@ -66,9 +66,9 @@ final class DeviceLastSeenTests: XCTestCase {
     func testADamagedFileReadsEmptyAndALaterNoteRepairsIt() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("not json {".utf8).write(to: file)
-        XCTAssertEqual(store.load(profileID: id), DeviceLastSeen())
-        store.update(profileID: id) { $0.music = self.full().music }
-        XCTAssertEqual(store.load(profileID: id).music, full().music)
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen())
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0.music = self.full().music }
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A").music, full().music)
     }
 
     /// Rewrites the stored file as another build could have left it.
@@ -79,7 +79,7 @@ final class DeviceLastSeenTests: XCTestCase {
     }
 
     func testAPartOfAnUnknownShapeIsDroppedAlone() throws {
-        store.update(profileID: id) { $0 = self.full() }
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
         try alter { stored in
             var seen = stored["seen"] as? [String: Any] ?? [:]
             seen["music"] = ["value": "a shape of some other build"]
@@ -87,13 +87,55 @@ final class DeviceLastSeenTests: XCTestCase {
         }
         var expected = full()
         expected.music = nil
-        XCTAssertEqual(store.load(profileID: id), expected)
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), expected)
     }
 
     func testAFileFromANewerBuildReadsAsNothingNoted() throws {
-        store.update(profileID: id) { $0 = self.full() }
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
         try alter { $0["version"] = 99 }
-        XCTAssertEqual(store.load(profileID: id), DeviceLastSeen())
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen())
+
+        // Its notes are there again for the newer build.
+        let newer = try Data(contentsOf: file)
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0.music = self.full().music }
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    /// Also one whose shape this build cannot read at all.
+    func testANewerFileOfAnotherShapeIsNotWrittenOver() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let newer = Data(#"{"version":2,"disks":[]}"#.utf8)
+        try newer.write(to: file)
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0.music = self.full().music }
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    func testANoteOfAnUnknownKindIsDroppedAlone() throws {
+        store.update(profileID: id, volumeUUID: "DISK-A") {
+            $0 = self.full()
+            $0.connected?.value.notes.append(PodBoxNote(kind: .macFiles, text: "Mac files."))
+        }
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains(#""macFiles""#))
+        try text.replacingOccurrences(of: #""macFiles""#, with: #""someNewKind""#)
+            .write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), full())
+    }
+
+    /// The owner chose another disk for the device, and it was unplugged
+    /// before anything was noted.
+    func testAnotherDisksNotesAreNeverShown() {
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-B"), DeviceLastSeen())
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: nil), DeviceLastSeen())
+
+        let music = DeviceLastSeen.Dated(DeviceLastSeen.Music(songs: 1, videos: 0, lists: 0), at: tuesday,
+                                         volumeUUID: "DISK-B")
+        var expected = DeviceLastSeen()
+        expected.music = music
+        XCTAssertEqual(store.update(profileID: id, volumeUUID: "DISK-B") { $0.music = music }, expected)
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-B"), expected)
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen(), "and are gone with the next note")
     }
 
     func testAnotherDisksPartsAreForgotten() {
@@ -113,9 +155,9 @@ final class DeviceLastSeenTests: XCTestCase {
     }
 
     func testRemove() {
-        store.update(profileID: id) { $0 = self.full() }
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
         store.remove(profileID: id)
-        XCTAssertEqual(store.load(profileID: id), DeviceLastSeen())
+        XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen())
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 }
