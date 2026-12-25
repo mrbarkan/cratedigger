@@ -70,7 +70,14 @@ public enum FirmwareDiskVerdict: Equatable, Sendable {
 }
 
 public enum FirmwareVolumeError: Error, Equatable, LocalizedError {
-    case inUse, notMounted, gone, otherVolume, noAnswer
+    case inUse
+    /// Our own unmount, after which the mount was refused.
+    case notMounted
+    /// Unplugged, or unmounted by somebody else. macOS unmounts a disk a moment
+    /// before a pulled cable shows, so the two look the same, and what to do is
+    /// the same as well.
+    case gone
+    case otherVolume, noAnswer
     /// Two mounted disks have the iPod's volume ID.
     case twoAlike
     /// Why the check could not be run to its end.
@@ -162,13 +169,11 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     init(volumeRoot: URL, uuid: String, runner: any CommandRunning,
          checkLimit: TimeInterval = MountedFirmwareVolume.checkPatience) throws {
         let (found, connection) = try Self.answer(within: Self.patience) { () throws -> (Mounted, UInt64) in
-            guard let real = realpath(volumeRoot.path, nil) else { throw FirmwareVolumeError.notMounted }
+            guard let real = realpath(volumeRoot.path, nil) else { throw FirmwareVolumeError.gone }
             defer { free(real) }
             let path = String(cString: real)
             let table = Self.mountTable()
-            guard let entry = table.first(where: { $0.mountPoint == path }) else {
-                throw FirmwareVolumeError.notMounted
-            }
+            guard let entry = table.first(where: { $0.mountPoint == path }) else { throw FirmwareVolumeError.gone }
             guard Self.uuid(ofDisk: entry.device, is: uuid) else { throw FirmwareVolumeError.otherVolume }
             // Copies and records go by the UUID as well.
             guard !table.contains(where: { $0.device != entry.device && Self.uuid(ofDisk: $0.device, is: uuid) })
@@ -331,8 +336,7 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
         let isAnotherThere = Self.mountTable().contains {
             $0.mountPoint == last.mountPoint && !Self.uuid(ofDisk: $0.device, is: uuid)
         }
-        if isAnotherThere { throw FirmwareVolumeError.otherVolume }
-        throw isThisVolume(device) ? FirmwareVolumeError.notMounted : .gone
+        throw isAnotherThere ? FirmwareVolumeError.otherVolume : .gone
     }
 
     private func mounted() -> Mounted? {

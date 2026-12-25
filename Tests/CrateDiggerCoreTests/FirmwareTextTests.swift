@@ -145,4 +145,21 @@ final class FirmwareTextTests: XCTestCase {
         // The heading is gone in some later release: all of it, never nothing.
         XCTAssertEqual(FirmwareText.readableNotes("Unzip onto the root.", sourceID: "podbox"), "Unzip onto the root.")
     }
+
+    // MARK: The first of the notes
+
+    func testOnlyWholeParagraphsAreShownFirst() {
+        let long = String(repeating: "word ", count: 60).trimmingCharacters(in: .whitespaces)
+        let notes = ["Before you update", "", "• " + long, "• " + long, "• " + long].joined(separator: "\n")
+        XCTAssertEqual(FirmwareText.opening(ofNotes: notes, limit: 700),
+                       ["Before you update", "", "• " + long, "• " + long].joined(separator: "\n"))
+        XCTAssertEqual(FirmwareText.opening(ofNotes: notes, limit: 10), "Before you update\n\n• " + long,
+                       "never only the heading")
+    }
+
+    func testNotesThatFitHaveNothingMoreToShow() {
+        XCTAssertNil(FirmwareText.opening(ofNotes: ""))
+        XCTAssertNil(FirmwareText.opening(ofNotes: "One\n\n• Two"))
+        XCTAssertNil(FirmwareText.opening(ofNotes: "One\n" + String(repeating: "a", count: 5000)))
+    }
 }

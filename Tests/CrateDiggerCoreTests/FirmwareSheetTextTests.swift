@@ -227,6 +227,23 @@ final class FirmwareSheetTextTests: XCTestCase {
         XCTAssertEqual(FirmwareSheetText.ticker(nil, nil), "GETTING READY")
     }
 
+    func testTheDownloadNamesTheThemesThatComeToo() {
+        XCTAssertEqual(FirmwareSheetText.sentence(.downloading, hasLive: true),
+                       "The new version comes to this Mac first.")
+        XCTAssertEqual(FirmwareSheetText.sentence(.downloading, hasLive: true, withThemes: true),
+                       "The new version and the themes you ticked come to this Mac first.")
+    }
+
+    /// The steps were in a file that only the source code has.
+    func testTheStepsOfTheCheckAreForThisVeryIPod() {
+        let steps = FirmwareSheetText.checkSteps(volume: URL(fileURLWithPath: "/Volumes/Ana's iPod"), deviceName: "Ana's iPod")
+            .joined(separator: "\n")
+        let live = #"'/Volumes/Ana'\''s iPod/.rockbox'"#, away = #"'/Volumes/Ana'\''s iPod/.rockbox-away'"#
+        XCTAssertTrue(steps.contains("mv \(live) \(away)\n"), steps)
+        XCTAssertTrue(steps.contains("mv \(away) \(live)\n"), steps)
+        XCTAssertFalse(steps.contains("docs/"))
+    }
+
     func testTheNoticeWhileTheAppWaitsToQuit() {
         XCTAssertEqual(FirmwareSheetText.quitNotice(.checkingDisk), "FINISHING DISK CHECK")
         XCTAssertEqual(FirmwareSheetText.quitNotice(.switching), "FINISHING FIRMWARE")

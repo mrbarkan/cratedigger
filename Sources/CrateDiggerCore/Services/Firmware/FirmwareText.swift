@@ -196,6 +196,22 @@ public enum FirmwareText {
         return paragraphs.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The first paragraphs of readable notes, each of them whole; nil when
+    /// that is all there is. PodBox's run to a hundred lines.
+    public static func opening(ofNotes notes: String, limit: Int = 700) -> String? {
+        var opening: [String] = [], length = 0
+        for paragraph in notes.components(separatedBy: "\n") {
+            // Never only the heading.
+            let hasText = opening.filter { !$0.isEmpty }.count > 1
+            if hasText, !paragraph.isEmpty, length + paragraph.count > limit {
+                return opening.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            opening.append(paragraph)
+            length += paragraph.count
+        }
+        return nil
+    }
+
     /// What tells releases apart: the version for a firmware that has one,
     /// else the day of the file.
     private static func releaseName(_ release: FirmwareRelease, dayFormat: String) -> String {

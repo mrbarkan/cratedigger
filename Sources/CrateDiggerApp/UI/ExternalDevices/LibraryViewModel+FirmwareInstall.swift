@@ -102,7 +102,7 @@ extension LibraryViewModel {
         if let known { release = known } else {
             release = try await Self.firmwareFetcher.release(for: source, target: target)
         }
-        if let there = FirmwareActions.parked(release, in: installs) {
+        if let there = FirmwareActions.parked(release, in: installs, copies: firmwareStates[profileID]?.copies ?? []) {
             return FirmwareOffer(source: source, release: release, parkedAs: there.folderName, preview: nil)
         }
         let brings = try await Self.firmwareFetcher.archiveFiles(of: release)
@@ -268,22 +268,27 @@ extension LibraryViewModel {
 
         let folder = FirmwareFolders.current.packages.folder(volumeUUID: uuid)
         let downloader = GitHubFirmwareDownloader()
-        let got = try await downloader.package(for: source, target: target, release: release, into: folder) {
-            [weak self, weak run] done, total in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    if let run, total > 0 { self?.show(.downloading, Double(done) / Double(total), of: run) }
+        let themes = run.sheet.chosenThemes
+        let progress = FirmwareDownloadProgress(sizes: [release.size] + themes.map(\.asset.size))
+        func showing(file index: Int) -> @Sendable (Int64, Int64) -> Void {
+            { [weak self, weak run] received, _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if let run { self?.show(.downloading, progress.fraction(file: index, received: received), of: run) }
+                    }
                 }
             }
         }
+        let got = try await downloader.package(for: source, target: target, release: release, into: folder,
+                                               progress: showing(file: 0))
         guard got.release.sha256 == offer.release.sha256 else { throw FirmwareReleaseChanged(release: got.release) }
         var supplies = try await Task.detached(priority: .userInitiated) {
             let zip = try FirmwareZip(contentsOf: got.file)
             return FirmwareSupplies(release: got.release, zip: zip, package: try FirmwarePackage(zip: zip, target: target))
         }.value
-        for theme in run.sheet.chosenThemes {
+        for (index, theme) in themes.enumerated() {
             do {
-                let file = try await downloader.theme(theme.asset, into: folder)
+                let file = try await downloader.theme(theme.asset, into: folder, progress: showing(file: index + 1))
                 supplies.themes.append(try await Task.detached(priority: .userInitiated) {
                     try FirmwareTheme(name: theme.name, zip: FirmwareZip(contentsOf: file))
                 }.value)

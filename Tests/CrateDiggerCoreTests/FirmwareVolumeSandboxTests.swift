@@ -27,7 +27,7 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
         assert(.otherVolume) { _ = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: UUID().uuidString) }
         let inside = image.mountPoint.appendingPathComponent("folder", isDirectory: true)
         try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: false) // on our image
-        assert(.notMounted) { _ = try MountedFirmwareVolume(volumeRoot: inside, uuid: image.uuid) }
+        assert(.gone) { _ = try MountedFirmwareVolume(volumeRoot: inside, uuid: image.uuid) }
     }
 
     func testSizesAreTheVolumesOwn() throws {
@@ -113,7 +113,7 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
         let other = try MountedFirmwareVolume(volumeRoot: second.mountPoint, uuid: second.uuid)
 
         try ours.unmount(device(at: first.mountPoint))
-        assert(.notMounted) { _ = try ours.root() }
+        assert(.gone) { _ = try ours.root() }
 
         let othersDevice = device(at: second.mountPoint)
         try other.unmount(othersDevice)
@@ -137,7 +137,7 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
 
         try other.unmount(name)
         assert(.gone) { try ours.mount(name, at: second.mountPoint.path, hidden: true) }
-        assert(.notMounted) { _ = try other.root() }
+        assert(.gone) { _ = try other.root() }
     }
 
     /// Two iPods, the card of one copied onto that of the other.
@@ -175,6 +175,18 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
 
         assert(.gone) { _ = try volume.root() }
         XCTAssertNoThrow(try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid))
+    }
+
+    /// A pulled cable: macOS unmounts the disk a moment before the disk itself
+    /// goes. "It did not mount again" is only for our own unmount.
+    func testAVolumeThatSomebodyElseUnmountedWasDisconnected() throws {
+        let image = try image()
+        let volume = try MountedFirmwareVolume(volumeRoot: image.mountPoint, uuid: image.uuid)
+        _ = try output("/usr/sbin/diskutil", ["unmount", "force", "/dev/" + device(at: image.mountPoint)])
+
+        assert(.gone) { _ = try volume.root() }
+        assert(.gone) { try volume.flush() }
+        assert(.gone) { try volume.remount() }
     }
 
     func testAVolumeThatWasTakenAwayIsGone() throws {
@@ -243,7 +255,7 @@ final class FirmwareVolumeSandboxTests: FirmwareSandboxTestCase {
         let started = Date()
         assert(.notMounted) { try volume.remount() }
         XCTAssertGreaterThan(Date().timeIntervalSince(started), 4, "it tries for 5 s first")
-        assert(.notMounted) { _ = try volume.root() }
+        assert(.gone) { _ = try volume.root() }
     }
 
     // MARK: The disk check

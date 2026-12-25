@@ -369,20 +369,37 @@ final class FirmwareDownloaderTests: XCTestCase {
 
     func testAThemeIsProvenToo() async throws {
         Stub.handler = { [zip] _ in Answer(body: zip) }
-        let file = try await downloader().theme(asset(of: zip, sha256: sha256(zip)), into: folder)
+        let file = try await downloader().theme(asset(of: zip, sha256: sha256(zip)), into: folder,
+                                                   progress: { [progress] in progress.add($0, $1) })
         XCTAssertEqual(file.lastPathComponent, sha256(zip) + ".zip")
         XCTAssertEqual(try Data(contentsOf: file), zip)
+        XCTAssertEqual(progress.all.last, [Int64(zip.count), Int64(zip.count)], "a slow one does not look stuck")
 
         Stub.requests = []
         Stub.handler = { [newZip] _ in Answer(body: newZip) }
         await assertFails(FirmwareDownloadError.damaged) {
-            _ = try await downloader().theme(asset(of: newZip, sha256: sha256(Data("other".utf8))), into: folder)
+            _ = try await downloader().theme(asset(of: newZip, sha256: sha256(Data("other".utf8))), into: folder,
+                                               progress: { _, _ in })
         }
         XCTAssertEqual(Stub.requests.count, 1)
         XCTAssertEqual(files(), [sha256(zip) + ".zip"])
 
         await assertFails(FirmwareDownloadError.noDigest("Scrim.zip")) {
-            _ = try await downloader().theme(asset(of: zip, sha256: nil), into: folder)
+            _ = try await downloader().theme(asset(of: zip, sha256: nil), into: folder, progress: { _, _ in })
         }
+    }
+
+    // MARK: - All of them together
+
+    func testTheBarIsFullOnlyWhenTheLastFileIsThere() throws {
+        let progress = FirmwareDownloadProgress(sizes: [80, 15, 5])
+        XCTAssertEqual(progress.fraction(file: 0, received: 0), 0)
+        XCTAssertEqual(progress.fraction(file: 0, received: 80), 0.8)
+        XCTAssertEqual(progress.fraction(file: 1, received: 5), 0.85)
+        XCTAssertEqual(progress.fraction(file: 2, received: 5), 1)
+        // More than was announced never runs into the next file.
+        XCTAssertEqual(progress.fraction(file: 0, received: 90), 0.8)
+        XCTAssertNil(progress.fraction(file: 3, received: 1))
+        XCTAssertNil(FirmwareDownloadProgress(sizes: [0]).fraction(file: 0, received: 1))
     }
 }

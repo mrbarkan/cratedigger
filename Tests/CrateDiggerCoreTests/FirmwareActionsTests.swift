@@ -103,7 +103,23 @@ final class FirmwareActionsTests: XCTestCase {
     /// The live one is no "parked" one, also when it is the release itself.
     func testTheLiveOneIsNeverTheParkedOne() {
         let live = FirmwareInstall.make(".rockbox", "-261223", receipt: .make(package: "aa11"))
-        XCTAssertNil(FirmwareActions.parked(FirmwareFixtures.release(), in: [live]))
+        XCTAssertNil(FirmwareActions.parked(FirmwareFixtures.release(), in: [live], copies: []))
+    }
+
+    /// Put Back a Copy can leave two of the release. The name of a folder does
+    /// not say which has the newest settings and plays.
+    func testOfTwoParkedOnesTheOneUsedLastIsSwitchedTo() {
+        let two = [dec, dec + "-2"].map { FirmwareInstall.make($0, "-261223", receipt: .make(package: "aa11")) }
+        func copy(of folder: String, at time: TimeInterval) -> FirmwareCopy {
+            .make(folder, createdAt: Date(timeIntervalSince1970: time), parkedAs: folder)
+        }
+        func chosen(_ copies: [FirmwareCopy]) -> FirmwareAction? {
+            available([.make()] + two, answer: .newer, copies: copies).main?.action
+        }
+        XCTAssertEqual(chosen([copy(of: dec, at: 200), copy(of: dec + "-2", at: 100)]), .switchTo(dec))
+        XCTAssertEqual(chosen([copy(of: dec, at: 100), copy(of: dec + "-2", at: 200)]), .switchTo(dec + "-2"))
+        XCTAssertEqual(chosen([copy(of: dec, at: 100)]), .switchTo(dec), "nothing tells when the other was used")
+        XCTAssertEqual(chosen([]), .switchTo(dec + "-2"))
     }
 
     /// No firmware folder at all is not an unfinished run, and exactly when a
@@ -122,8 +138,7 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertEqual([actions.main, actions.goBack, actions.putBackACopy].map { $0?.isOn }, [false, false, false])
         XCTAssertEqual(actions.parked[nov]?.map(\.isOn), [false, true], "nothing goes live when one is removed")
         XCTAssertEqual(actions.caption, "CrateDigger can only install once you have checked that this iPod still "
-                       + "connects to the Mac without its firmware folder. The steps are in CrateDigger's "
-                       + "docs/PODBOX_CHECKS.md, under M16a.")
+                       + "connects to the Mac without its firmware folder.")
         XCTAssertNil(available([.make()], passed: []).caption, "there is no button to explain")
     }
 

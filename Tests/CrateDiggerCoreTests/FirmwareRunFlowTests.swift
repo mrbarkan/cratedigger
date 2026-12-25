@@ -26,6 +26,15 @@ final class FirmwareRunFlowTests: XCTestCase {
 
     // MARK: A run
 
+    /// After Put Back a Copy both can be of one build. The same name twice says
+    /// nothing about which is which.
+    func testTwoOfOneBuildAreToldApartAtTheEnd() {
+        var flow = running(.putBack("Copy 1"), .switching)
+        flow.end(.success(.installed(report())), on: "IPOD", before: "PodBox of 23 Dec 2026")
+        guard case .done(let ending) = flow.stage else { return XCTFail("\(flow.stage)") }
+        XCTAssertEqual(ending.lines.last, "The one you used until now is of the same build. It is still on the iPod, as it was.")
+    }
+
     func testARunFromTheQuestionToItsEnd() {
         var flow = FirmwareRunFlow()
         XCTAssertEqual(flow.stage, .asking)
@@ -369,6 +378,29 @@ final class FirmwareRunFlowTests: XCTestCase {
         var asking = FirmwareRunFlow()
         XCTAssertFalse(asking.wasSwitched("It was made."))
         XCTAssertEqual(asking.stage, .asking)
+    }
+
+    /// "Connect it again" stood there while the iPod was connected again.
+    func testAFailedRunWhoseIPodIsBack() {
+        var flow = running(.update, .preparing)
+        flow.end(.failure(FirmwareVolumeError.gone), on: "IPOD", before: nil)
+        flow.cameBack(on: "IPOD", hasFirmware: true)
+        XCTAssertEqual(failure(flow), "IPOD is connected again. Its firmware is in place and nothing is unfinished.")
+        flow.cameBack(on: "IPOD", hasFirmware: false)
+        XCTAssertEqual(failure(flow), "IPOD is connected again. It has no firmware in place.")
+
+        // What went before it is still said.
+        flow = running(.remove("a", then: ["b"]))
+        flow.start(flow.end(.success(.removed(["Small faults."])), on: "IPOD", before: nil)!)
+        flow.end(.failure(FirmwareVolumeError.gone), on: "IPOD", before: nil)
+        flow.cameBack(on: "IPOD", hasFirmware: true)
+        XCTAssertEqual(failure(flow)?.hasSuffix(" 1 older firmware was removed from IPOD before that. The one in use was "
+                                                + "not touched. Small faults."), true)
+
+        // Only a failure tells of it.
+        flow = running(.update, .preparing)
+        flow.cameBack(on: "IPOD", hasFirmware: true)
+        XCTAssertTrue(flow.isRunning)
     }
 
     // MARK: Whether one may start

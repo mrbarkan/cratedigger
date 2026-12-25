@@ -28,7 +28,26 @@ public protocol FirmwareDownloading: Sendable {
         -> (file: URL, release: FirmwareRelease)
     /// The `<theme>.zip` files of a theme repository, without `all-themes.zip`.
     func themes(repository: String) async throws -> [FirmwareAsset]
-    func theme(_ asset: FirmwareAsset, into folder: URL) async throws -> URL
+    func theme(_ asset: FirmwareAsset, into folder: URL,
+               progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL
+}
+
+/// How far the files of one update have come, all of them together. A theme
+/// that came after the bar was full looked like a run that hangs.
+public struct FirmwareDownloadProgress: Sendable {
+    private let sizes: [Int64]
+
+    /// In the order they are downloaded.
+    public init(sizes: [Int]) {
+        self.sizes = sizes.map(Int64.init)
+    }
+
+    /// `received` of the file at `index`; those before it are done with.
+    public func fraction(file index: Int, received: Int64) -> Double? {
+        let total = sizes.reduce(0, +)
+        guard total > 0, sizes.indices.contains(index) else { return nil }
+        return Double(sizes[..<index].reduce(0, +) + min(received, sizes[index])) / Double(total)
+    }
 }
 
 /// Brings a package or a theme from GitHub to a folder on the Mac, and hands
@@ -74,9 +93,10 @@ public struct GitHubFirmwareDownloader: FirmwareDownloading {
         try await fetcher.themes(repository: repository)
     }
 
-    public func theme(_ asset: FirmwareAsset, into folder: URL) async throws -> URL {
+    public func theme(_ asset: FirmwareAsset, into folder: URL,
+                      progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
         try await file(at: asset.url, size: asset.size, sha256: asset.sha256, name: asset.name, into: folder,
-                       progress: { _, _ in })
+                       progress: progress)
     }
 
     /// The proven file in `folder`. It is downloaded as `….part` and gets its

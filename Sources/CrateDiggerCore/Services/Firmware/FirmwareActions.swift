@@ -68,7 +68,7 @@ public struct FirmwareActions: Equatable, Sendable {
         let mayInstall = isMatchedByUUID && (live == nil || passed.contains(m16aCheck))
         if let live {
             if let record, record.answer == .newer || record.answer == .incomplete, live.updateSource != nil {
-                if let release = record.release, let there = parked(release, in: installs) {
+                if let release = record.release, let there = parked(release, in: installs, copies: copies) {
                     actions.main = Button(action: .switchTo(there.folderName),
                                           title: "Switch to \(FirmwareText.mark(of: release))…", isOn: mayInstall)
                 } else {
@@ -97,20 +97,24 @@ public struct FirmwareActions: Equatable, Sendable {
             if actions.hasButtons { actions.caption = unknown }
         } else if actions.hasButtonsThatAreOff {
             actions.caption = "CrateDigger can only install once you have checked that this iPod still connects to "
-                + "the Mac without its firmware folder. The steps are in CrateDigger's docs/PODBOX_CHECKS.md, "
-                + "under M16a."
+                + "the Mac without its firmware folder."
         }
         return actions
     }
 
     /// The parked install that is this very release. Installing it anew would
-    /// give a second one, without the settings and plays of the first.
-    public static func parked(_ release: FirmwareRelease, in installs: [FirmwareInstall]) -> FirmwareInstall? {
+    /// give a second one, without the settings and plays of the first. Of
+    /// several the one that was used last, by the copy made when it was parked.
+    public static func parked(_ release: FirmwareRelease, in installs: [FirmwareInstall],
+                              copies: [FirmwareCopy]) -> FirmwareInstall? {
         guard let published = release.sha256?.lowercased() else { return nil }
-        return installs.last {
+        func usedUntil(_ install: FirmwareInstall) -> Date {
+            copies.first { $0.info.parkedAs == install.folderName }?.info.createdAt ?? .distantPast
+        }
+        return installs.filter {
             !$0.isLive && $0.hasImage && $0.sourceID == release.sourceID
                 && $0.receipt?.packageSHA256?.lowercased() == published
-        }
+        }.max { (usedUntil($0), $0.folderName) < (usedUntil($1), $1.folderName) }
     }
 
     /// The copies that hold something to start and are of the live firmware's

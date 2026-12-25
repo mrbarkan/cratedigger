@@ -58,6 +58,16 @@ struct FirmwareSection: View {
                     caption(unsaved)
                 }
             }
+            // Also while the folder is away, which is in the middle of the steps.
+            if !isVerifiedAndSaved, let device = context.mountedDevice {
+                DisclosureGroup("How to check it") {
+                    Text(verbatim: FirmwareSheetText.checkSteps(volume: device.volumeURL, deviceName: device.name)
+                        .joined(separator: "\n\n"))
+                        .font(.caption)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             Toggle("Look for new firmware once a day when an iPod is connected", isOn: $checksDaily)
                 .onChange(of: checksDaily) { isOn in
                     PreferencesStore.shared.checksForFirmware = isOn

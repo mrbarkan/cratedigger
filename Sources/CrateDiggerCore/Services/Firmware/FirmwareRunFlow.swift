@@ -205,6 +205,16 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         return true
     }
 
+    /// The iPod of a run that failed is connected again, and a look found
+    /// nothing left to do: "connect it again" no longer holds.
+    public mutating func cameBack(on deviceName: String, hasFirmware: Bool) {
+        guard case .failed = stage else { return }
+        let state = hasFirmware ? "Its firmware is in place and nothing is unfinished."
+            : "It has no firmware in place."
+        fail("\(deviceName) is connected again. " + state
+             + (removed > 0 ? " " + FirmwareText.state(on: deviceName, removed: removed) : ""))
+    }
+
     /// One line of the list a run goes through.
     public struct Row: Equatable, Sendable {
         public enum State: Equatable, Sendable { case done, now, waiting }
@@ -316,8 +326,13 @@ public struct FirmwareEnding: Equatable, Sendable {
             ? "Press Eject, then hold Menu + Select until the logo shows."
             : "Press Eject. The iPod asks to restart: answer Yes. It may also restart by itself. "
                 + "Until it has, music may not play."]
-        if let before, report.parkedAs != nil { lines.append("\(before) is still on the iPod, as it was.") }
-        return FirmwareEnding(title: "\(FirmwareText.name(report.liveTitle, build: report.liveBuild)) is on \(deviceName)",
+        let live = FirmwareText.name(report.liveTitle, build: report.liveBuild)
+        if let before, report.parkedAs != nil {
+            lines.append(before == live
+                ? "The one you used until now is of the same build. It is still on the iPod, as it was."
+                : "\(before) is still on the iPod, as it was.")
+        }
+        return FirmwareEnding(title: "\(live) is on \(deviceName)",
                               lines: lines, notes: report.notes, offersEject: true, removable: report.removable)
     }
 

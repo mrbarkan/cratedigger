@@ -308,6 +308,77 @@ final class FirmwareSheetTests: XCTestCase {
         XCTAssertFalse(sheet.canStart)
     }
 
+    // MARK: An iPod that went and came back
+
+    private func look() throws -> FirmwareState {
+        FirmwareState(installs: FirmwareInstallFinder.installs(volumeRoot: iPod),
+                      situation: .decide(try FirmwareSituation.look(volumeRoot: iPod), record: nil))
+    }
+
+    private func failed(_ error: Error) throws -> FirmwareSheetModel {
+        let sheet = try sheet(.update)
+        sheet.debugShow(flow(.update) { $0.show(.preparing, 0.4) }, job: .update)
+        XCTAssertNil(sheet.ended(.failure(error), before: nil))
+        return sheet
+    }
+
+    /// "Connect it again and CrateDigger shows what can be done": it did, in
+    /// the main window, while this sheet kept asking for the iPod.
+    func testASheetWhoseIPodIsBackShowsWhatIsLeftToDo() throws {
+        let sheet = try failed(FirmwareVolumeError.gone)
+        sheet.looked(nil)
+        guard case .failed = sheet.flow.stage else { return XCTFail("\(sheet.flow.stage)") }
+        sheet.looked(try look())
+        XCTAssertEqual(sheet.action, .finish)
+        XCTAssertEqual(sheet.flow.stage, .asking)
+        XCTAssertEqual(sheet.notice, "IPOD is connected again.")
+        XCTAssertFalse(sheet.canStart, "nothing starts by itself")
+    }
+
+    func testASheetWhoseIPodIsBackAndWellSaysSo() throws {
+        try FileManager.default.removeItem(at: iPod.appendingPathComponent(".rockbox-cd-new"))
+        let sheet = try failed(FirmwareVolumeError.gone)
+        // A look that failed knows nothing.
+        sheet.looked(FirmwareState(installs: [], situation: nil))
+        guard case .failed(let text) = sheet.flow.stage else { return XCTFail("\(sheet.flow.stage)") }
+        XCTAssertFalse(text.contains("again. Its"), text)
+        sheet.looked(try look())
+        guard case .failed(let after) = sheet.flow.stage else { return XCTFail("\(sheet.flow.stage)") }
+        XCTAssertTrue(after.hasPrefix("IPOD is connected again. Its firmware is in place"), after)
+    }
+
+    /// The reason of any other failure stays to be read.
+    func testAnotherReasonOutlivesThePullOfTheCable() throws {
+        let sheet = try failed(URLError(.notConnectedToInternet))
+        let before = sheet.flow.stage
+        sheet.looked(nil)
+        sheet.looked(try look())
+        XCTAssertEqual(sheet.flow.stage, before)
+        XCTAssertEqual(sheet.action, .update)
+    }
+
+    /// Try Again while it was away had nothing to read.
+    func testWhatCouldNotBeAskedIsAskedOnceTheIPodIsBack() async throws {
+        try FileManager.default.removeItem(at: iPod.appendingPathComponent(".rockbox-cd-new"))
+        let found = try offer()
+        var isConnected = false
+        let sheet = try sheet(.update) { _ in
+            guard await MainActor.run(body: { isConnected }) else { throw FirmwareVolumeError.gone }
+            return found
+        }
+        sheet.load()
+        await wait(for: sheet)
+        sheet.looked(nil)
+        isConnected = true
+        sheet.looked(try look())
+        XCTAssertEqual(sheet.loading, .reading)
+        await wait(for: sheet)
+        XCTAssertTrue(sheet.canStart)
+        // Every later look leaves it alone.
+        sheet.looked(try look())
+        XCTAssertEqual(sheet.loading, .done)
+    }
+
     /// Preferences is a small window. What an update keeps had a slit of it.
     func testTheSheetIsAsHighAsTheScreenAllows() {
         XCTAssertGreaterThanOrEqual(FirmwareSheetController.maxContentHeight(windowTop: 800, screenBottom: 0), 480)

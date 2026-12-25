@@ -147,6 +147,28 @@ public enum FirmwareSheetText {
                 + "version in use now."
     }
 
+    /// How the owner finds out what that switch asks (M16a in
+    /// `docs/PODBOX_CHECKS.md`). `volume` is where the iPod is mounted now.
+    public static func checkSteps(volume: URL, deviceName: String) -> [String] {
+        func quoted(_ name: String) -> String {
+            "'" + volume.appendingPathComponent(name).path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        let live = quoted(".rockbox"), away = quoted(".rockbox-away")
+        return [
+            "Copy these steps first: they are not shown while the iPod is away.",
+            "1. In Disk Utility press Unmount for \(deviceName), then Mount. Do not eject. The iPod must stay on its USB "
+                + "screen.",
+            "2. In Terminal:\nmv \(live) \(away)",
+            "3. Eject the iPod and restart it: hold Menu + Select until the logo shows. It cannot start its firmware "
+                + "now, and that is meant.",
+            "4. Connect it. It must appear on the Mac. If it does not: hold Menu + Select until the logo shows, then "
+                + "hold Select + Play until it says that it can be disconnected.",
+            "5. In Terminal:\nmv \(away) \(live)",
+            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, turn the switch on and "
+                + "press Save. If it did not appear, leave the switch off.",
+        ]
+    }
+
     /// Under the "Verified on this iPod" switch, which is saved with the profile.
     public static func checkCaption(isTicked: Bool, isSaved: Bool) -> String? {
         isTicked == isSaved ? nil : "Press Save to use it."
@@ -188,9 +210,12 @@ public enum FirmwareSheetText {
         }
     }
 
-    public static func sentence(_ phase: FirmwarePhase, hasLive: Bool) -> String {
+    /// `withThemes`: the newest version of some comes too.
+    public static func sentence(_ phase: FirmwarePhase, hasLive: Bool, withThemes: Bool = false) -> String {
         switch phase {
-        case .downloading: return "The new version comes to this Mac first."
+        case .downloading:
+            return withThemes ? "The new version and the themes you ticked come to this Mac first."
+                : "The new version comes to this Mac first."
         case .checkingDisk: return "macOS looks for faults on the iPod's disk. This can take up to 10 minutes."
         case .backingUp: return "A full copy goes to this Mac and is compared with the iPod."
         case .preparing: return hasLive ? "The other version is put together beside the one in use."

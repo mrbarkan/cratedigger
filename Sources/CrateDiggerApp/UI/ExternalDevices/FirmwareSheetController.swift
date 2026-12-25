@@ -111,6 +111,11 @@ final class FirmwareSheetModel: ObservableObject {
     /// Reads what an update would do; a test hands in its own.
     private let readOffer: ((FirmwareRelease?) async throws -> FirmwareOffer)?
     private var loadTask: Task<Void, Never>?
+    /// The iPod was not connected at the last look, or the run ended for that.
+    private var isAway = false
+    /// The last run ended because the iPod went. Any other reason stays to be
+    /// read, whatever the owner does with the cable.
+    private var hasLostIPod = false
     private var subscription: AnyCancellable?
 
     init(library: LibraryViewModel?, profileID: UUID, deviceName: String, state: FirmwareState, action: FirmwareAction,
@@ -310,7 +315,38 @@ final class FirmwareSheetModel: ObservableObject {
             notice = FirmwareSheetText.releaseChanged(changed.release)
             load(known: changed.release)
         }
+        if case .failure(let error as FirmwareVolumeError) = result {
+            hasLostIPod = [.gone, .notMounted, .otherVolume].contains(error)
+        } else {
+            hasLostIPod = false
+        }
+        isAway = hasLostIPod
         return next
+    }
+
+    /// After each look at the connected iPods; nil when this one is not among
+    /// them. A sheet that says to connect it goes on once it is back: with what
+    /// is left to do, as it promised, else with what it was about to ask.
+    /// Nothing starts by itself.
+    func looked(_ new: FirmwareState?) {
+        guard !flow.isRunning else { return }
+        guard let new else { return isAway = true }
+        guard isAway, let situation = new.situation else { return }
+        isAway = false
+        state = new
+        let couldNotAsk: Bool
+        if case .failed = loading { couldNotAsk = flow.stage == .asking } else { couldNotAsk = false }
+        var hasFailed = false
+        if case .failed = flow.stage { hasFailed = hasLostIPod }
+        guard couldNotAsk || hasFailed else { return }
+        if situation.isUnfinished {
+            open(.finish)
+            notice = "\(deviceName) is connected again."
+        } else if couldNotAsk {
+            load()
+        } else {
+            flow.cameBack(on: deviceName, hasFirmware: new.live != nil)
+        }
     }
 
     func wasSwitched(_ line: String) -> Bool { flow.wasSwitched(line) }
@@ -343,6 +379,7 @@ struct FirmwareSheetView: View {
     static let sheetWidth: CGFloat = 620
     private static let keyWidth: CGFloat = 104
 
+    @State private var showsAllNotes = false
     /// The safe button of a question, which Return presses.
     @FocusState private var isSafeButtonFocused: Bool
 
@@ -477,20 +514,24 @@ struct FirmwareSheetView: View {
     @ViewBuilder
     private func releaseNotes(_ offer: FirmwareOffer) -> some View {
         let notes = FirmwareText.readableNotes(offer.release.notes, sourceID: offer.source.id)
+        let opening = FirmwareText.opening(ofNotes: notes)
         if !notes.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 key("What \(offer.source.name) says about it")
                 // Other people's text: verbatim, so nothing in it becomes a link.
-                ScrollView {
-                    Text(verbatim: notes)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: showsAllNotes ? notes : opening ?? notes)
                         .font(CarbonFont.sans(11.5))
                         .foregroundStyle(theme.ink2)
                         .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if opening != nil {
+                        Button(showsAllNotes ? "Show Less" : "Show All") { showsAllNotes.toggle() }
+                            .controlSize(.small)
+                    }
                 }
-                .frame(maxHeight: 90)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.paper))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.hair.opacity(0.5), lineWidth: 1))
                 note(FirmwareSheetText.onlyTheNewestNotes)
@@ -576,7 +617,9 @@ struct FirmwareSheetView: View {
             } else if let stop = sheet.flow.stopLine {
                 note(stop, isLit: true)
             } else {
-                note(sheet.flow.phase.map { FirmwareSheetText.sentence($0, hasLive: sheet.state.live != nil) } ?? "Letting go of the iPod first.")
+                note(sheet.flow.phase.map {
+                    FirmwareSheetText.sentence($0, hasLive: sheet.state.live != nil, withThemes: !sheet.chosenThemes.isEmpty)
+                } ?? "Letting go of the iPod first.")
             }
             // An iPod that hangs has to be unplugged, which is said above.
             if !sheet.flow.isWithoutAnswer { note("Keep the iPod plugged in.") }

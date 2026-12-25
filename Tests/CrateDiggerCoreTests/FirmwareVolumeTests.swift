@@ -157,7 +157,7 @@ final class FirmwareVolumeTests: XCTestCase {
     func testAFolderThatIsNoVolumeIsRefused() throws {
         XCTAssertThrowsError(try MountedFirmwareVolume(volumeRoot: FileManager.default.temporaryDirectory,
                                                        uuid: UUID().uuidString)) {
-            XCTAssertEqual($0 as? FirmwareVolumeError, .notMounted)
+            XCTAssertEqual($0 as? FirmwareVolumeError, .gone)
         }
     }
 

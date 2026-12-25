@@ -88,6 +88,7 @@ extension LibraryViewModel {
             for (target, look) in zip(targets, looks) where next[target.profileID] != nil {
                 closeFirmwareRecord(device: target.device, profileID: target.profileID, look: look)
             }
+            if let sheet = firmwareSheet { sheet.looked(next[sheet.profileID]) }
             checkDueFirmware()
         }
     }
