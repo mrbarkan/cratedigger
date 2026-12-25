@@ -16,7 +16,7 @@ final class FirmwareRunFlowTests: XCTestCase {
 
     private func report(removable: [String] = []) -> FirmwareRunReport {
         FirmwareRunReport(parkedAs: nov, liveTitle: "PodBox", liveBuild: "build of 23 Dec 2026", notes: [],
-                          wasWithoutLive: false, removable: removable)
+                          wasWithoutLive: false, removable: removable, hasAnother: true, isUnused: false)
     }
 
     private func failure(_ flow: FirmwareRunFlow) -> String? {

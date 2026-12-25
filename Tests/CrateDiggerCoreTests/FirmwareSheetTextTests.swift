@@ -108,6 +108,8 @@ final class FirmwareSheetTextTests: XCTestCase {
             "PodBox stays on the iPod as it is. Switch back at any time.",
             "It is put on the iPod beside PodBox first. Then CrateDigger ejects the iPod, and this sheet shows how to "
                 + "restart it for the switch.",
+            "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod and "
+                + "press Switch To… beside PodBox of 23 Dec 2026 in Preferences > Devices.",
             "Keep the iPod plugged in.",
         ])
         XCTAssertEqual(text.button, "Add and Switch")
@@ -141,7 +143,7 @@ final class FirmwareSheetTextTests: XCTestCase {
         let stays = "Settings and plays of PodBox of 23 Dec 2026 stay with that one, and are there again when you switch back."
         let added = ["rockbox.ipod", "database.ignore", "cratedigger.json"]
         XCTAssertEqual(first(rockPodInstall(), holding: added),
-                       "It starts with its own settings. RockPod keeps a music library of its own, apart from PodBox's. " + stays)
+                       "It starts with its own settings. " + FirmwareFixtures.source("rockpod").musicNote + " " + stays)
         XCTAssertEqual(first(rockPodInstall(source: nil), holding: added),
                        "It starts with its own settings and an empty library of its own. " + stays)
         XCTAssertTrue(first(rockPodInstall(), holding: added + ["config.cfg"]).hasPrefix("It has the settings and plays"))
@@ -157,7 +159,7 @@ final class FirmwareSheetTextTests: XCTestCase {
         let text = diskMode(.restarting)
         XCTAssertEqual(text.title, "Restart IPOD for the switch")
         XCTAssertEqual(text.steps.map(\.text), [
-            "CrateDigger ejects the iPod. Wait until it shows its menu, or that it can be disconnected.",
+            "CrateDigger ejects the iPod. Leave the cable in and wait until it shows its menu, or that it can be disconnected.",
             "Hold Menu + Select until the logo shows, then hold Select + Play.",
             "The iPod shows “Do not disconnect”. Press Continue.",
         ])
@@ -178,7 +180,7 @@ final class FirmwareSheetTextTests: XCTestCase {
         }
         check(.ejecting, [.now, .waiting, .waiting], "CrateDigger is ejecting IPOD.", .goOn, "Continue", isOn: false)
         check(.restarting, [.done, .now, .waiting],
-              "Waiting for IPOD to come back. If nothing happens for a minute, do step 2 again.",
+              "Waiting for IPOD to come back. If nothing happens for a minute, check the cable, then do step 2 again.",
               .goOn, "Continue", isOn: false)
         check(.stillFirmware("PodBox"), [.now, .waiting, .waiting],
               "IPOD started PodBox again, so nothing was switched. Press Eject Again and go through the steps once more. "
@@ -424,7 +426,7 @@ final class FirmwareSheetTextTests: XCTestCase {
     private func ending(withoutLive: Bool = false, notes: [String] = [], removable: [String] = []) -> FirmwareEnding {
         .installed(FirmwareRunReport(parkedAs: withoutLive ? nil : nov, liveTitle: "PodBox",
                                      liveBuild: "build of 23 Dec 2026", notes: notes, wasWithoutLive: withoutLive,
-                                     removable: removable),
+                                     removable: removable, hasAnother: !withoutLive, isUnused: false),
                    deviceName: "IPOD", before: withoutLive ? nil : "PodBox of 13 Nov 2026")
     }
 

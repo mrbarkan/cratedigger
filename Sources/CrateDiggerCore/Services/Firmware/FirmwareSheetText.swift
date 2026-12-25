@@ -83,8 +83,9 @@ public enum FirmwareSheetText {
             return Asking(title: "Try another firmware on \(deviceName)?",
                           lines: [emptyLibrary, "Your music and playlists are shared by every firmware.",
                                   "\(present ?? "What is in use now") stays on the iPod as it is. Switch back at any time.",
-                                  "It is put on the iPod beside \(present ?? "what is in use now") first. " + restart,
-                                  "Keep the iPod plugged in."],
+                                  "It is put on the iPod beside \(present ?? "what is in use now") first. " + restart]
+                              + (live.map { [wayBack("press Switch To… beside \(FirmwareText.name(of: $0))")] } ?? [])
+                              + ["Keep the iPod plugged in."],
                           button: "Add and Switch")
         case .remove(let folders):
             let safe = " goes to this Mac first, so it can be put back. The firmware in use is not touched."
@@ -351,7 +352,7 @@ public enum FirmwareSheetText {
             line = "CrateDigger is ejecting \(deviceName)."
         case .restarting:
             now = 1
-            line = "Waiting for \(deviceName) to come back. If nothing happens for a minute, do step 2 again."
+            line = "Waiting for \(deviceName) to come back. If nothing happens for a minute, check the cable, then do step 2 again."
         case .stillFirmware(let name):
             now = 0
             line = "\(deviceName) started \(liveName ?? name) again, so nothing was switched. Press Eject Again and go through the "
@@ -373,7 +374,8 @@ public enum FirmwareSheetText {
             line = "\(deviceName) is connected again. Press Continue if it shows “Do not disconnect”. "
                 + "If it shows anything else, do step 2 again."
         }
-        let steps = ["CrateDigger ejects the iPod. Wait until it shows its menu, or that it can be disconnected.",
+        let steps = ["CrateDigger ejects the iPod. Leave the cable in and wait until it shows its menu, or that it can be "
+                         + "disconnected.",
                      "Hold Menu + Select until the logo shows, then hold Select + Play.",
                      "The iPod shows “Do not disconnect”. Press Continue."]
         return DiskMode(

@@ -1035,6 +1035,8 @@ public final class FirmwareInstaller: Sendable {
             throw FirmwareCopyError.changed(device: deviceName)
         }
         let parkedAs = try live.map { try freeName(for: $0.install, under: root) }
+        // Told by the copy made under the name it is about to lose.
+        let isUnused = iPod.folder(incoming)?.install.isUnused(copies: copies.copies(volumeUUID: volume.uuid)) ?? false
         guard token.beginSwitching() else { throw CancellationError() }
         defer { token.endSwitching() }
         try note(kind, copy: puttingBack, isSwitching: true, goesLive: incoming, parking: parkedAs)
@@ -1052,7 +1054,9 @@ public final class FirmwareInstaller: Sendable {
         return FirmwareRunReport(
             parkedAs: parkedAs?.name, liveTitle: install.title, liveBuild: FirmwareText.buildText(install) ?? "",
             notes: notes + iPod.notes, wasWithoutLive: isInDiskMode || live?.starts != true,
-            removable: olderInstalls(than: [live?.install, install], in: iPod, besides: incoming))
+            removable: olderInstalls(than: [live?.install, install], in: iPod, besides: incoming),
+            hasAnother: iPod.folders.contains { $0.hasImage && $0.name != incoming && $0.name != .ready },
+            isUnused: isUnused)
     }
 
     /// Keeps on the Mac what is about to be done to the iPod.

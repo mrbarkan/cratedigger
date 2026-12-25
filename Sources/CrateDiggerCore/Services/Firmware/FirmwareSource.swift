@@ -81,7 +81,8 @@ public enum FirmwareCatalogue {
         FirmwareSource(id: "rockpod", name: "RockPod", repository: "nuxcodes/rockpod",
                        tag: .newest, flavour: .stockRockbox, buildMark: .day,
                        assetNames: ["ipodvideo": ["rockbox-ipodvideo-5g.zip", "rockbox-5g.zip"]],
-                       musicNote: "RockPod keeps a music library of its own, apart from PodBox's."),
+                       musicNote: "RockPod has a music library of its own. Open Database on the iPod and answer Yes to build it. "
+                           + "Your files are not touched."),
         FirmwareSource(id: "rockwheel", name: "RockWheel", repository: "ssarkisy/RockWheel",
                        tag: .newest, flavour: .stockRockbox, buildMark: .version,
                        assetNames: ["ipodvideo": ["rockbox.zip"]],

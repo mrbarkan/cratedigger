@@ -99,7 +99,7 @@ final class FirmwareSheetTests: XCTestCase {
         try add("done", .update) {
             $0.end(.success(.installed(FirmwareRunReport(
                 parkedAs: parked, liveTitle: "PodBox", liveBuild: "build of 23 Dec 2026", notes: ["A note."],
-                wasWithoutLive: false, removable: [parked]))), on: "IPOD", before: "PodBox of 13 Nov 2026")
+                wasWithoutLive: false, removable: [parked], hasAnother: true, isUnused: false))), on: "IPOD", before: "PodBox of 13 Nov 2026")
         }
         try add("failed", .update) { $0.end(.failure(CancellationError()), on: "IPOD", before: nil) }
         for (name, sheet) in [("1 try", try sheet(.tryAnother)), ("2 try read", try triedAnother()),
@@ -382,6 +382,29 @@ final class FirmwareSheetTests: XCTestCase {
         await wait(for: sheet)
         guard case .failed = sheet.loading else { return XCTFail("\(sheet.loading)") }
         XCTAssertFalse(sheet.canStart)
+    }
+
+    /// "If it does not start: …" stood on the page that Eject took away.
+    func testEjectLeavesTheWayBackOnScreen() throws {
+        func isClosed(byEjectingAfter job: FirmwareJob, _ outcome: FirmwareRunFlow.Outcome) throws -> Bool {
+            let sheet = try sheet(.switchTo(parked))
+            sheet.debugShow(flow(job) { $0.end(.success(outcome), on: "IPOD", before: "PodBox of 13 Nov 2026") }, job: job)
+            let controller = FirmwareSheetController(sheet: sheet, maxContentHeight: 420)
+            var isClosed = false
+            controller.onClose = { isClosed = true }
+            sheet.controller = controller
+            sheet.eject()
+            guard !isClosed, case .done(let ending) = sheet.flow.stage else { return isClosed }
+            XCTAssertFalse(ending.offersEject)
+            XCTAssertTrue(ending.lines.joined().contains("If it does not start"))
+            return isClosed
+        }
+        func report(inDiskMode: Bool) -> FirmwareRunReport {
+            FirmwareRunReport(parkedAs: parked, liveTitle: "RockPod", liveBuild: "build of 1 Aug 2026", notes: [],
+                              wasWithoutLive: inDiskMode, removable: [], hasAnother: true, isUnused: false)
+        }
+        XCTAssertFalse(try isClosed(byEjectingAfter: .finishSwitch(parked), .switched(report(inDiskMode: true))))
+        XCTAssertTrue(try isClosed(byEjectingAfter: .update, .installed(report(inDiskMode: false))))
     }
 
     // MARK: Another firmware

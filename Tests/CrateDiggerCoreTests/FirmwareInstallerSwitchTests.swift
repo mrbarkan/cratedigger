@@ -104,7 +104,8 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
 
         let there = try finish(rig, rockPod)
         XCTAssertEqual(there, FirmwareRunReport(parkedAs: nov, liveTitle: "RockPod", liveBuild: "build of 1 Aug 2026",
-                                                notes: [], wasWithoutLive: true, removable: []))
+                                                notes: [], wasWithoutLive: true, removable: [],
+                                                hasAnother: true, isUnused: true))
         XCTAssertEqual(rig.steps.all, [.flush, .rename(from: live, to: nov), .flush, .rename(from: rockPod, to: live),
                                        .flush])
         XCTAssertEqual(rig.steps.phases, [.checking, .backingUp, .switching])
@@ -486,6 +487,18 @@ final class FirmwareInstallerSwitchTests: XCTestCase {
         let back = try finish(rig, nov)
         XCTAssertEqual(try rig.contents(live), podBox)
         XCTAssertEqual(try rig.contents(try XCTUnwrap(back.parkedAs)), marked)
+    }
+
+    /// The first rename was made, then the cable came out, and Finish is pressed.
+    func testFinishTellsWhetherThereIsAWayBack() throws {
+        let rig = try withRockPod()
+        try FileManager.default.moveItem(at: rig.url(live), to: rig.url(nov))
+        var report = try rig.installer().switchTo(folderName: rockPod)
+        XCTAssertTrue(report.wasWithoutLive && report.hasAnother && report.isUnused)
+        for folder in [nov, live] { try FileManager.default.removeItem(at: rig.url(folder)) }
+        let copy = try XCTUnwrap(copies(rig).first { $0.info.sourceID == "podbox" || $0.info.sourceID == "rockpod" })
+        report = try rig.installer().putBack(copy, acceptsDamagedLive: false)
+        XCTAssertFalse(report.hasAnother || report.isUnused)
     }
 
     // MARK: A copy of another firmware

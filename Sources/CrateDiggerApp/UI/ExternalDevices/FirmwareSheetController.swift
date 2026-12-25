@@ -352,11 +352,14 @@ final class FirmwareSheetModel: ObservableObject {
         load()
     }
 
+    /// The sheet stays when it says how to come back from a firmware that does
+    /// not start.
     func eject() {
-        controller?.close()
-        // It may have gone by itself. Then there is nothing left to do.
-        guard let library, let device = library.mountedDevice(forProfileID: profileID) else { return }
-        library.ejectDevice(device)
+        guard case .done(let ending) = flow.stage else { return }
+        if ending.afterEject.isEmpty { controller?.close() }
+        // It may have gone by itself.
+        guard let library, let device = library.mountedDevice(forProfileID: profileID) else { return flow.ejected() }
+        library.ejectDevice(device) { [weak self] in self?.flow.ejected() }
     }
 
     func importPlays() {

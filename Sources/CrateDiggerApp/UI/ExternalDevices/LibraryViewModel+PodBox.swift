@@ -432,7 +432,7 @@ extension LibraryViewModel {
     /// has saved its journal by the time its summary offers this (each record
     /// is flushed as it is written). A failure shows the system's own words.
     @MainActor
-    func ejectDevice(_ device: MountedDevice) {
+    func ejectDevice(_ device: MountedDevice, ejected: (() -> Void)? = nil) {
         guard !isDeviceInUse, !isFirmwareKeepingTheIPod else { return showDeviceBusyAlert("Eject \(device.name)") }
         let volume = device.volumeURL
         Task { @MainActor in
@@ -446,6 +446,7 @@ extension LibraryViewModel {
                 refreshDeviceKeep()   // still here, and its comparison was stopped
             } else {
                 showOLEDNotice("EJECTED")
+                ejected?()
             }
         }
     }

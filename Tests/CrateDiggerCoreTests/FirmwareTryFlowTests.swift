@@ -25,9 +25,10 @@ final class FirmwareTryFlowTests: XCTestCase {
         .success(.added(FirmwareAddReport(folderName: rockPod, title: "RockPod", build: "build of 1 Aug 2026", notes: notes)))
     }
 
-    private func switched(removable: [String] = []) -> Result<FirmwareRunFlow.Outcome, Error> {
+    private func switched(removable: [String] = [], isUnused: Bool = false) -> Result<FirmwareRunFlow.Outcome, Error> {
         .success(.switched(FirmwareRunReport(parkedAs: nov, liveTitle: "RockPod", liveBuild: "build of 1 Aug 2026",
-                                             notes: [], wasWithoutLive: true, removable: removable)))
+                                             notes: [], wasWithoutLive: true, removable: removable, hasAnother: true,
+                                             isUnused: isUnused)))
     }
 
     /// Added, and the run that follows is on.
@@ -77,19 +78,61 @@ final class FirmwareTryFlowTests: XCTestCase {
         XCTAssertEqual(next, .finishSwitch(rockPod))
         flow.start(next)
         flow.show(.switching, nil)
-        XCTAssertNil(flow.end(switched(removable: ["a"]), on: "IPOD", before: podBoxName))
+        XCTAssertNil(flow.end(switched(removable: ["a"], isUnused: true), on: "IPOD", before: podBoxName))
         let end = try ending(flow)
         XCTAssertEqual(end.title, "IPOD starts RockPod of 1 Aug 2026 from now on")
         XCTAssertEqual(end.lines, [
             "Press Eject, then hold Menu + Select until the logo shows.",
             "PodBox of 13 Nov 2026 is still on the iPod, as it was.",
-            "RockPod keeps a music library of its own, apart from PodBox's.",
+            "RockPod has a music library of its own. Open Database on the iPod and answer Yes to build it. Your files are "
+                + "not touched.",
             "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod "
                 + "and press Switch To… beside PodBox of 13 Nov 2026 in Preferences > Devices.",
         ])
         XCTAssertEqual(end.notes, ["Small faults."], "what the first half had to say")
         XCTAssertTrue(end.offersEject)
         XCTAssertEqual(end.removable, [], "a removal copies for a minute, which disk mode does not stand")
+    }
+
+    /// The owner reads how to come back when the new one does not start, and by
+    /// then the iPod is ejected.
+    func testTheWayBackStaysAfterTheEject() throws {
+        var flow = atDiskMode()
+        flow.start(.finishSwitch(rockPod))
+        flow.end(switched(), on: "IPOD", before: podBoxName)
+        let lines = try ending(flow).lines
+        XCTAssertFalse(try ending(flow).afterEject.isEmpty)
+        flow.ejected()
+        let after = try ending(flow)
+        XCTAssertEqual(after.title, "IPOD starts RockPod of 1 Aug 2026 from now on")
+        XCTAssertEqual(after.lines, ["Hold Menu + Select until the logo shows."] + lines.dropFirst())
+        XCTAssertFalse(after.offersEject)
+        XCTAssertTrue(after.afterEject.isEmpty)
+        flow.ejected()
+        XCTAssertEqual(try ending(flow), after)
+    }
+
+    /// The cable came out between the two renames, and the owner pressed Finish.
+    /// Or a copy was put back on an iPod that did not start.
+    func testAFinishInDiskModeSaysHowToComeBack() throws {
+        func end(hasAnother: Bool, isUnused: Bool = false, wasWithoutLive: Bool = true) throws -> FirmwareEnding {
+            var flow = running(.switchTo(rockPod))
+            flow.end(.success(.installed(FirmwareRunReport(
+                parkedAs: nil, liveTitle: "RockPod", liveBuild: "build of 1 Aug 2026", notes: [], wasWithoutLive: wasWithoutLive,
+                removable: [], hasAnother: hasAnother, isUnused: isUnused))), on: "IPOD", before: nil)
+            return try ending(flow)
+        }
+        let back = "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod "
+            + "and press Switch To… beside another one in Preferences > Devices."
+        var found = try end(hasAnother: true, isUnused: true)
+        XCTAssertEqual(found.lines, ["Press Eject, then hold Menu + Select until the logo shows.",
+                                     FirmwareFixtures.source("rockpod").musicNote, back])
+        XCTAssertEqual(found.afterEject.first, "Hold Menu + Select until the logo shows.")
+        found = try end(hasAnother: true)
+        XCTAssertEqual(found.lines.count, 2)
+        XCTAssertEqual(try end(hasAnother: false).lines.count, 1, "there is no other")
+        XCTAssertTrue(try end(hasAnother: false).afterEject.isEmpty)
+        XCTAssertFalse(try end(hasAnother: true, wasWithoutLive: false).lines.contains(back), "an update restarts by itself")
     }
 
     /// PodBox has its library: it must not read as if that were gone.
@@ -99,7 +142,7 @@ final class FirmwareTryFlowTests: XCTestCase {
         flow.start(try XCTUnwrap(flow.goOn(after: ready)))
         flow.end(.success(.switched(FirmwareRunReport(
             parkedAs: rockPod, liveTitle: "PodBox", liveBuild: "build of 13 Nov 2026", notes: [], wasWithoutLive: true,
-            removable: []))), on: "IPOD", before: "RockPod of 1 Aug 2026")
+            removable: [], hasAnother: true, isUnused: false))), on: "IPOD", before: "RockPod of 1 Aug 2026")
         XCTAssertFalse(try ending(flow).lines.joined().contains("library"))
         XCTAssertTrue(try XCTUnwrap(ending(flow).lines.last).contains("beside RockPod of 1 Aug 2026"))
     }
@@ -182,7 +225,7 @@ final class FirmwareTryFlowTests: XCTestCase {
         var flow = atDiskMode()
         flow.stop(.sleep)
         XCTAssertEqual(failure(flow), "The Mac went to sleep, so CrateDigger cannot tell any more whether IPOD was "
-                       + "restarted. \(unchanged) Press Try Again to begin the switch anew. \(isAdded)")
+                       + "restarted. \(unchanged) \(toStart) Press Try Again to begin the switch anew. \(isAdded)")
         XCTAssertNil(flow.goOn(after: ready))
         XCTAssertEqual(flow.again(.tryAnother, installs: []), .switchTo(rockPod))
     }

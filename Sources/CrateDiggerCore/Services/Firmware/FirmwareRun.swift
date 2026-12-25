@@ -206,15 +206,21 @@ public struct FirmwareRunReport: Equatable, Sendable {
     /// Older installs of the same source that CrateDigger built, which the
     /// owner may want to remove.
     public let removable: [String]
+    /// Another one that can be switched to is on the iPod.
+    public let hasAnother: Bool
+    /// The one that is live now has never run, so it has to find the music first.
+    public let isUnused: Bool
 
     public init(parkedAs: String?, liveTitle: String, liveBuild: String, notes: [String], wasWithoutLive: Bool,
-                removable: [String]) {
+                removable: [String], hasAnother: Bool, isUnused: Bool) {
         self.parkedAs = parkedAs
         self.liveTitle = liveTitle
         self.liveBuild = liveBuild
         self.notes = notes
         self.wasWithoutLive = wasWithoutLive
         self.removable = removable
+        self.hasAnother = hasAnother
+        self.isUnused = isUnused
     }
 }
 

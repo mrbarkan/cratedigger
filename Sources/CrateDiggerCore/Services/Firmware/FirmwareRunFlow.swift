@@ -172,8 +172,6 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     private var notes: [String] = []
     /// What this run was begun for is on the iPod, and the switch to it is on.
     private var added: FirmwareAddReport?
-    /// That one has never run. A copy that was put back has its settings.
-    private var isNew = false
     private var deviceName = ""
     /// The phases this run has really been in.
     private var entered: [FirmwarePhase] = []
@@ -187,7 +185,6 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             removed = 0
             notes = []
             added = nil
-            isNew = false
         }
         self.job = job
         refusal = nil
@@ -220,9 +217,9 @@ public struct FirmwareRunFlow: Equatable, Sendable {
     /// bus goes down with the Mac, so an iPod that never restarted comes back
     /// as a new connection all the same.
     public mutating func stop(_ reason: StopReason) {
-        if case .diskMode = stage, reason == .sleep {
+        if case .diskMode(let folder) = stage, reason == .sleep {
             fail("The Mac went to sleep, so CrateDigger cannot tell any more whether \(deviceName) was restarted. "
-                 + FirmwareText.state(on: deviceName, removed: 0) + " Press Try Again to begin the switch anew.")
+                 + FirmwareText.state(on: deviceName, removed: 0, of: .finishSwitch(folder)) + " Press Try Again to begin the switch anew.")
         }
         if isRunning, stopReason == nil { stopReason = reason }
     }
@@ -242,7 +239,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         case .success(.installed(let report)):
             stage = .done(.installed(report, deviceName: deviceName, before: before))
         case .success(.switched(let report)):
-            stage = .done(.switched(report, deviceName: deviceName, before: before, notes: notes, isNew: isNew))
+            stage = .done(.switched(report, deviceName: deviceName, before: before, notes: notes))
         case .success(.added(let report)):
             // A stop came too late to undo it, but nothing goes on by itself.
             guard stopReason == nil else {
@@ -251,7 +248,6 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             }
             // Its notes are of a disk and a copy that the next run looks at anew.
             added = report
-            if case .add = job { isNew = true }
             return .prepareSwitch(report.folderName)
         case .success(.prepared(let sentences)):
             guard stopReason == nil, case .prepareSwitch(let folder, _) = job else {
@@ -328,6 +324,12 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         guard case .failed = stage else { return false }
         stage = .done(FirmwareEnding(title: "The firmware is in place", lines: [line], offersEject: true))
         return true
+    }
+
+    /// The eject that the last page offers was made.
+    public mutating func ejected() {
+        guard case .done(let ending) = stage, !ending.afterEject.isEmpty else { return }
+        stage = .done(FirmwareEnding(title: ending.title, lines: ending.afterEject, notes: ending.notes, offersEject: false))
     }
 
     /// The iPod of a run that failed is connected again, and a look found
@@ -443,13 +445,18 @@ public struct FirmwareEnding: Equatable, Sendable {
     public let offersEject: Bool
     /// Older installs the owner may want to remove.
     public let removable: [String]
+    /// What to do after the eject, for a firmware that may not start: the sheet
+    /// stays for it. Empty when the eject is the end.
+    public let afterEject: [String]
 
-    init(title: String, lines: [String], notes: [String] = [], offersEject: Bool, removable: [String] = []) {
+    init(title: String, lines: [String], notes: [String] = [], offersEject: Bool, removable: [String] = [],
+         afterEject: [String] = []) {
         self.title = title
         self.lines = lines
         self.notes = notes
         self.offersEject = offersEject
         self.removable = removable
+        self.afterEject = afterEject
     }
 
     /// `before` names what was live.
@@ -459,27 +466,35 @@ public struct FirmwareEnding: Equatable, Sendable {
                 + "Until it has, music may not play."]
         let live = FirmwareText.name(report.liveTitle, build: report.liveBuild)
         if let before, report.parkedAs != nil { lines.append(stillThere(before, besides: live)) }
+        lines += musicNote(report)
+        let hasWayBack = report.wasWithoutLive && report.hasAnother
+        if hasWayBack { lines.append(FirmwareSheetText.wayBack("press Switch To… beside another one")) }
         return FirmwareEnding(title: "\(live) is on \(deviceName)", lines: lines, notes: report.notes, offersEject: true,
-                              removable: report.wasWithoutLive ? [] : report.removable)
+                              removable: report.wasWithoutLive ? [] : report.removable,
+                              afterEject: hasWayBack ? [restart] + lines.dropFirst() : [])
     }
 
     /// The same for another firmware, which may not start: with the way back.
-    /// `notes` are those of the first half. `isNew`: it was added just now, so
-    /// how it finds the music has to be said. Never offers to remove older ones,
+    /// `notes` are those of the first half. Never offers to remove older ones,
     /// nor does the one above in disk mode: a removal reads the folder whole,
     /// which an iPod does not stand there.
-    static func switched(_ report: FirmwareRunReport, deviceName: String, before: String?, notes: [String] = [],
-                         isNew: Bool = false) -> FirmwareEnding {
+    static func switched(_ report: FirmwareRunReport, deviceName: String, before: String?,
+                         notes: [String] = []) -> FirmwareEnding {
         let live = FirmwareText.name(report.liveTitle, build: report.liveBuild)
         var lines = [fromDiskMode]
         if let before { lines.append(stillThere(before, besides: live)) }
-        if isNew, let source = FirmwareCatalogue.sources.first(where: { $0.name == report.liveTitle }) {
-            lines.append(source.musicNote)
-        }
+        lines += musicNote(report)
         let other = before.flatMap { $0 == live ? nil : $0 }
         lines.append(FirmwareSheetText.wayBack("press Switch To… beside \(other ?? "the one you used until now")"))
         return FirmwareEnding(title: "\(deviceName) starts \(live) from now on", lines: lines,
-                              notes: notes + report.notes.filter { !notes.contains($0) }, offersEject: true)
+                              notes: notes + report.notes.filter { !notes.contains($0) }, offersEject: true,
+                              afterEject: [restart] + lines.dropFirst())
+    }
+
+    /// How one that has never run finds the music.
+    private static func musicNote(_ report: FirmwareRunReport) -> [String] {
+        guard report.isUnused else { return [] }
+        return FirmwareCatalogue.sources.filter { $0.name == report.liveTitle }.map(\.musicNote)
     }
 
     /// Another firmware is parked, and the owner said stop before the switch.
@@ -491,6 +506,7 @@ public struct FirmwareEnding: Equatable, Sendable {
 
     static let toUseIt = "To use it, press Switch To… beside it in Preferences > Devices."
     private static let fromDiskMode = "Press Eject, then hold Menu + Select until the logo shows."
+    private static let restart = "Hold Menu + Select until the logo shows."
 
     private static func stillThere(_ before: String, besides live: String) -> String {
         before == live ? "The one you used until now is of the same build. It is still on the iPod, as it was."
