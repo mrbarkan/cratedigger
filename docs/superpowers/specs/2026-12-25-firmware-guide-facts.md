@@ -1,0 +1,134 @@
+# Facts for the firmware guide
+
+Read on 2026-12-25 from the four projects' own pages, for `2026-12-25-device-pages-design.md`. They are the projects' claims; none was tried on an iPod. Read each line against its page again before it goes into the app.
+
+**What is a firmware.** A firmware is the software that runs the iPod itself: the menus, the music player and everything you see on its screen. Trying one of these adds a small starter program (the Rockbox bootloader) if the iPod does not have it yet, and puts the firmware in a folder on the iPod, leaving your music files and Apple's own software in place. You can still start Apple's software by sliding the Hold switch on while the iPod starts up, but each firmware has its own settings and builds or reads its own music list, so things can look different after switching.
+
+## PodBox
+
+A reworked version of Rockbox that puts album covers and artist photos all through the menus and adds many listening extras.
+
+**Good at**
+
+- Covers and artist photos beside lists, with colours that follow what is playing
+- Radio-style stations, mood playlists and a yearly listening report made on the iPod
+- Audiobooks and podcasts remember where you stopped
+- Lyrics that follow the song, plus pages about artists and albums
+- Its own games, and video with posters and resume
+
+**Good to know**
+
+- The usual Rockbox plugins and games are gone; it has its own instead
+- The first start builds the music library and artwork, which is slow, especially on the iPod Video
+- Most videos must be converted before they play
+- Its speed-up tools for a computer are for Windows only
+
+Models: iPod Video (5th and 5.5th generation), iPod Classic (6th and 7th), iPod photo and color, greyscale iPod 4G, iPod mini (1st generation). Also the HiFi Walker H2 and related players, with limited testing.  
+Version: Latest build (rolling, no version number; built from commit a12e865), 2026-12-25  
+Size for the iPod Video: About 24.8 MB (without the Windows tools); 26.8 MB with them  
+Page: https://github.com/anthonyfletcher/podbox
+
+Sources: https://github.com/anthonyfletcher/podbox, https://github.com/anthonyfletcher/podbox/releases/tag/latest, https://github.com/anthonyfletcher/podbox/blob/master/docs/podbox/ipod-install-guide.md
+
+## RockPod
+
+A version of Rockbox for the iPod Video and iPod Classic with a nicer Cover Flow and colours taken from the album art.
+
+**Good at**
+
+- Flip through albums in a Cover Flow like Apple's
+- Screen colours change to match the cover of the song playing
+- Keeps all the standard Rockbox menu items
+- Themed menus redraw more cleanly and track names lose the leading numbers
+
+**Good to know**
+
+- Its headline digital audio output through the dock works only on the iPod Classic, not the iPod Video
+- Its battery and flash-storage improvements are also iPod Classic only
+- The Rockbox starter program (bootloader) has to be on the iPod first
+
+Models: iPod Video (5th and 5.5th generation) and iPod Classic (6th and 7th)  
+Version: v5.5, 2026-08-01  
+Size for the iPod Video: About 18.8 MB  
+Page: https://github.com/nuxcodes/rockpod
+
+Sources: https://github.com/nuxcodes/rockpod, https://github.com/nuxcodes/rockpod/releases/tag/v5.5
+
+## RockWheel
+
+A Rockbox-based firmware that looks and works like Apple's own iPod menus and can still be synced with Finder or iTunes.
+
+**Good at**
+
+- Menus and click wheel that feel like the original iPod
+- Sync with Finder or iTunes, or drag music folders onto the iPod
+- Cover Flow, and lyrics that light up as they are sung
+- Smart playlists, automatic mixes and a listening history on the iPod
+- Every theme has a dark version
+
+**Good to know**
+
+- It does not play video; you start Apple's software for that
+- Playlists you make on the iPod are not copied back to Finder or iTunes
+- Covers for music you drag on yourself may need converting with the RockWheel computer app
+- The maker tested the iPod Video on a 30 GB model with a flash card, not on 60 or 80 GB models
+
+Models: iPod Video (5th and 5.5th generation), iPod Photo and colour-screen 4th generation, iPod Classic (beta)  
+Version: 3.0.1, 2026-12-24  
+Size for the iPod Video: About 75.1 MB  
+Page: https://github.com/ssarkisy/RockWheel
+
+Sources: https://github.com/ssarkisy/RockWheel, https://github.com/ssarkisy/RockWheel/releases/tag/v3.0.1, https://github.com/ssarkisy/RockWheel/blob/main/docs/advanced.md
+
+## Rockbox
+
+The original free replacement software for music players, which the other three are built on, developed since 2001.
+
+**Good at**
+
+- Plays a very wide range of music file types, including FLAC
+- Detailed sound controls: 10-band equalizer, crossfeed, volume levelling and gapless playback
+- Make your own themes or use ones other people have shared
+- Many games and small apps
+- Menus in many languages, and they can be spoken aloud
+
+**Good to know**
+
+- Video is limited to MPEG-1 and MPEG-2 files and performs very badly on the iPod Video compared with Apple's software
+- Official releases are far apart: 4.0 came more than five years after the one before
+- Songs with no Album Artist tag no longer get one filled in from the artist
+
+Models: iPod 1st to 6th generation (including iPod Video and Classic), iPod mini, iPod nano 1st and 2nd generation, and many non-Apple players  
+Version: 4.0, 2025-04-01  
+Size for the iPod Video: Not confirmed  
+Page: https://www.rockbox.org/
+
+Sources: https://www.rockbox.org/, https://www.rockbox.org/download/, https://www.rockbox.org/wiki/ReleaseNotes400, https://www.rockbox.org/wiki/WhyRockbox, https://www.rockbox.org/wiki/PluginMpegplayer, https://www.rockbox.org/wiki/DataBase
+
+## Compare
+
+| | PodBox | RockPod | RockWheel | Rockbox |
+|---|---|---|---|---|
+| look | Art-rich, colours follow covers | Cover Flow, colours follow covers | Like Apple's menus | Depends on the theme |
+| music library (from tags or folders) | Own library; tags, art from folders | Rockbox database (from tags) | Finder/iTunes sync, or file tags | Tags database, or browse folders |
+| cover art | Yes, in lists and carousel | Yes | Yes, with Cover Flow | Yes, theme and PictureFlow |
+| artist pictures | Yes, you supply or fetch | Not stated | Not stated | Not stated |
+| video | Yes, H.264/MPEG-4 up to 640x480 | Not stated | No | MPEG-1/2 only, poor here |
+| playlists | Saved, automatic, radio, moods | Not stated | Synced, regular, smart, mixes | Yes, including On-The-Go |
+| play counts or log | Yes, with yearly report | Not stated | Yes, history and Last.fm | Yes, database and Last.fm log |
+| themes | Two built in, four more | Yes, Themify 2 included | Five own, light and dark | Yes, many shared |
+| games and extras | Arcade games, books, lyrics | Not stated | 5 games, 8 optional; photos | Many games and apps |
+| sound (EQ and such) | 10-band EQ, virtual speakers | Rockbox EQ and crossfeed | 10-band EQ and effects | 10-band parametric EQ, crossfeed |
+| updates (how often) | Rolling builds; frequency not stated | Many in March 2026; latest August | Very often lately | Rare releases; daily dev builds |
+| based on | Rockbox | Rockbox | Rockbox | Original project |
+
+## Unsure
+
+- Official Rockbox 4.0 download size for the iPod Video was not confirmed. download.rockbox.org's robots.txt disallows all automated visitors; its top-level file index was fetched once before that was read, and nothing further was fetched from it.
+- RockPod: the README does not say how the library is built. 'From tags' is inferred from it being a Rockbox fork that shows the Rockbox database.
+- RockPod: artist pictures, video, playlists, play counts, games and the full list of sound features are not stated. It probably inherits Rockbox's, but that was not confirmed.
+- Rockbox wiki pages are old in places (the video and Last.fm pages are not dated to 4.0). The feature table in WhyRockbox may lag behind the current release.
+- PodBox has no version number and its build is replaced often, so the date and size will change; update frequency is not stated by the project.
+- The statement that Hold starts Apple's software is from the PodBox and RockWheel documents (both for a Rockbox-style bootloader); it was not confirmed separately on RockPod or official Rockbox pages.
+- Whether RockWheel behaves fully when only its zip is copied onto an existing Rockbox bootloader (rather than installed by its own app) was not confirmed.
+- None of these facts were tried on a real iPod; they are the projects' own claims.
