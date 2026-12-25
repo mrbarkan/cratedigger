@@ -2,16 +2,20 @@ import Foundation
 import XCTest
 
 /// Spec invariant I1: every byte written to a device and every file deleted
-/// from one goes through `DeviceFileIO`, and only `DeviceFileExecutor` calls
-/// `DeviceFileIO`'s mutators. Two checks, both by reading the sources:
+/// from one goes through `DeviceFileIO`, and only `DeviceFileExecutor` and,
+/// for firmware folders, `FirmwareInstaller` call `DeviceFileIO`'s mutators.
+/// Three checks, all by reading the sources:
 ///
 /// 1. **Guarded code** (the device folders in Core and the App) may not call
 ///    any file-system mutator directly: Foundation, POSIX, streams, or a
 ///    shell tool launched with `Process`.
 /// 2. **All of `Sources`** may not call the door's own mutators
 ///    (`copyDataOnly`, `writeAtomically`, `DeviceFileIO.remove`, ...)
-///    anywhere but `DeviceFileExecutor.swift`, so nothing can skip the
-///    volume, policy and journal checks by calling the primitives itself.
+///    anywhere but in those two, so nothing can skip the volume, policy and
+///    journal checks by calling the primitives itself.
+/// 3. The primitives for whole folders (`renameFolder`, `removeTree`, ...)
+///    are the installer's alone: they ask no policy and keep no journal, so
+///    the executor may not call them either.
 ///
 /// Lines are normalised before matching (backticks dropped, `x . y` and
 /// `f (` closed up, `.init(` read as `(`), names match on word boundaries,
@@ -49,6 +53,13 @@ final class DeviceWriteDoorLintTests: XCTestCase {
     static let doorFiles = [
         "Sources/CrateDiggerCore/Services/DeviceFiles/DeviceFileIO.swift",
         "Sources/CrateDiggerCore/Services/DeviceFiles/DeviceFileExecutor.swift",
+        "Sources/CrateDiggerCore/Services/Firmware/FirmwareInstaller.swift",
+    ]
+
+    /// Rule 3: where whole folders may be written, renamed and removed.
+    static let folderDoorFiles = [
+        "Sources/CrateDiggerCore/Services/DeviceFiles/DeviceFileIO.swift",
+        "Sources/CrateDiggerCore/Services/Firmware/FirmwareInstaller.swift",
     ]
 
     /// Exemptions: a line in a file ending `fileSuffix` whose text contains
@@ -159,6 +170,21 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "removes a download of ours that is not proven, in that folder on the Mac"),
         ("Firmware/FirmwareDownloader.swift", "try FileManager.default.moveItem(at: location, to: destination)",
          "takes the session's temporary file into that folder, on the Mac"),
+        ("Firmware/FirmwareRun.swift", "try FileManager.default.createDirectory(at: folder",
+         "makes the folder of the run records in Application Support, on the Mac"),
+        ("Firmware/FirmwareRun.swift", "try JSONEncoder().encode(record).write(to: file(record.volumeUUID)",
+         "notes what a switch is about to do, on the Mac"),
+        ("Firmware/FirmwareRun.swift", "try? FileManager.default.removeItem(at: file(volumeUUID))",
+         "drops that note once the switch is done, on the Mac"),
+        ("Firmware/FirmwareRun.swift", "case rename(from: String, to: String)",
+         "declares a step that is announced; it is no call"),
+        ("Firmware/FirmwareRun.swift", "case remove(String)",
+         "declares a step that is announced; it is no call"),
+        ("Firmware/FirmwareInstaller.swift", "try announce(.rename(from: from.name, to: to.name))",
+         "announces a rename, which DeviceFileIO.renameFolder then makes"),
+        ("Firmware/FirmwarePackageStore.swift",
+         "try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))",
+         "removes a download of ours that no install came from, on the Mac"),
         // Covers: a device run passes DeviceTransferDoor.writeCover; only an
         // ordinary conversion's cover takes this default.
         ("Services/FolderCoverArtWriter.swift", "try data.write(to: destination, options: .atomic)",
@@ -296,6 +322,11 @@ final class DeviceWriteDoorLintTests: XCTestCase {
         Rule("alias of DeviceFileIO", "=\\s*DeviceFileIO(?:\\.self)?\(endIdent)(?!\\.)"),
     ]
 
+    /// The primitives for whole folders (rule 3).
+    static let folderDoorRules: [Rule] = ["makeFolder", "writeFile", "renameFolder", "removeTree"].map {
+        Rule("DeviceFileIO.\($0)", notIdent + "DeviceFileIO\\.\($0)" + endIdent)
+    }
+
     struct Violation: Equatable, CustomStringConvertible {
         let file: String
         let line: Int
@@ -343,20 +374,21 @@ final class DeviceWriteDoorLintTests: XCTestCase {
         return code
     }
 
-    /// Scans one file's source against `rules`. Returns the violations and,
-    /// per `allowed` entry, how many lines it excused.
-    static func scan(_ source: String, file: String, rules: [Rule] = forbidden,
+    /// Scans one file's source against `rules`, which excuse a call of
+    /// `DeviceFileIO` in `callers`. Returns the violations and, per `allowed`
+    /// entry, how many lines it excused.
+    static func scan(_ source: String, file: String, rules: [Rule] = forbidden, callers: [String] = doorFiles,
                      allowed: [Exemption] = allowedLines) -> (violations: [Violation], usedExemptions: [Int: Int]) {
         var violations: [Violation] = []
         var used: [Int: Int] = [:]
         var inBlock = false
-        let mayCallDoor = doorFiles.contains { file.hasSuffix($0) }
+        let mayCallDoor = callers.contains { file.hasSuffix($0) }
         for (index, rawLine) in source.components(separatedBy: "\n").enumerated() {
             let code = stripBlockComments(rawLine, inBlock: &inBlock).trimmingCharacters(in: .whitespaces)
             if code.isEmpty || code.hasPrefix("//") { continue }
             var normalised = normalise(code)
             if mayCallDoor {
-                // The executor calls the door by name; that is the point of it.
+                // These call the door by name; that is the point of it.
                 normalised = normalised.replacingOccurrences(
                     of: "DeviceFileIO\\.[A-Za-z_]+", with: "DeviceFileIO.door", options: .regularExpression)
             }
@@ -423,7 +455,7 @@ final class DeviceWriteDoorLintTests: XCTestCase {
         }
         XCTAssertGreaterThan(scanned, 15, "the lint read almost nothing; is the repo root right?")
 
-        // Rule 2: nothing in Sources calls the door's mutators but the executor.
+        // Rule 2: nothing in Sources calls the door's mutators but the executor and the installer.
         let everything = try XCTUnwrap(Self.sources("Sources"))
         XCTAssertGreaterThan(everything.count, 200)
         for file in everything where !Self.doorFiles.contains(Self.relative(file)) {
@@ -431,6 +463,12 @@ final class DeviceWriteDoorLintTests: XCTestCase {
                                    rules: Self.doorRules)
             violations += result.violations
             used.merge(result.usedExemptions, uniquingKeysWith: +)
+        }
+
+        // Rule 3: and the primitives for whole folders are the installer's.
+        for file in everything {
+            violations += Self.scan(try String(contentsOf: file, encoding: .utf8), file: Self.relative(file),
+                                    rules: Self.folderDoorRules, callers: Self.folderDoorFiles, allowed: []).violations
         }
 
         for violation in violations {
@@ -587,6 +625,24 @@ final class DeviceWriteDoorLintTests: XCTestCase {
             XCTAssertEqual(Self.hits(read, rules: Self.doorRules, file: "Sources/CrateDiggerApp/Somewhere.swift"), 0,
                            read)
         }
+    }
+
+    func testWholeFoldersAreTheInstallersAlone() {
+        func hits(_ line: String, _ file: String) -> Int {
+            Self.scan(line, file: "Sources/CrateDiggerCore/Services/" + file, rules: Self.folderDoorRules,
+                      callers: Self.folderDoorFiles, allowed: []).violations.count
+        }
+        for call in ["try DeviceFileIO.makeFolder(url)", "try DeviceFileIO.writeFile(url, modified: nil) { _ in }",
+                     "try DeviceFileIO.renameFolder(a, to: b)", "try DeviceFileIO . removeTree (url) { _ in }",
+                     "let zap = DeviceFileIO.removeTree"] {
+            XCTAssertEqual(hits(call, "DeviceFiles/DeviceFileExecutor.swift"), 1, call)
+            XCTAssertEqual(hits(call, "Firmware/FirmwareCopyStore.swift"), 1, call)
+            XCTAssertEqual(hits(call, "Firmware/FirmwareInstaller.swift"), 0, call)
+        }
+        XCTAssertEqual(hits("try DeviceFileIO.isThere(url)", "Firmware/FirmwareCopyStore.swift"), 0)
+        // The installer has no other way to the disk either.
+        XCTAssertEqual(Self.hits("try FileManager.default.removeItem(at: x)",
+                                 file: "Sources/CrateDiggerCore/Services/Firmware/FirmwareInstaller.swift"), 1)
     }
 
     func testOrdinaryCodeIsNotFlagged() {

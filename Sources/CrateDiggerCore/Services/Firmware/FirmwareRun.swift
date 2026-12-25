@@ -1,0 +1,241 @@
+import Foundation
+
+/// What a run is busy with, for the sheet.
+public enum FirmwarePhase: Equatable, Sendable {
+    case downloading, checkingDisk, backingUp, preparing, checking, switching
+
+    /// How long this phase may go without a sign of life before the iPod
+    /// counts as not answering. The disk check says nothing until it is done
+    /// and gives up by itself after 10 minutes; a download does not ask the
+    /// iPod anything. Every other phase answers for each file and each 1 MB.
+    var patience: TimeInterval {
+        switch self {
+        case .downloading: return .infinity
+        case .checkingDisk: return 11 * 60
+        case .backingUp, .preparing, .checking, .switching: return 20
+        }
+    }
+}
+
+/// Every single change on the iPod, announced right before it is made. Paths
+/// begin with the folder's name in the root. The `._` file macOS may add to
+/// something new, and which is taken away again at once, belongs to its step.
+public enum FirmwareStep: Equatable, Sendable {
+    case makeFolder(String)
+    /// A new file, written whole.
+    case write(String)
+    case rename(from: String, to: String)
+    case undoRename(from: String, to: String)
+    /// A file, or a folder that is empty by then.
+    case remove(String)
+    case flush, remount
+}
+
+/// How a run is stopped, and how the app sees that it is alive. One for each
+/// run; the app keeps it and the installer asks it before every change.
+public final class FirmwareRunToken: @unchecked Sendable {
+    private enum State {
+        case running, stopped
+        /// Between the renames nothing may stop the run.
+        case switching(stopsAfter: Bool)
+        case switched
+    }
+
+    private let lock = NSLock()
+    private var state = State.running
+    private var phase: FirmwarePhase?
+    private var activity = Date()
+
+    public init() {}
+
+    /// Cancel, Quit, sleep, or given up on: the run makes no further change on
+    /// the iPod, however late it wakes up. While it is switching this waits
+    /// for the end of that, which takes seconds.
+    public func stop() {
+        lock.withLock {
+            if case .switching = state { state = .switching(stopsAfter: true) } else { state = .stopped }
+        }
+    }
+
+    /// Throws `CancellationError` once the run was stopped.
+    public func checkpoint() throws {
+        try lock.withLock {
+            activity = Date()
+            if case .stopped = state { throw CancellationError() }
+        }
+    }
+
+    /// true once, and only when the run was not stopped. From then on `stop()`
+    /// has no effect until `endSwitching()`.
+    public func beginSwitching() -> Bool {
+        lock.withLock {
+            guard case .running = state else { return false }
+            state = .switching(stopsAfter: false)
+            return true
+        }
+    }
+
+    public func endSwitching() {
+        lock.withLock {
+            guard case .switching(let stopsAfter) = state else { return }
+            state = stopsAfter ? .stopped : .switched
+        }
+    }
+
+    /// Moved by every checkpoint and by every new phase.
+    public var lastActivity: Date { lock.withLock { activity } }
+
+    /// The iPod has been silent for longer than the present phase explains.
+    public func isWithoutAnswer(at now: Date = Date()) -> Bool {
+        lock.withLock { phase.map { now.timeIntervalSince(activity) >= $0.patience } ?? false }
+    }
+
+    /// The installer's, as each phase begins; the app's while it downloads.
+    public func enter(_ phase: FirmwarePhase) {
+        lock.withLock {
+            self.phase = phase
+            activity = Date()
+        }
+    }
+}
+
+/// What a switch meant to do, kept on the Mac from right before the renames
+/// until they are done. The folders tell what state the iPod is in; this adds
+/// which of them was to go live.
+public struct FirmwareRunRecord: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case update, switchTo, putBack }
+
+    public let volumeUUID: String
+    public let startedAt: Date
+    public let kind: Kind
+    /// The folder that is to become `.rockbox`.
+    public let goesLive: String
+    /// What the live folder is to be called; nil when there was none.
+    public let livesOnAs: String?
+
+    public init(volumeUUID: String, startedAt: Date, kind: Kind, goesLive: String, livesOnAs: String?) {
+        self.volumeUUID = volumeUUID
+        self.startedAt = startedAt
+        self.kind = kind
+        self.goesLive = goesLive
+        self.livesOnAs = livesOnAs
+    }
+}
+
+/// The open records, at most one for each iPod.
+public struct FirmwareRunRecordStore: Sendable {
+    public let folder: URL
+
+    /// `folder` is on the Mac and holds nothing else.
+    public init(folder: URL) {
+        self.folder = folder
+    }
+
+    public func record(volumeUUID: String) -> FirmwareRunRecord? {
+        (try? Data(contentsOf: file(volumeUUID))).flatMap { try? JSONDecoder().decode(FirmwareRunRecord.self, from: $0) }
+    }
+
+    public func save(_ record: FirmwareRunRecord) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(record).write(to: file(record.volumeUUID), options: .atomic)
+    }
+
+    /// One that stays by mistake does no harm: it is closed at the next look
+    /// at an iPod whose firmware is in place.
+    public func close(volumeUUID: String) {
+        try? FileManager.default.removeItem(at: file(volumeUUID))
+    }
+
+    private func file(_ volumeUUID: String) -> URL {
+        folder.appendingPathComponent(volumeUUID.uppercased() + ".json")
+    }
+}
+
+/// What a run that ended well leaves.
+public struct FirmwareRunReport: Equatable, Sendable {
+    /// The folder that was live before; nil when there was none.
+    public let parkedAs: String?
+    /// "PodBox", and "build of 23 Dec 2026" or "" when it does not say.
+    public let liveTitle, liveBuild: String
+    /// Sentences for the owner.
+    public let notes: [String]
+    /// There was no firmware that starts, so the iPod is in Apple's disk mode.
+    public let wasWithoutLive: Bool
+    /// Older installs of the same source that CrateDigger built, which the
+    /// owner may want to remove.
+    public let removable: [String]
+
+    public init(parkedAs: String?, liveTitle: String, liveBuild: String, notes: [String], wasWithoutLive: Bool,
+                removable: [String]) {
+        self.parkedAs = parkedAs
+        self.liveTitle = liveTitle
+        self.liveBuild = liveBuild
+        self.notes = notes
+        self.wasWithoutLive = wasWithoutLive
+        self.removable = removable
+    }
+}
+
+public enum FirmwareInstallError: Error, Equatable, LocalizedError {
+    /// Each `device` is the iPod's name.
+    case diskFault(device: String)
+    case noRoom(device: String, missing: Int64)
+    case noRoomOnMac(missing: Int64)
+    case noFirmware(device: String)
+    case otherFirmware
+    case notAnInstall(String)
+    /// `-ready` beside a firmware that is in place.
+    case outdated(device: String)
+    case unsafeName(String)
+    case copyDamaged([String])
+    case copyCannotStart
+    case writtenWrongly
+    case noRecord(String)
+    /// The new folder could not be given its name, nor the old one its own
+    /// back. After every error but this one and `unconfirmed`, the firmware on
+    /// the iPod has not changed.
+    case withoutFirmware(device: String)
+    /// The renames were made, and the iPod did not confirm them.
+    case unconfirmed(device: String)
+
+    public var errorDescription: String? {
+        func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        switch self {
+        case .diskFault(let device):
+            return "The disk of \(device) has a fault, often from a pulled cable. "
+                + "Repair it with First Aid in Disk Utility, then try again."
+        case let .noRoom(device, missing):
+            return "\(device) needs \(size(missing)) more for a second copy of the firmware. "
+                + "Remove an older firmware or some music, then try again."
+        case .noRoomOnMac(let missing):
+            return "This Mac needs \(size(missing)) more for a full copy of the firmware. "
+                + "Free some space and try again."
+        case .noFirmware(let device):
+            return "\(device) has no firmware in place. Put one back first."
+        case .otherFirmware:
+            return "CrateDigger cannot switch to another firmware yet."
+        case .notAnInstall(let name):
+            return "\(name) is not a firmware folder on this iPod. Connect the iPod again and look once more."
+        case .outdated(let device):
+            return "\(device) may have been used since this copy was prepared. "
+                + "Remove the unfinished copy and start again."
+        case .unsafeName(let path):
+            return "The iPod cannot keep a file of this name safely: \(path). Rename it, then try again."
+        case .copyDamaged(let paths):
+            return "\(FirmwareTree.named(paths)) in this copy on the Mac is no longer what was copied. "
+                + "Choose another copy."
+        case .copyCannotStart:
+            return "This copy holds no firmware that the iPod could start. Choose another copy."
+        case .writtenWrongly:
+            return "What was written does not match. Try another cable or port."
+        case .noRecord(let reason):
+            return "CrateDigger could not note on this Mac what it was about to do. \(reason)"
+        case .withoutFirmware(let device):
+            return "\(device) has no firmware in place now. Leave it connected, or connect it again. "
+                + "CrateDigger will show what is left to do."
+        case .unconfirmed(let device):
+            return "\(device) stopped answering while the firmware was switched. Connect it again. "
+                + "CrateDigger will show what is left to do."
+        }
+    }
+}
