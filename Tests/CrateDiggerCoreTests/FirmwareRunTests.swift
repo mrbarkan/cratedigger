@@ -177,7 +177,11 @@ final class FirmwareRunTests: XCTestCase {
             (.changedTooMuch(device: "IPOD"),
              "IPOD wrote too much since its firmware was copied to this Mac. Restart it, connect it again and start "
              + "the switch from its beginning."),
-            (.otherFirmware, "CrateDigger cannot switch to another firmware yet."),
+            (.notPrepared(device: "IPOD"),
+             "This Mac does not have the copies that a switch on IPOD needs, or they are of something else. "
+             + "Press Switch To… again, so that they are made first."),
+            (.otherFirmware, "This is another firmware, so the switch is made in Apple's disk mode. "
+             + "Press Switch To… beside it."),
         ]
         for (error, text) in expected { XCTAssertEqual(error.localizedDescription, text) }
     }

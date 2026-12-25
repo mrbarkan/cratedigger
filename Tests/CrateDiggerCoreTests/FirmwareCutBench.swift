@@ -22,6 +22,8 @@ struct FirmwareCutScenario {
     let name: String
     /// The run may not touch what is live, nor anything that is parked.
     var onlyAdds = false
+    /// The live one is what `FirmwareRig.package` is an update of.
+    var canUpdate = true
     let prepare: (FirmwareRig) throws -> Void
     let run: (FirmwareCutBench, FirmwareInstaller) throws -> Void
 
@@ -104,8 +106,38 @@ struct FirmwareCutScenario {
         try FileManager.default.removeItem(at: rig.copies.root)
     }) { try $1.remove(folderName: nov) }
 
+
+    private static let dec = ".rockbox-cd-podbox-20261223", rockPod = ".rockbox-cd-rockpod-20260801", aug = ".rockbox-aug"
+
+    /// One without a receipt and without `database.ignore`, which is all the
+    /// first half of a switch writes.
+    static let prepareSwitch = FirmwareCutScenario(name: "prepare a switch", prepare: { rig in
+        try updated(rig)
+        try rig.ipod.addFirmware(aug)
+        try rig.ipod.addFile("\(aug)/rockbox.ipod", RockboxImageTests.image(code: [8, 8, 8, 8]))
+        try FileManager.default.removeItem(at: rig.url("\(aug)/database.ignore"))
+    }) { try $1.prepareSwitch(folderName: aug, acceptsUnproven: true, isFirmwareRunning: true) }
+
+    /// Prepared, and PodBox wrote its settings since.
+    private static func readyToSwitch(_ rig: FirmwareRig) throws {
+        try updated(rig)
+        try rig.add()
+        try rig.installer().prepareSwitch(folderName: rockPod, isFirmwareRunning: true)
+        try rig.ipod.addFile("\(live)/config.cfg", Data("volume: -9\n".utf8))
+        try rig.ipod.addFile("\(live)/.resume.cfg", Data("at the eject".utf8))
+    }
+    static let finishSwitch = FirmwareCutScenario(name: "finish a switch", prepare: readyToSwitch) {
+        _ = try $1.finishSwitch(folderName: rockPod)
+    }
+    /// From a firmware that does not start.
+    static let finishSwitchBack = FirmwareCutScenario(name: "finish a switch back", canUpdate: false, prepare: { rig in
+        try readyToSwitch(rig)
+        _ = try rig.installer().finishSwitch(folderName: rockPod)
+        try rig.installer().prepareSwitch(folderName: dec, isFirmwareRunning: false)
+    }) { _ = try $1.finishSwitch(folderName: dec) }
+
     static let all = [update, updateAgain, updateAfterGoingBack, goBack, finish, putBack, putBackWithoutLive, putBackOverDamaged,
-                      add, addAgain, remove]
+                      add, addAgain, remove, prepareSwitch, finishSwitch, finishSwitchBack]
 }
 
 /// An iPod and a Mac on which one run is cut off or one button is pressed:

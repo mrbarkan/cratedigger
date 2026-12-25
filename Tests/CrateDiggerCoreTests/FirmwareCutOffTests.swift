@@ -37,22 +37,22 @@ final class FirmwareCutOffTests: XCTestCase {
     }
 }
 
-/// The same for 16 cuts on FAT32 disks that are really unmounted and checked.
+/// The same for 20 cuts on FAT32 disks that are really unmounted and checked.
 /// Four disks at a time: each run checks its disk and mounts it anew. A pulled
 /// cable is an unmount here, so what macOS had not yet written is not lost.
 final class FirmwareCutOffSandboxTests: FirmwareSandboxTestCase {
-    func testSixteenCutsOnFAT() throws {
+    func testTwentyCutsOnFAT() throws {
         let place = try Place()
         /// A step counted from the start, or from the end when negative.
         let cuts: [[(FirmwareCutScenario, Int, FirmwareCut)]] = [
             [(.update, 1, .pulled), (.update, -4, .pulledThoughMade), (.putBackWithoutLive, 20, .pulled),
-             (.add, 12, .pulled)],
+             (.add, 12, .pulled), (.finishSwitch, -2, .pulled)],
             [(.update, 25, .pulled), (.goBack, -2, .pulled), (.putBack, -2, .failsThoughMade),
-             (.add, -2, .pulledThoughMade)],
+             (.add, -2, .pulledThoughMade), (.finishSwitch, -4, .pulledThoughMade)],
             [(.update, -6, .pulledThoughMade), (.goBack, -4, .pulledThoughMade), (.putBackWithoutLive, -6, .pulled),
-             (.add, -1, .pulled)],
+             (.add, -1, .pulled), (.finishSwitchBack, -3, .pulled)],
             [(.update, -2, .fails), (.putBack, 30, .pulledThoughMade), (.putBackWithoutLive, -2, .pulledThoughMade),
-             (.addAgain, -3, .pulledThoughMade)],
+             (.addAgain, -3, .pulledThoughMade), (.finishSwitchBack, -2, .pulledThoughMade)],
         ]
         let images = try cuts.map { _ in try image(megabytes: 128) }
 
@@ -76,7 +76,7 @@ final class FirmwareCutOffSandboxTests: FirmwareSandboxTestCase {
                 }
             }
         }
-        print("16 cuts, \(found.count) buttons pressed")
+        print("20 cuts, \(found.count) buttons pressed")
         XCTAssertEqual(found.problems.count, 0, found.problems.sorted().prefix(12).joined(separator: "\n"))
         for image in images { try assertOurs(image.mountPoint, image: image.folder.appendingPathComponent("fat.dmg")) }
     }
@@ -161,7 +161,7 @@ private final class FirmwareCutStart {
             .map { try FirmwareCutBench.contents($0.firmwareFolder) }
 
         // An update first, for Start Again, and then the run itself.
-        if live?["rockbox.ipod"] != nil {
+        if scenario.canUpdate, live?["rockbox.ipod"] != nil {
             try reference.press(.startAgain)
             complete += try reference.folders().values.map(Self.essential)
             try reference.fill(root: rig.ipod.root, mac: rig.mac)

@@ -22,6 +22,9 @@ public final class FirmwareInstaller: Sendable {
     static let marginOnTheIPod: Int64 = 50_000_000
     /// Room to leave on the Mac beside a copy.
     static let marginOnTheMac: Int64 = 500_000_000
+    /// How much of the live folder may be read in Apple's disk mode, where a
+    /// long read stops the iPod from answering.
+    static let limitInDiskMode: Int64 = 20_000_000
     /// Says of which copy an unfinished `-new` is, so that the next run can go
     /// on with it. It goes before the folder is given another name.
     static let marker = "cratedigger-copy.txt"
@@ -164,10 +167,15 @@ public final class FirmwareInstaller: Sendable {
     }
 
     /// Go Back, Switch To, Finish and Put Back: a folder that is on the iPod
-    /// already goes live. It is read whole first; what is live is copied to
+    /// already goes live, when it is another build of the live firmware or when
+    /// there is no live one. It is read whole first; what is live is copied to
     /// the Mac and parked. When nothing vouches for the folder this throws
     /// `FirmwareInstallError.unproven` before anything is changed: a question
     /// for the owner, and `acceptsUnproven` when they have said yes.
+    ///
+    /// Without a live folder the iPod is in Apple's disk mode, which cannot be
+    /// trusted with a long read. Then a folder that the Mac has the copy of, or
+    /// that was read back whole as `-ready`, only gets the quick check.
     public func switchTo(folderName: String, acceptsUnproven: Bool = false) throws -> FirmwareRunReport {
         try sayingWhenTheIPodWent {
             let iPod = try lookAtTheIPod()
@@ -182,24 +190,87 @@ public final class FirmwareInstaller: Sendable {
                 else { throw FirmwareInstallError.otherFirmware }
             }
 
-            enter(.checking, 0)
-            let place = try at(name, under: try volume.root())
-            let copyAtParking = copies.copies(volumeUUID: volume.uuid).first {
-                $0.info.parkedAs == incoming.name.name && $0.install == incoming.id
-            }
-            let check = try FirmwareFolderCheck.check(
-                folder: place.url, target: target, copy: copyAtParking,
-                progress: { report(.checking, done: $0, of: $1) }, checkpoint: token.checkpoint)
+            let copyAtParking = copyMadeAtParking(incoming)
+            let hasProof = copyAtParking != nil || (name == .ready && incoming.install.receipt != nil)
+            let check = try check(incoming, against: copyAtParking, quickly: iPod.live == nil && hasProof)
             guard check.isProven || acceptsUnproven else { throw FirmwareInstallError.unproven(name.name) }
-            let notes = check.changedPackageFiles.isEmpty ? []
-                : ["Changed since CrateDigger installed them: \(FirmwareTree.named(check.changedPackageFiles))."]
+            let notes = notes(on: check)
 
             return try startingOverOnce {
                 let saved = try iPod.live.map { try backUp($0, in: iPod) }
-                // Once this folder is parked again, it must not be scanned for music.
-                let marker = try at(name, FirmwareInstallPlan.ignoreMarker, under: try volume.root())
-                if try !DeviceFileIO.isThere(marker.url) { try writeFile(marker, Data()) }
+                try hideFromTheDatabase(name)
                 return try swap(.switchTo, incoming: name, with: iPod.live, saved: saved, in: iPod, notes: notes)
+            }
+        }
+    }
+
+    /// The first half of a switch to another firmware: everything long, done
+    /// while the present one runs. Checks the parked folder whole and has the
+    /// Mac keep what the second half needs: a copy of that folder, which says
+    /// what it has to hold, and one of the live folder. It changes nothing on
+    /// the iPod but a missing `database.ignore` in the parked folder. Asks with
+    /// `FirmwareInstallError.unproven` as `switchTo` does. Gives sentences for
+    /// the owner.
+    ///
+    /// `isFirmwareRunning`: the iPod's USB name proves it. When it does not, the
+    /// iPod may be in Apple's disk mode, as when the new firmware does not
+    /// start. Then nothing is read that the Mac has a copy of already.
+    @discardableResult
+    public func prepareSwitch(folderName: String, acceptsUnproven: Bool = false,
+                              isFirmwareRunning: Bool) throws -> [String] {
+        try sayingWhenTheIPodWent {
+            let iPod = try lookAtTheIPod()
+            let live = try liveThatStarts(on: iPod)
+            let incoming = try parkedOne(folderName, on: iPod)
+            let copyAtParking = copyMadeAtParking(incoming)
+            let check = try check(incoming, against: copyAtParking,
+                                  quickly: !isFirmwareRunning && copyAtParking != nil)
+            guard check.isProven || acceptsUnproven else {
+                throw FirmwareInstallError.unproven(incoming.name.name)
+            }
+            // One that the Mac's disk damaged would only be found out in the
+            // second half, each time anew.
+            let copyOfLive = isFirmwareRunning ? nil
+                : copy(ofLive: live, in: iPod).flatMap { copies.problems(in: $0) == nil ? $0 : nil }
+            let listed = try list(try at(.live, under: try volume.root()).url)
+            let isEnough = copyOfLive.map { $0.bytesChanged(in: listed) <= Self.limitInDiskMode } ?? false
+            // The second half makes one more of the live folder, and disk mode
+            // is no place to find out that the Mac is full.
+            try needRoomOnTheMac(for: (copyAtParking == nil ? check.tree.bytes : 0)
+                                 + (isEnough ? listed.bytes : listed.bytes * 2))
+
+            try hideFromTheDatabase(incoming.name)
+            if copyAtParking == nil { try keepACopy(of: incoming, in: iPod, expecting: check.tree) }
+            if !isEnough {
+                _ = try startingOverOnce {
+                    try copyOfLive.map { try refresh($0, of: live, in: iPod, limit: .max) } ?? backUp(live, in: iPod)
+                }
+            }
+            return notes(on: check) + iPod.notes
+        }
+    }
+
+    /// The second half, in Apple's disk mode: what `prepareSwitch` looked at is
+    /// compared by its list, what the firmware wrote to the live folder since is
+    /// copied to the Mac, at most 20 MB, and then come the two renames. No disk
+    /// check and no long read. It goes by what is on the Mac's disk, so the app
+    /// may have been closed in between.
+    ///
+    /// The caller has to know that no firmware runs: one that does could write
+    /// its settings into the other's folder.
+    public func finishSwitch(folderName: String) throws -> FirmwareRunReport {
+        try sayingWhenTheIPodWent {
+            let iPod = try lookAtTheIPod(checksDisk: false)
+            let live = try liveThatStarts(on: iPod)
+            let incoming = try parkedOne(folderName, on: iPod)
+            guard let copyAtParking = copyMadeAtParking(incoming), let copyOfLive = copy(ofLive: live, in: iPod)
+            else { throw FirmwareInstallError.notPrepared(device: deviceName) }
+            _ = try check(incoming, against: copyAtParking, quickly: true)
+
+            return try startingOverOnce {
+                let saved = try refresh(copyOfLive, of: live, in: iPod, limit: Self.limitInDiskMode)
+                return try swap(.switchTo, incoming: incoming.name, with: live, saved: saved, in: iPod,
+                                isInDiskMode: true, notes: [])
             }
         }
     }
@@ -342,25 +413,12 @@ public final class FirmwareInstaller: Sendable {
 
     /// Begins every run: the disk has no fault, and what is on it. A folder is
     /// neither written nor removed on a faulty disk, where two files can share
-    /// one place and the owner's music would go with ours.
-    private func lookAtTheIPod() throws -> OnTheIPod {
-        enter(.checkingDisk)
-        try token.checkpoint()
-        var notes: [String] = []
-        let verdict = try volume.checkDisk()
-        try token.checkpoint() // a stop had to wait for it
-        switch verdict {
-        case .clean:
-            break
-        case .harmless(let findings):
-            AppLog.library.info("Firmware: harmless disk faults: \(findings.joined(separator: "; "), privacy: .private)")
-            notes.append("The disk of \(deviceName) has small faults that a pulled cable leaves. "
-                         + "Repair them with First Aid in Disk Utility when you have time.")
-        case .faulty(let findings):
-            AppLog.library.error("Firmware: faulty disk: \(findings, privacy: .private)")
-            throw FirmwareInstallError.diskFault(device: deviceName)
-        }
-
+    /// one place and the owner's music would go with ours. Only the second half
+    /// of a switch goes without the check: the first has made it, and in disk
+    /// mode every read counts.
+    private func lookAtTheIPod(checksDisk: Bool = true) throws -> OnTheIPod {
+        let notes = checksDisk ? try notesFromTheDiskCheck() : []
+        if !checksDisk { enter(.checking) }
         // The check has long to be silent; what follows answers for each file.
         token.enter(.backingUp)
         let root = try volume.root()
@@ -377,7 +435,26 @@ public final class FirmwareInstaller: Sendable {
         return OnTheIPod(folders: folders, notes: notes)
     }
 
-    /// For a run that builds beside the live one: that one has to work.
+    private func notesFromTheDiskCheck() throws -> [String] {
+        enter(.checkingDisk)
+        try token.checkpoint()
+        let verdict = try volume.checkDisk()
+        try token.checkpoint() // a stop had to wait for it
+        switch verdict {
+        case .clean:
+            return []
+        case .harmless(let findings):
+            AppLog.library.info("Firmware: harmless disk faults: \(findings.joined(separator: "; "), privacy: .private)")
+            return ["The disk of \(deviceName) has small faults that a pulled cable leaves. "
+                    + "Repair them with First Aid in Disk Utility when you have time."]
+        case .faulty(let findings):
+            AppLog.library.error("Firmware: faulty disk: \(findings, privacy: .private)")
+            throw FirmwareInstallError.diskFault(device: deviceName)
+        }
+    }
+
+    /// For a run that builds beside the live one, or parks it for another
+    /// firmware: that one has to work.
     private func liveThatStarts(on iPod: OnTheIPod) throws -> Folder {
         guard let live = iPod.live else { throw FirmwareInstallError.noFirmware(device: deviceName) }
         guard live.hasImage else { throw FirmwareFolderProblem.noImage }
@@ -386,11 +463,53 @@ public final class FirmwareInstaller: Sendable {
         return live
     }
 
+    /// An install that is there under this name and not live.
+    private func parkedOne(_ folderName: String, on iPod: OnTheIPod) throws -> Folder {
+        guard let name = FirmwareFolderName(folderName), name.isParked, let folder = iPod.folder(name)
+        else { throw FirmwareInstallError.notAnInstall(folderName) }
+        return folder
+    }
+
+    /// The checks for a folder that is about to go live.
+    private func check(_ incoming: Folder, against copy: FirmwareCopy?, quickly: Bool) throws -> FirmwareFolderCheck {
+        enter(.checking, 0)
+        let folder = try at(incoming.name, under: try volume.root()).url
+        let look = quickly ? FirmwareFolderCheck.quickly : FirmwareFolderCheck.check
+        return try look(folder, target, copy, { report(.checking, done: $0, of: $1) }, token.checkpoint)
+    }
+
+    private func notes(on check: FirmwareFolderCheck) -> [String] {
+        check.changedPackageFiles.isEmpty ? []
+            : ["Changed since CrateDigger installed them: \(FirmwareTree.named(check.changedPackageFiles))."]
+    }
+
+    /// Before a folder that is there already goes live: once it is parked
+    /// again, it must not be scanned for music.
+    private func hideFromTheDatabase(_ name: FirmwareFolderName) throws {
+        let marker = try at(name, FirmwareInstallPlan.ignoreMarker, under: try volume.root())
+        if try !DeviceFileIO.isThere(marker.url) { try writeFile(marker, Data()) }
+    }
+
     private func list(_ folder: URL) throws -> FirmwareTree {
         try FirmwareTree.read(folder: folder, isCancelled: { (try? token.checkpoint()) == nil })
     }
 
     // MARK: - Step 1: the copy on the Mac
+
+    /// The copy that says what a parked folder has to hold.
+    private func copyMadeAtParking(_ folder: Folder) -> FirmwareCopy? {
+        copies.copies(volumeUUID: volume.uuid).first {
+            $0.info.parkedAs == folder.name.name && $0.install == folder.id
+        }
+    }
+
+    /// The newest copy of the live folder. Not one of a folder that is parked
+    /// there: without receipts, two of one build are the same install.
+    private func copy(ofLive live: Folder, in iPod: OnTheIPod) -> FirmwareCopy? {
+        copies.copies(volumeUUID: volume.uuid).first { copy in
+            copy.install == live.id && !iPod.folders.contains { $0.name.name == copy.info.parkedAs }
+        }
+    }
 
     /// Runs `run`, and once more from its beginning when the live folder
     /// changed under it: the copy is no longer what is there.
@@ -434,18 +553,44 @@ public final class FirmwareInstaller: Sendable {
         }
     }
 
-    /// The copy of a folder that was just built and parked. It has to be what
-    /// was built, or it would vouch for something else. Gives a sentence for
-    /// the owner when there is none: the folder on the iPod is good without it.
+    /// A new proven copy of the live folder, made of an older one and of what
+    /// was written since, which may be `limit` bytes. Unlike `backUp` it never
+    /// goes on to read the rest.
+    private func refresh(_ copy: FirmwareCopy, of live: Folder, in iPod: OnTheIPod, limit: Int64) throws -> FirmwareCopy {
+        enter(.backingUp, 0)
+        let url = try at(live.name, under: try volume.root()).url
+        try needRoomOnTheMac(for: try list(url).bytes)
+        do {
+            let saved = try copies.refreshed(copy, from: url, limit: limit,
+                                             progress: { report(.backingUp, done: $0, of: $1) },
+                                             checkpoint: token.checkpoint)
+            tidyCopies(stillThere: iPod.folders, inUse: [copy.folder, saved.folder])
+            return saved
+        } catch let error as DeviceFileIOError where error.path.hasPrefix(url.path + "/") {
+            guard error.code != ENOENT else { throw FirmwareCopyError.changed(device: deviceName) }
+            throw FirmwareTreeError.unreadable([String(error.path.dropFirst(url.path.count + 1))])
+        }
+    }
+
+    /// Has the Mac keep a copy of a parked folder, and notes that it is of that
+    /// one. It has to hold what was just found or built there, or it would
+    /// vouch for something else.
+    private func keepACopy(of folder: Folder, in iPod: OnTheIPod, expecting tree: FirmwareTree) throws {
+        let saved = try startingOverOnce { try backUp(folder, in: iPod) }
+        let wrong = saved.info.tree.ignoring(besides: tree) { $0 == FirmwareInstallPlan.ignoreMarker }
+            .differences(from: tree)
+        guard wrong.isEmpty else {
+            try copies.remove(saved)
+            throw FirmwareCopyError.mismatch(wrong)
+        }
+        try noteOnTheCopy(saved, parkedAs: folder.name)
+    }
+
+    /// Copies a folder that was just built and parked. Gives a sentence for the
+    /// owner when that fails: the folder on the iPod is good without a copy.
     private func noteAfterCopying(_ folder: Folder, in iPod: OnTheIPod, expecting built: FirmwareTree) -> String? {
         do {
-            let saved = try startingOverOnce { try backUp(folder, in: iPod) }
-            let wrong = saved.info.tree.differences(from: built)
-            guard wrong.isEmpty else {
-                try copies.remove(saved)
-                throw FirmwareCopyError.mismatch(wrong)
-            }
-            try noteOnTheCopy(saved, parkedAs: folder.name)
+            try keepACopy(of: folder, in: iPod, expecting: built)
             return nil
         } catch {
             AppLog.library.warning("Firmware: no copy of the new folder: \(error.localizedDescription, privacy: .private)")
@@ -762,7 +907,7 @@ public final class FirmwareInstaller: Sendable {
     /// fail comes before `makeLive`, and after it the iPod is left alone.
     private func swap(_ kind: FirmwareRunRecord.Kind, incoming: FirmwareFolderName, with live: Folder?,
                       saved: FirmwareCopy?, in iPod: OnTheIPod, puttingBack: FirmwareCopy? = nil,
-                      notes: [String]) throws -> FirmwareRunReport {
+                      isInDiskMode: Bool = false, notes: [String]) throws -> FirmwareRunReport {
         enter(.switching)
         try flushDisk()
         let root = try volume.root()
@@ -794,7 +939,7 @@ public final class FirmwareInstaller: Sendable {
         tidyPackages(stillThere: stillThere)
         return FirmwareRunReport(
             parkedAs: parkedAs?.name, liveTitle: install.title, liveBuild: FirmwareText.buildText(install) ?? "",
-            notes: notes + iPod.notes, wasWithoutLive: live?.starts != true,
+            notes: notes + iPod.notes, wasWithoutLive: isInDiskMode || live?.starts != true,
             removable: olderInstalls(than: [live?.install, install], in: iPod, besides: incoming))
     }
 
@@ -900,14 +1045,16 @@ public final class FirmwareInstaller: Sendable {
 
     // MARK: - Step 5: afterwards, on the Mac
 
-    /// Installs CrateDigger built, of the source of the one just parked and
-    /// from an earlier day than that and the one now live: after Go Back the
-    /// one in between is no older one.
+    /// Installs CrateDigger built, of the one source of both the one just parked
+    /// and the one now live, and from an earlier day than either: after Go Back
+    /// the one in between is no older one. A switch to another firmware makes
+    /// nothing older.
     private func olderInstalls(than both: [FirmwareInstall?], in iPod: OnTheIPod,
                                besides incoming: FirmwareFolderName) -> [String] {
         let known = both.compactMap { $0 }
         let days = known.compactMap(\.firmware.build?.buildDay)
         guard known.count == both.count, let source = known.first?.sourceID,
+              known.allSatisfy({ $0.sourceID == source }),
               days.count == both.count, let day = days.min() else { return [] }
         return iPod.folders.filter { folder in
             folder.name.isParked && folder.name != incoming && folder.install.receipt != nil

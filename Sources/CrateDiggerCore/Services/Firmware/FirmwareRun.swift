@@ -200,7 +200,8 @@ public struct FirmwareRunReport: Equatable, Sendable {
     public let liveTitle, liveBuild: String
     /// Sentences for the owner. The app adds what its downloads had to say.
     public var notes: [String]
-    /// There was no firmware that starts, so the iPod is in Apple's disk mode.
+    /// The iPod is in Apple's disk mode: there was no firmware that starts, or
+    /// it was the second half of a switch to another one.
     public let wasWithoutLive: Bool
     /// Older installs of the same source that CrateDigger built, which the
     /// owner may want to remove.
@@ -256,6 +257,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     /// More was written to the live folder since it was copied than may be
     /// read in Apple's disk mode.
     case changedTooMuch(device: String)
+    /// The second half of a switch, without what the first keeps on the Mac.
+    case notPrepared(device: String)
     /// The new folder could not be given its name, nor the old one its own
     /// back. After every error but this one and `unconfirmed`, the firmware on
     /// the iPod has not changed.
@@ -286,7 +289,8 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
         case .noFirmware(let device):
             return "\(device) has no firmware in place. Put one back first."
         case .otherFirmware:
-            return "CrateDigger cannot switch to another firmware yet."
+            return "This is another firmware, so the switch is made in Apple's disk mode. "
+                + "Press Switch To… beside it."
         case .notAnInstall(let name):
             return "\(name) is not a firmware folder on this iPod. Connect the iPod again and look once more."
         case .outdated(let device):
@@ -314,6 +318,9 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
         case .changedTooMuch(let device):
             return "\(device) wrote too much since its firmware was copied to this Mac. "
                 + "Restart it, connect it again and start the switch from its beginning."
+        case .notPrepared(let device):
+            return "This Mac does not have the copies that a switch on \(device) needs, or they are of something else. "
+                + "Press Switch To… again, so that they are made first."
         case .withoutFirmware(let device):
             return "\(device) has no firmware in place now. Leave it connected, or connect it again. "
                 + "CrateDigger will show what is left to do."

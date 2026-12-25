@@ -87,10 +87,11 @@ static func quickly(folder: URL, target: String, copy: FirmwareCopy?, …) throw
 - `prepareSwitch`: disk check; the incoming folder checked whole (question `unproven` as today); a Mac copy of it with `parkedAs` unless there is one that matches; a proven copy of the live folder.
 - `finishSwitch`: never a disk check, never a whole read. The incoming folder has the names and sizes of its copy, and `rockbox.ipod` and decoders their hashes. The live folder's newest copy of the same install is refreshed. `swap` as it is. Report: `wasWithoutLive` true, so the end says Menu + Select; `removable` only among one source.
 - `switchTo` stays for builds of one firmware, and without a live folder uses `quickly` when there is proof on the Mac or the folder is `-ready`.
+- Added while building: when no firmware's name proves that one runs, `prepareSwitch` still makes sure that the Mac's copy of the live folder is whole and within the 20 MB, and else brings it up to date. RockWheel gives Apple's name, and `finishSwitch` would refuse it each time. Room on the Mac is asked for both halves at once.
 - `.otherFirmware` changes its text: "This is another firmware, so the switch is made in Apple's disk mode. Press Switch To… beside it."
 
-- [ ] Tests first, on the fake volume with a counter of bytes read: Review Focus 1, 3, 4, 5; PodBox → RockPod → PodBox leaves PodBox's folder byte for byte as it was parked; the August build without receipt asks first; 21 MB changed is refused with the iPod unchanged; every cut-off step of both halves; `finishSwitch` without `prepareSwitch`.
-- [ ] Build it, run the firmware tests and the FAT-image classes. Commit.
+- [x] Tests first, on the fake volume with a counter of bytes read: Review Focus 1, 3, 4, 5; PodBox → RockPod → PodBox leaves PodBox's folder byte for byte as it was parked; the August build without receipt asks first; 21 MB changed is refused with the iPod unchanged; every cut-off step of both halves; `finishSwitch` without `prepareSwitch`.
+- [x] Build it, run the firmware tests and the FAT-image classes. Commit.
 
 ### Task 3: Is a firmware running? The wait for disk mode
 

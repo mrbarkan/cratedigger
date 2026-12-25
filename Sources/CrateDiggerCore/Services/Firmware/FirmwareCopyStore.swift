@@ -70,8 +70,8 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
         /// Names, sizes and dates as the iPod had them, and every hash.
         public let tree: FirmwareTree
         /// The name of the parked folder this is a copy of, made right before it
-        /// was parked or, of one that was added, right after: nothing uses it
-        /// there, so it still has to be the same.
+        /// was parked or, when CrateDigger had none, while it was there: nothing
+        /// uses it there, so it still has to be the same.
         /// At most one copy of an iPod has a name, the last one parked by it.
         public var parkedAs: String?
     }
@@ -82,6 +82,28 @@ public struct FirmwareCopy: Identifiable, Equatable, Sendable {
     public var id: URL { folder }
     public var install: Install { Install(installID: info.installID, imageSHA256: info.imageSHA256) }
     public var firmwareFolder: URL { folder.appendingPathComponent(".rockbox", isDirectory: true) }
+
+    /// The hashes of the files of `listed` that are in this copy with the same
+    /// name, size and date, by the exact bytes of their names: a key can stand
+    /// for two.
+    fileprivate func knownHashes(in listed: FirmwareTree) -> [Data: String] {
+        let had = Dictionary(info.tree.files.map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        var known: [Data: String] = [:]
+        for file in listed.files {
+            let name = Data(file.path.utf8)
+            if let before = had[name], before.size == file.size, before.modified == file.modified {
+                known[name] = before.sha256
+            }
+        }
+        return known
+    }
+
+    /// How much of the folder that `listed` is of would have to be read to make
+    /// a new copy of it from this one.
+    func bytesChanged(in listed: FirmwareTree) -> Int64 {
+        let known = knownHashes(in: listed)
+        return listed.files.reduce(0) { $0 + (known[Data($1.path.utf8)] == nil ? $1.size : 0) }
+    }
 }
 
 /// The copies of firmware folders on this Mac. A folder is one of them only
@@ -130,15 +152,10 @@ public final class FirmwareCopyStore: Sendable {
         try checkpoint()
         let isFirst = copies(volumeUUID: about.volumeUUID).isEmpty
         let listed = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
-        // By the exact bytes of the names: a key can stand for two.
-        let had = Dictionary((old?.copy.info.tree.files ?? []).map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        let known = old?.copy.knownHashes(in: listed) ?? [:]
         /// The hash of a file that is still the one in the old copy.
-        func knownHash(_ file: FirmwareTree.File) -> String? {
-            guard let before = had[Data(file.path.utf8)], before.size == file.size, before.modified == file.modified
-            else { return nil }
-            return before.sha256
-        }
-        if let old, listed.files.reduce(0, { $0 + (knownHash($1) == nil ? $1.size : 0) }) > old.limit {
+        func knownHash(_ file: FirmwareTree.File) -> String? { known[Data(file.path.utf8)] }
+        if let old, old.copy.bytesChanged(in: listed) > old.limit {
             throw FirmwareInstallError.changedTooMuch(device: about.deviceName)
         }
         let name = freeName(about, now: now)
