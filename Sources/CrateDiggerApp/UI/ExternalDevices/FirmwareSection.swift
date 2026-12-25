@@ -44,7 +44,7 @@ struct FirmwareSection: View {
             // Also while the folder is away, which is in the middle of the steps.
             if !isVerified, let device = context.mountedDevice {
                 DisclosureGroup("How to check it") {
-                    Text(verbatim: FirmwareSheetText.checkSteps(volume: device.volumeURL, deviceName: device.name)
+                    Text(verbatim: FirmwareSheetText.checkSteps(volume: device.volumeURL, deviceName: context.model.name(of: device))
                         .joined(separator: "\n\n"))
                         .font(.caption)
                         .textSelection(.enabled)

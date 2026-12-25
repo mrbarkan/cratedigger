@@ -142,9 +142,9 @@ extension LibraryViewModel {
     func runVideos(_ jobs: [VideoJob], in sheet: VideosSheetModel, to device: MountedDevice?, folder: URL?) async -> String? {
         let target: VideoTarget
         if let device {
-            if let problem = deviceWritabilityProblem(device.volumeURL, deviceName: device.name) { return problem.message }
+            if let problem = deviceWritabilityProblem(device.volumeURL, deviceName: name(of: device)) { return problem.message }
             guard let found = await videoTarget(for: device) else {
-                return "\(device.name) is not connected any more. Connect it again, or choose a folder on this Mac."
+                return "\(name(of: device)) is not connected any more. Connect it again, or choose a folder on this Mac."
             }
             target = found
         } else if let folder {

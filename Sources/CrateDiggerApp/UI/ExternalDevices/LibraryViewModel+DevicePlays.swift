@@ -103,7 +103,7 @@ extension LibraryViewModel {
             defer { isReadingDevice = false }
             guard let catalog = await currentDeviceCatalog(for: device) else {
                 appAlert = .error(title: "No plays were imported",
-                                  message: "\(device.name) could not be read. Check that it is still connected and try again.")
+                                  message: "\(name(of: device)) could not be read. Check that it is still connected and try again.")
                 return
             }
             oledView = .devices
@@ -116,12 +116,12 @@ extension LibraryViewModel {
                 return
             }
             guard !plan.items.isEmpty || !plan.unmatched.isEmpty || !plan.ambiguous.isEmpty else {
-                appAlert = .info(title: "No new plays on \(device.name)",
+                appAlert = .info(title: "No new plays on \(name(of: device))",
                                  message: (["Every play and skip in its log is already in CrateDigger."]
                                      + DevicePlayText.notes(plan)).joined(separator: " "))
                 return
             }
-            devicePlayImportRequest = DevicePlayImportRequest(deviceName: device.name, plan: plan, indexFolder: folder)
+            devicePlayImportRequest = DevicePlayImportRequest(deviceName: name(of: device), plan: plan, indexFolder: folder)
         }
     }
 

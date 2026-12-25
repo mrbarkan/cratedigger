@@ -49,7 +49,10 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
             let live = installs.first(where: \.isLive)
             let running = live?.firmware ?? firmware
             let day = live?.firmware.build?.buildDay
-            self.init(model: running?.modelName, firmwareName: live.map { day == nil ? FirmwareText.name(of: $0) : $0.title },
+            // A `.rockbox` the iPod cannot start is no install, and still not "None".
+            let damaged = situation.hasDamagedLive ? firmware.map { "\($0.flavour == .podBox ? "PodBox" : "Rockbox"), damaged" } : nil
+            self.init(model: running?.modelName,
+                      firmwareName: live.map { day == nil ? FirmwareText.name(of: $0) : $0.title } ?? damaged,
                       firmwareBuildDay: day, otherFirmwares: installs.filter { !$0.isLive }.map(FirmwareText.name(of:)),
                       hasRockboxFolder: running != nil || !installs.isEmpty, hasFirmwareCopy: hasFirmwareCopy,
                       hasUnfinishedFirmware: situation.isUnfinished,
@@ -87,6 +90,10 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
         public enum Outcome: String, Codable, Sendable { case finished, stopped, failed }
         public var outcome: Outcome
         public var added, removed: Int
+
+        /// Of a sync that wrote nothing to the device.
+        public static let failed = SyncEnd(outcome: .failed, added: 0, removed: 0)
+        public static let nothingToDo = SyncEnd(outcome: .finished, added: 0, removed: 0)
 
         public init(outcome: Outcome, added: Int, removed: Int) {
             self.outcome = outcome

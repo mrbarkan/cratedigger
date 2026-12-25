@@ -230,12 +230,12 @@ extension LibraryViewModel {
         }
         // The ticks as they are now, not as they were when SYNC was pressed.
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else {
-            result.notes = ["Nothing was removed: \(device.name) has no device profile any more."]
+            result.notes = ["Nothing was removed: \(name(of: device)) has no device profile any more."]
             return result
         }
         refreshCrateCounts()   // so the library is today's
         guard let catalog = await currentDeviceCatalog(for: device) else {
-            result.notes = ["Nothing was removed: \(device.name) could not be read. Check that it is still connected and sync again."]
+            result.notes = ["Nothing was removed: \(name(of: device)) could not be read. Check that it is still connected and sync again."]
             return result
         }
         let look = await lookAtDevice(device, profile: profile, catalog: catalog)

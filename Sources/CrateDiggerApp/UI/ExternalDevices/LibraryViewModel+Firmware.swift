@@ -139,7 +139,7 @@ extension LibraryViewModel {
         if situation.hasSwitched, let live = look.installs.first(where: \.isLive) {
             let line = FirmwareText.hasSwitchedLine(live)
             let isTold = firmwareSheet.map { $0.profileID == profileID && $0.wasSwitched(line) } ?? false
-            if !isTold { appAlert = .info(title: "The firmware on \(device.name) is in place", message: line) }
+            if !isTold { appAlert = .info(title: "The firmware on \(name(of: device)) is in place", message: line) }
         }
         FirmwareFolders.current.records.close(volumeUUID: uuid)
     }

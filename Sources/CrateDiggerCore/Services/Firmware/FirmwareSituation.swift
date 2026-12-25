@@ -57,6 +57,8 @@ public struct FirmwareSituation: Equatable, Sendable {
     /// The switch whose end the iPod did not confirm was made all the same, and
     /// nobody has told the owner yet.
     public let hasSwitched: Bool
+    /// There is a `.rockbox`, and the iPod cannot start it.
+    public let hasDamagedLive: Bool
 
     /// Reads names and one small note, so it may be done whenever an iPod is
     /// connected. Throws when the iPod cannot be listed: one that has just gone
@@ -94,7 +96,8 @@ public struct FirmwareSituation: Equatable, Sendable {
             && !found.parked.contains { $0 == record?.goesLive }
             && record?.livesOnAs.map(found.parked.contains) ?? true
         return FirmwareSituation(isUnfinished: !offers.isEmpty, offers: offers, hasRootImage: found.hasRootImage,
-                                 closesRecord: closesRecord, hasSwitched: hasSwitched)
+                                 closesRecord: closesRecord, hasSwitched: hasSwitched,
+                                 hasDamagedLive: found.hasDamagedLive)
     }
 
     /// Never Finish: the iPod may have been used since.

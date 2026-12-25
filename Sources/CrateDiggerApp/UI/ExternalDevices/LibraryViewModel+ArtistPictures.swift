@@ -83,7 +83,7 @@ extension LibraryViewModel {
             artistPictureInputs(device: device, profile: profile, automatic: automatic), trigger: .userAction)
         guard permission.allowed else { return (nil, permission.reason) }
         guard let catalog = await currentDeviceCatalog(for: device) else {
-            return (nil, "Artist pictures were not written: \(device.name) could not be read.")
+            return (nil, "Artist pictures were not written: \(self.name(of: device)) could not be read.")
         }
 
         let volume = device.volumeURL
@@ -344,10 +344,10 @@ extension LibraryViewModel {
             guard let planned = planning.planned else { return .finished(saved(planning.reason)) }
             guard planned.plan.refusal == nil, !planned.plan.operations.isEmpty else {
                 return .finished(ArtistPictureSession.summaryLine(written: 0, plan: planned.plan)
-                                 ?? "Pictures are saved. Nothing new to write to \(device.name).")
+                                 ?? "Pictures are saved. Nothing new to write to \(self.name(of: device)).")
             }
             let text = ArtistPictureSession.applyConfirmation(count: planned.plan.operations.count,
-                                                               deviceName: device.name)
+                                                               deviceName: name(of: device))
             return .confirm(title: text.title, message: text.message)
         }
     }
@@ -373,7 +373,7 @@ extension LibraryViewModel {
         guard permission.allowed else { return .failure(ArtistPictureLine(saved(permission.reason))) }
         guard !isDeviceBusy else {
             showDeviceBusyAlert("Write artist pictures")
-            return .failure(ArtistPictureLine(saved("\(device.name) is busy, so nothing was written to it yet.")))
+            return .failure(ArtistPictureLine(saved("\(self.name(of: device)) is busy, so nothing was written to it yet.")))
         }
         return .success((profile, device))
     }
@@ -409,7 +409,7 @@ extension LibraryViewModel {
         noteArtCacheStep(profileID: profileID, device: device, firmware: firmware, changes: changes)
         refreshDeviceNotes(for: device)
         var lines = [ArtistPictureSession.summaryLine(written: result.written, plan: planned.plan)
-            ?? "Nothing new to write to \(device.name)."]
+            ?? "Nothing new to write to \(self.name(of: device))."]
         if result.failed > 0 {
             lines.append("\(result.failed) could not be written; the log says why.")
         }
@@ -432,7 +432,7 @@ extension LibraryViewModel {
         else { return ArtistPictureSession.needsVolumeID }
         guard !isDeviceBusy else {
             showDeviceBusyAlert("Remove an artist picture")
-            return "\(device.name) is busy, so nothing was removed."
+            return "\(self.name(of: device)) is busy, so nothing was removed."
         }
         isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
@@ -457,16 +457,16 @@ extension LibraryViewModel {
         case .deleted?:
             noteArtCacheStep(profileID: profileID, device: device, firmware: firmware, changes: .pictures)
             refreshDeviceNotes(for: device)
-            return (["Removed the picture of \(name) from \(device.name). A copy is kept on the Mac."]
+            return (["Removed the picture of \(name) from \(self.name(of: device)). A copy is kept on the Mac."]
                     + PodBoxNextSteps.after(.pictures, firmware: firmware)).joined(separator: " ")
         case .alreadyGone?:
-            return "The picture of \(name) is no longer on \(device.name)."
+            return "The picture of \(name) is no longer on \(self.name(of: device))."
         case nil:
             return "The picture of \(name) is not one CrateDigger wrote for this artist, or it was changed on the iPod, so it was left."
         case .failed(let reason)?:
             return "The picture of \(name) was not removed: \(reason)"
         case .refusedWrongVolume?:
-            return "\(device.name) is not the iPod this started on, so nothing was removed."
+            return "\(self.name(of: device)) is not the iPod this started on, so nothing was removed."
         case .some:
             return "The picture of \(name) was left: CrateDigger could not prove it is still the one it wrote."
         }
@@ -521,7 +521,7 @@ extension LibraryViewModel {
                          : "Removed \(removed) artist pictures CrateDigger added."]
             if refused > 0 { lines.append("\(refused) could not be removed and were left.") }
             lines += PodBoxNextSteps.after(changes, firmware: firmware)
-            appAlert = AppAlert.actionable(title: "Artist pictures on \(device.name)", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Artist pictures on \(self.name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }

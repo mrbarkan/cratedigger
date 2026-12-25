@@ -74,8 +74,8 @@ extension LibraryViewModel {
             return
         }
         guard let device = mountedDevice(forProfileID: profileID), let state = firmwareStates[profileID] else { return }
-        guard !isBusyForFirmware else { return showDeviceBusyAlert("Change the firmware of \(device.name)") }
-        firmwareSheet = FirmwareSheetModel(library: self, profileID: profileID, deviceName: device.name,
+        guard !isBusyForFirmware else { return showDeviceBusyAlert("Change the firmware of \(name(of: device))") }
+        firmwareSheet = FirmwareSheetModel(library: self, profileID: profileID, deviceName: name(of: device),
                                            state: state, action: action)
     }
 
@@ -96,7 +96,7 @@ extension LibraryViewModel {
         let installs = await quietDeviceRead { FirmwareInstallFinder.installs(volumeRoot: volume) }
         guard let live = installs.first(where: \.isLive), let source = live.updateSource,
               let target = live.firmware.build?.target else {
-            throw FirmwareInstallError.noFirmware(device: device.name)
+            throw FirmwareInstallError.noFirmware(device: name(of: device))
         }
         let release: FirmwareRelease
         if let known { release = known } else {
@@ -198,7 +198,7 @@ extension LibraryViewModel {
         if case .add(let sourceID) = job { other = try await otherFirmware(sourceID, for: run, uuid: uuid) }
         let added = other
         let folders = FirmwareFolders.current
-        let volumeRoot = run.device.volumeURL, deviceName = run.device.name, token = run.token
+        let volumeRoot = run.device.volumeURL, deviceName = name(of: run.device), token = run.token
         let installs = run.sheet.state.installs, keepsDefaults = run.sheet.keepsDefaults
         let usbSighting = usbSighting
         let show: @Sendable (FirmwarePhase, Double?) -> Void = { [weak self, weak run] phase, fraction in
@@ -287,7 +287,7 @@ extension LibraryViewModel {
         let volume = run.device.volumeURL
         let live = await quietDeviceRead { FirmwareInstallFinder.installs(volumeRoot: volume).first(where: \.isLive) }
         guard let live, let source = live.updateSource, let target = live.firmware.build?.target else {
-            throw FirmwareInstallError.noFirmware(device: run.device.name)
+            throw FirmwareInstallError.noFirmware(device: name(of: run.device))
         }
         run.token.enter(.downloading)
         show(.downloading, nil, of: run)
@@ -340,7 +340,7 @@ extension LibraryViewModel {
     @MainActor
     private func otherFirmware(_ sourceID: String?, for run: FirmwareRun, uuid: String) async throws -> AddedFirmware {
         guard let target = run.sheet.state.live?.firmware.build?.target else {
-            throw FirmwareInstallError.noFirmware(device: run.device.name)
+            throw FirmwareInstallError.noFirmware(device: name(of: run.device))
         }
         guard let sourceID else {
             guard case .read(let picked) = run.sheet.zip else { throw FirmwareFetchError.unreadable }
@@ -428,7 +428,7 @@ extension LibraryViewModel {
         if givenUpFirmwareRun === run {
             givenUpFirmwareRun = nil
             // Its sheet is closed, so nobody has been told.
-            if let news = FirmwareEnding.afterClose(result, deviceName: run.device.name, before: run.before) {
+            if let news = FirmwareEnding.afterClose(result, deviceName: name(of: run.device), before: run.before) {
                 appAlert = .info(title: news.title, message: news.lines.joined(separator: "\n\n"))
             }
         } else {

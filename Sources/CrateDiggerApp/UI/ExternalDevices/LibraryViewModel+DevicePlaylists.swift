@@ -43,7 +43,7 @@ extension LibraryViewModel {
             return result
         }
         guard let firmware = firmware(for: device), let catalog = await currentDeviceCatalog(for: device) else {
-            result.lines = ["Playlists were not written: \(device.name) could not be read. Check that it is still connected."]
+            result.lines = ["Playlists were not written: \(name(of: device)) could not be read. Check that it is still connected."]
             result.failed = true
             return result
         }
@@ -115,7 +115,7 @@ extension LibraryViewModel {
             let job = beginBusyJob(.transfer, on: .devices, labels: BusyLabels(source: "PLAYLISTS", target: "IPOD"))
             let result = isReadable
                 ? await writeKeptPlaylists(device: device, profile: profile, pressed: true)
-                : PlaylistWriteResult(lines: ["\(device.name) could not be read. Check that it is still connected and try again."],
+                : PlaylistWriteResult(lines: ["\(name(of: device)) could not be read. Check that it is still connected and try again."],
                                       failed: true)
             endBusyJob(job, result.failed && !result.changed ? .failed : .completed)
             isWritingDeviceExtras = false
@@ -125,12 +125,12 @@ extension LibraryViewModel {
                 appAlert = result.failed
                     ? .error(title: "No playlists were written", message: result.lines.joined(separator: " "))
                     : .info(title: "Nothing to write",
-                            message: (["The playlists on \(device.name) need no change."] + result.lines).joined(separator: " "))
+                            message: (["The playlists on \(name(of: device)) need no change."] + result.lines).joined(separator: " "))
                 return
             }
             let journal = await Self.sharedJournal(for: profileID)
             let lines = result.lines + PodBoxNextSteps.after(.playlists, firmware: firmware(for: device))
-            appAlert = AppAlert.actionable(title: "Playlists on \(device.name)", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Playlists on \(name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }
@@ -217,7 +217,7 @@ extension LibraryViewModel {
             defer { isReadingDevice = false }
             guard let catalog = await currentDeviceCatalog(for: device) else {
                 appAlert = .error(title: "Nothing imported",
-                                  message: "\(device.name) could not be read. Check that it is still connected and try again.")
+                                  message: "\(name(of: device)) could not be read. Check that it is still connected and try again.")
                 return
             }
             oledView = .devices

@@ -2801,6 +2801,11 @@ final class LibraryViewModel: ObservableObject {
         ExternalDeviceProfile.match(device, in: prefs.savedExternalDeviceProfiles)
     }
 
+    /// The name its owner gave it, or its volume's when it is not saved.
+    func name(of device: MountedDevice) -> String {
+        deviceProfile(for: device)?.name ?? device.name
+    }
+
     /// Saved profiles with no mounted volume right now — shown dimmed in Sources.
     var offlineDeviceProfiles: [ExternalDeviceProfile] {
         let mountedIDs = Set(mountedDevices.compactMap { deviceProfile(for: $0)?.id })

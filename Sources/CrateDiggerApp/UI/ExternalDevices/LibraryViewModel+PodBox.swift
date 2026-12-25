@@ -158,7 +158,7 @@ extension LibraryViewModel {
         }
         guard let subpath = DeviceWritePolicy.relativePath(of: musicFolder, under: device.volumeURL) else {
             appAlert = .error(title: "Nothing was sent to \(profile.name)",
-                              message: "Its music folder is not on \(device.name). Open Preferences > Devices and choose the device again.")
+                              message: "Its music folder is not on \(name(of: device)). Open Preferences > Devices and choose the device again.")
             return nil
         }
         let policy = DeviceWritePolicy(musicSubpath: subpath,
@@ -296,12 +296,12 @@ extension LibraryViewModel {
     func cleanUpMacFiles(device: MountedDevice, scope: [URL]?, scopeNames: [String] = []) {
         guard let profile = deviceProfile(for: device) else {
             appAlert = .error(title: "Nothing was cleaned up",
-                              message: "\(device.name) is not added yet. Press + beside DEVICES in SOURCES to add it.")
+                              message: "\(name(of: device)) is not added yet. Press + beside DEVICES in SOURCES to add it.")
             return
         }
         guard DeviceSessionGate.allows(.sweep, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))
         else {
-            appAlert = .error(title: "Nothing was cleaned up", message: "Cleaning up \(device.name) is not allowed now.")
+            appAlert = .error(title: "Nothing was cleaned up", message: "Cleaning up \(name(of: device)) is not allowed now.")
             return
         }
         guard !isDeviceBusy else { return showDeviceBusyAlert("Clean up Mac files") }
@@ -315,17 +315,17 @@ extension LibraryViewModel {
             endBusyJob(scanJob, .completed)
             isCleaningDeviceFiles = false
             if let refusal = plan.refusal {
-                appAlert = .info(title: "Nothing to clean up on \(device.name)",
+                appAlert = .info(title: "Nothing to clean up on \(name(of: device))",
                                  message: "Its file system (\(refusal)) keeps no Mac metadata files.")
                 return
             }
             guard !plan.candidates.isEmpty else {
                 appAlert = .info(title: DeviceCleanupSummary.nothingFound,
-                                 message: DeviceCleanupSummary.nothingFoundDetail(deviceName: device.name,
+                                 message: DeviceCleanupSummary.nothingFoundDetail(deviceName: name(of: device),
                                                                                   leftAlone: plan.leftAlone))
                 return
             }
-            let text = DeviceCleanupSummary.confirmation(plan, deviceName: device.name, folders: scopeNames)
+            let text = DeviceCleanupSummary.confirmation(plan, deviceName: name(of: device), folders: scopeNames)
             appAlert = .actionable(title: text.title, message: text.message, actionTitle: "Remove") { [weak self] in
                 self?.removeMacFiles(plan, device: device, profile: profile)
             }
@@ -383,7 +383,7 @@ extension LibraryViewModel {
 
             let lines = [DeviceCleanupSummary.result(removed: removed, refused: refused, leftAlone: plan.leftAlone)]
                 + PodBoxNextSteps.after(removed > 0 ? .cleanup : [], firmware: firmware)
-            appAlert = AppAlert.actionable(title: "Cleaned up \(device.name)", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Cleaned up \(name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }
@@ -430,16 +430,16 @@ extension LibraryViewModel {
     /// is flushed as it is written). A failure shows the system's own words.
     @MainActor
     func ejectDevice(_ device: MountedDevice, ejected: (() -> Void)? = nil) {
-        guard !isDeviceInUse, !isFirmwareKeepingTheIPod else { return showDeviceBusyAlert("Eject \(device.name)") }
+        guard !isDeviceInUse, !isFirmwareKeepingTheIPod else { return showDeviceBusyAlert("Eject \(name(of: device))") }
         let volume = device.volumeURL
         Task { @MainActor in
             // Pressed right after a run of the firmware installer.
             await iPodAnswer?.value
-            guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
+            guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(name(of: device))") }
             await stopQuietDeviceReads()
             let failure = await Task.detached(priority: .userInitiated) { Self.unmountAndEject(volume) }.value
             if let failure {
-                appAlert = .error(title: "Couldn't eject \(device.name)", message: failure)
+                appAlert = .error(title: "Couldn't eject \(name(of: device))", message: failure)
                 refreshDeviceFirmware()   // still here, and every look at it was stopped
             } else {
                 showOLEDNotice("EJECTED")
@@ -450,7 +450,7 @@ extension LibraryViewModel {
         }
     }
 
-    /// nil when it was ejected, else the system's own words. Blocks for as long
+    /// nil when it was ejected, else why not. Blocks for as long
     /// as the disk takes, so never on the main thread.
     nonisolated static func unmountAndEject(_ volume: URL) -> String? {
         do {
@@ -460,7 +460,7 @@ extension LibraryViewModel {
             try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
             return nil
         } catch {
-            return error.localizedDescription
+            return DeviceEjectText.problem(error)
         }
     }
 }

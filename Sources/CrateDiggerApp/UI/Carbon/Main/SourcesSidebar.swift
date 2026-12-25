@@ -232,10 +232,12 @@ struct SourcesSidebar: View {
 
                     sectionRows("Devices") {
                         ForEach(model.mountedDevices) { device in
+                            let profile = model.deviceProfile(for: device)
+                            let name = profile?.name ?? device.name
                             VStack(alignment: .leading, spacing: 4) {
                                 sidebarItem(
                                     icon: deviceIcon(for: device),
-                                    title: device.name,
+                                    title: name,
                                     count: isSelectedDevice(device.volumeURL.path) ? "\(model.index.allTracks.count)" : "—",
                                     selected: isSelectedDevice(device.volumeURL.path),
                                     action: { model.selectSource(.device(volumePath: device.volumeURL.path)) }
@@ -248,12 +250,10 @@ struct SourcesSidebar: View {
                                     Button("Clean Up Mac Files…") { model.cleanUpMacFiles(device: device, scope: nil) }
                                         .disabled(!model.capabilities(for: device).contains(.appleDoubleSweep)
                                                   || model.isDeviceBusy)
-                                    if model.capabilities(for: device).contains(.centralPeopleArtwork),
-                                       let profile = model.deviceProfile(for: device) {
+                                    if model.capabilities(for: device).contains(.centralPeopleArtwork), let profile {
                                         Button("Artist Pictures…") { model.showArtistPictures(profileID: profile.id) }
                                     }
-                                    if model.capabilities(for: device).contains(.playbackLogImport),
-                                       let profile = model.deviceProfile(for: device) {
+                                    if model.capabilities(for: device).contains(.playbackLogImport), let profile {
                                         Button("Import Plays…") { model.importDevicePlays(profileID: profile.id) }
                                             .disabled(model.isDeviceBusy)
                                         Button("Undo Last Import…") { model.undoLastPlayImport(profileID: profile.id) }
@@ -263,8 +263,7 @@ struct SourcesSidebar: View {
                                     Button("Eject") { model.ejectDevice(device) }
                                         .disabled(model.isDeviceBusy)
                                 }
-                                if let profile = model.deviceProfile(for: device),
-                                   case let work = model.syncWork(for: profile), work.isLive {
+                                if let profile, case let work = model.syncWork(for: profile), work.isLive {
                                     Button(action: { model.syncDevice(profileID: profile.id) }) {
                                         Text(work.trackCount > 0 ? "SYNC \(work.trackCount)" : "SYNC")
                                             .font(CarbonFont.mono(8, weight: .bold))
@@ -278,8 +277,8 @@ struct SourcesSidebar: View {
                                     .padding(.leading, 36)
                                     .padding(.bottom, 6)
                                     .carbonTip(work.hasMoreThanQueue
-                                               ? "Bring \(device.name) in step with what is ticked for it"
-                                               : "Copy \(work.queued) queued track\(work.queued == 1 ? "" : "s") onto \(device.name)")
+                                               ? "Bring \(name) in step with what is ticked for it"
+                                               : "Copy \(work.queued) queued track\(work.queued == 1 ? "" : "s") onto \(name)")
                                 }
                             }
                             .background(

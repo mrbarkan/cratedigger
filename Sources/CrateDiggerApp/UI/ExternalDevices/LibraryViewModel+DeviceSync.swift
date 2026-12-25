@@ -307,15 +307,16 @@ extension LibraryViewModel {
             guard let mountedRoot = await resolveMountedRoot(for: &profile, presentingFrom: host) else { return }
             // The catalog reviewed and patched must be the volume written to.
             guard let device = mountedDevice(for: profile, at: mountedRoot) else { return }
-            // An end that says nothing else was stopped before it wrote.
-            var ended = DeviceLastSeen.SyncEnd(outcome: .stopped, added: 0, removed: 0)
-            defer { noteSyncEnd(ended, of: device) }
+            // Stays nil for a sync called off before it wrote: the one before
+            // it is still the last.
+            var ended: DeviceLastSeen.SyncEnd?
+            defer { if let ended { noteSyncEnd(ended, of: device) } }
             func couldNotRead() -> AppAlert {
                 .error(title: "Couldn't read \(profile.name)",
                        message: "CrateDigger could not see what is already on the device, so nothing was synced. Check that it is still connected and press SYNC again.")
             }
             guard var catalog = await currentDeviceCatalog(for: device) else {
-                ended.outcome = .failed
+                ended = .failed
                 appAlert = couldNotRead()
                 return
             }
@@ -336,7 +337,7 @@ extension LibraryViewModel {
                 // the old one lacks would put a second copy beside some.
                 invalidateDeviceCatalog(for: device)
                 guard let fresh = await currentDeviceCatalog(for: device) else {
-                    ended.outcome = .failed
+                    ended = .failed
                     appAlert = couldNotRead()
                     return
                 }
@@ -390,7 +391,7 @@ extension LibraryViewModel {
             guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty
                     || !look.plan.toRemove.isEmpty else {
                 // Nothing to write is a finished sync: its answers stand.
-                ended.outcome = .finished
+                ended = .nothingToDo
                 rememberDeviceAnswers(answers, of: review, sentByHand: queued.map(\.track), profileID: profileID)
                 dropSettledEntries(settled, profileID: profileID)
                 let closing = await finishSessionWithNothingSent(device: device, profile: profile)
@@ -419,7 +420,7 @@ extension LibraryViewModel {
 
             // Found out without writing to the device.
             if let problem = deviceWritabilityProblem(mountedRoot, deviceName: profile.name) {
-                ended.outcome = .failed
+                ended = .failed
                 appAlert = problem
                 return
             }
@@ -432,7 +433,7 @@ extension LibraryViewModel {
             let noSpace = "Not enough space on \(profile.name)"
             var syncOrder = order(removing: look.summary.bytesToRemove)
             if case .doesNotFit(let short) = syncOrder {
-                ended.outcome = .failed
+                ended = .failed
                 return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: false,
                                                                 hasTicks: hasTicks))
             }
@@ -450,7 +451,7 @@ extension LibraryViewModel {
                     declined = DeviceKeepText.leftThere(look.plan.toRemove.count, deviceName: profile.name)
                     syncOrder = order(removing: 0)
                     if case .doesNotFit(let short) = syncOrder {
-                        ended.outcome = .failed
+                        ended = .failed
                         return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: true,
                                                                         hasTicks: hasTicks))
                     }
@@ -461,7 +462,7 @@ extension LibraryViewModel {
 
             let musicFolder = ExternalDeviceTransferPlanner().destinationRoot(for: profile, mountedAt: mountedRoot)
             guard let door = await makeTransferDoor(for: profile, device: device, musicFolder: musicFolder) else {
-                ended.outcome = .failed
+                ended = .failed
                 return
             }
             // The scan, the sheets and the door can take a while: the queue

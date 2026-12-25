@@ -2573,12 +2573,13 @@ private struct DevicesPane: View {
 
     /// Asks the iPod nothing: the run has it, unmounts it, and it may hang.
     private func firmwareBody(_ device: MountedDevice) -> some View {
+        let name = model.name(of: device).uppercased()
         let isSilent = model.isIPodSilent
         let isRestarting = model.firmwareRestart != nil
         return OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
             HStack(alignment: .bottom, spacing: 18) {
                 DevGlyph()
-                NPTitles(title: device.name.uppercased(),
+                NPTitles(title: name,
                          sub: FirmwareSheetText.paneLine(isSilent: isSilent, isRestarting: isRestarting), titleSize: 40)
             }
         } readout: {
@@ -2591,7 +2592,7 @@ private struct DevicesPane: View {
             OLEDCells([
                 OLEDCellData(key: "Firmware", value: isRestarting ? "READY" : "BUSY",
                              sub: isRestarting ? "Not switched yet" : "Changing", valueColor: theme.orange),
-                OLEDCellData(key: "Device", value: device.name.uppercased(), sub: "Target"),
+                OLEDCellData(key: "Device", value: name, sub: "Target"),
                 OLEDCellData(key: "Music", value: "SAFE", sub: "Not touched"),
                 isSilent ? OLEDCellData(key: "Cable", value: "UNPLUG", sub: "Then restart it")
                     : isRestarting ? OLEDCellData(key: "iPod", value: "RESTART", sub: "By hand")
@@ -2606,7 +2607,7 @@ private struct DevicesPane: View {
         OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
             HStack(alignment: .bottom, spacing: 18) {
                 DevGlyph()
-                NPTitles(title: device.name.uppercased(),
+                NPTitles(title: profile.name.uppercased(),
                          sub: "\(profile.kind.title) · Mounted · \(device.volumeURL.path)",
                          titleSize: 40)
             }
@@ -2629,7 +2630,7 @@ private struct DevicesPane: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isDeviceBusy)
-                .carbonTip("See what is left to do for the firmware on \(device.name). Nothing starts by itself.")
+                .carbonTip("See what is left to do for the firmware on \(profile.name). Nothing starts by itself.")
             } else if work.hasMoreThanQueue, let line = work.line {
                 Button(action: { model.syncDevice(profileID: profile.id) }) {
                     DSPTicker(prefix: "TO DO", path: tickerPath(line, key: "SYNC"), leadingInset: 62)
@@ -2638,8 +2639,8 @@ private struct DevicesPane: View {
                 .buttonStyle(.plain)
                 .disabled(model.isDeviceBusy)
                 .carbonTip(work.hasKeepWork
-                    ? "Bring \(device.name) in step with what is ticked for it. You see what would be removed first."
-                    : "Bring the plays on \(device.name) into your library, and copy what is queued for it.")
+                    ? "Bring \(profile.name) in step with what is ticked for it. You see what would be removed first."
+                    : "Bring the plays on \(profile.name) into your library, and copy what is queued for it.")
             } else if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
                 Button(action: { model.importDevicePlays(profileID: profile.id) }) {
                     DSPTicker(prefix: step.first ?? "ON IPOD",
@@ -2649,7 +2650,7 @@ private struct DevicesPane: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isDeviceBusy)
-                .carbonTip("Bring the plays on \(device.name) into your library. You see them first.")
+                .carbonTip("Bring the plays on \(profile.name) into your library. You see them first.")
             } else if let prefix = step.first {
                 DSPTicker(prefix: prefix, path: AttributedString(step.dropFirst().joined(separator: " · ")),
                           leadingInset: 62)

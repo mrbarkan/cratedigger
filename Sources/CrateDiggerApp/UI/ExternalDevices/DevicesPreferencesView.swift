@@ -297,7 +297,7 @@ struct DevicesPreferencesView: View {
     private var firmwareRows: some View {
         if let firmware {
             LabeledContent("Firmware") {
-                Text(firmware.summaryLine)
+                Text(FirmwareText.probeLine(firmware, situation: firmwareState?.situation))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .textSelection(.enabled)

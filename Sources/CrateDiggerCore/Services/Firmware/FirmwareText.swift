@@ -95,6 +95,11 @@ public enum FirmwareText {
             .joined(separator: " · ")
     }
 
+    /// What the probe read of `.rockbox`, with the same word behind it.
+    public static func probeLine(_ firmware: DeviceFirmware, situation: FirmwareSituation?) -> String {
+        firmware.summaryLine + (situation?.hasDamagedLive == true ? " · damaged" : "")
+    }
+
     /// For `FirmwareSituation.hasSwitched`; `live` is the one in place now.
     public static func hasSwitchedLine(_ live: FirmwareInstall) -> String {
         "The switch was made, though the iPod did not confirm it: \(installLine(live)) is in place now. "
