@@ -17,8 +17,13 @@ after every single step, and gone through on screen with a copy of the owner's
 folder and the real release of 2026-12-23. **Not yet run on an iPod: M16b, by the
 owner, comes before any release.** Not seen on screen: an iPod that really hangs,
 a Mac that really sleeps, a release that is replaced in the middle, the questions
-answered with Yes, Import Plays First. **Not built: step 4** (another firmware, a
-picked zip) and step 5.
+answered with Yes, Import Plays First.
+
+**Step 4 was built the same day** (Try Another Firmware, a picked zip, the switch
+in two halves) and went through an attack review, whose 22 findings changed what
+is said below. Tested on a fake iPod, on a FAT image and with the real zips of
+the three projects. **Never run on an iPod: M17, by the owner, comes before any
+release.** Not built: step 5.
 
 PodBox facts were read from its source at `a03f3dd4` and its release of
 2026-12-23, other projects from their release pages the same week, FAT facts
@@ -327,7 +332,10 @@ again once, since it may have been replaced meanwhile, then refused. Then:
 
 PodBox's `-no-tools` zip is preferred. The Mac keeps the packages of the
 installs it can still go back to. A zip the owner picks passes the same checks
-except the published SHA-256, and the sheet says its maker is not known. That is
+except the published SHA-256. The sheet names the maker the zip gives itself and
+says that nothing proves it, or that the maker is not known. The zip of the
+firmware in use is refused, and another build of the same maker comes with the
+word that Update is what keeps settings and plays. **(my call)** That is
 also the way for official Rockbox: its download servers ask automated visitors
 to stay away, so the app opens the page instead. **(my call)**
 
@@ -394,7 +402,11 @@ receipt names; if none or several match, the owner chooses. The incoming folder
 passes the checks for `rockbox.ipod`, `Target` and decoders, and every file in it
 must be readable. With a receipt, `rockbox.ipod` and the decoders must equal it;
 other package files that differ are only named, since PodBox and the owner may
-change them. If this Mac has the copy made at parking, all of it must equal that. A folder without either is
+change them. If this Mac has the copy made at parking, all of it must equal that,
+unless the folder's own dates say that it was used since, on another Mac: then its
+receipt vouches for it, or the owner is asked, and the older copy stays. FAT keeps
+local time, so a folder and its copy may differ by one shift, the same for every
+file. **(my call)** A folder without either is
 a question before anything is changed: "Not made by CrateDigger. It looks
 complete, but that cannot be proven." A
 missing `database.ignore` is added; the owner asked for that very folder.
@@ -403,6 +415,9 @@ Going back never puts the new library under the old firmware.
 
 **Put Back a Copy** is steps 0 to 5 with a copy from the Mac, checked against its
 own list, in place of the old folder and the package. It gets a new install ID.
+A copy of another firmware than the one in use, or of a maker nobody knows, is
+built and read back beside the live one, parked, and then switched to as any
+other. **(my call)**
 With no live folder, step 1 and the first rename fall away. If the live folder
 cannot be copied whole, the sheet names the files and the owner may go on: it is
 parked as it is and not removed. Without a live folder this long write has to
@@ -424,13 +439,27 @@ one. Then the sheet:
 3. The iPod shows "Do not disconnect". Press Continue.
 
 Continue only works when the iPod left the USB bus after step 1 and came back,
-and does not give the name of a running firmware. PodBox had the disk back in
+and does not give the name of a running firmware. **RockWheel gives Apple's name
+too**, as do a PodBox set to it and Apple's own system, and it shows "Do not
+disconnect" as well. When the live firmware is not known to give a name of its
+own, the sheet asks whether it started or the iPod went straight to "Do not
+disconnect", with Eject Again as the default. A second sign that tells the two
+apart by itself has to be measured on the iPod. **(my call)** PodBox had the disk back in
 between, so step 4 differs here: files of the live folder that changed since the
 copy are copied to the Mac again and compared, up to 20 MB, instead of starting
 over. The incoming folder must still have its list of names and sizes, and its
 `rockbox.ipod` its hash. Then the two renames. Closing the sheet forgets it;
 nothing goes on by itself later. Afterwards: "Press Eject, then hold Menu +
-Select until the logo shows." PodBox to PodBox may be done while it runs.
+Select until the logo shows." After that Eject the sheet stays, with how to come
+back when the new one does not start. PodBox to PodBox may be done while it runs.
+
+**In disk mode little is read.** Update, Try Another, Remove and Put Back a Copy
+beside a live firmware do not start on an iPod that is known to be there. On a
+Rockbox iPod with Apple's USB name, reads that nobody asked for (the sync line,
+the daily check, folder sizes) wait, also after the app was started again. A
+running RockWheel goes without them too. **(my call)** An update leaves the Mac a
+proven copy of the new folder, from the read that proves it, so Go Back from one
+that does not start reads only what this Mac does not have.
 
 **Keeping and removing.** The iPod keeps the previous install of each firmware;
 after a good update the end screen offers to remove older ones made by
@@ -438,7 +467,8 @@ CrateDigger. Remove copies the folder to the Mac, compares it, renames it to
 `-trash` and then deletes it, so a half-removed folder never looks like an
 install. The Mac keeps, per iPod, the very first copy, the newest copy of every
 install there ever was, the one made of each folder when it was parked, and the
-two newest besides. The last copy of an install never goes: it may be a firmware
+two newest besides. When a parked folder is removed that no longer equals its
+copy, that copy is kept for good. The last copy of an install never goes: it may be a firmware
 that nobody publishes any more. An older one goes only after a new one is proven,
 never the one being put back. **(my call)**
 

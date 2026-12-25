@@ -34,7 +34,7 @@ All of the installer plan's constraints hold, in short:
 - A new firmware is parked under its own name when it is ready, instead of waiting as `-ready`. Closing the sheet then leaves nothing unfinished: it is in the list with **Switch To…** and **Remove…**.
 - The Mac makes a copy of the added folder too. With it, going back from a firmware that does not start needs no long reading in disk mode.
 - Without a live folder (disk mode is certain), Finish and Put Back of a folder that the Mac has a proven copy of, or of `-ready`, no longer read every byte: they compare names and sizes, and hash `rockbox.ipod` and the decoders. Reading 190 MB there would stop as in M16a. With nothing to compare with, all is read as before.
-- Putting back a copy of *another* firmware than the one in use stays out: switch to that firmware first. The copy list says so where it leaves one out.
+- Putting back a copy of *another* firmware than the one in use stays out: switch to that firmware first. The copy list says so where it leaves one out. **Changed after the attack review:** it is built beside the one in use and then switched to, since Remove promises it.
 
 ## Review Focus
 
@@ -139,7 +139,7 @@ public struct FirmwareDiskModeWait: Equatable, Sendable {
 
 ### Task 6: Checks and papers
 
-- [ ] Attack review: the installer's two new halves; the USB wait and the flow; the texts read as an owner would. Each finding proven with a failing test, then fixed.
+- [x] Attack review: the installer's two new halves; the USB wait and the flow; the texts read as an owner would. Each finding proven with a failing test, then fixed.
 - [ ] On screen, on a FAT image holding a copy of the owner's folder: add RockPod, switch, back; add RockWheel; a picked zip; a wrong zip; close in the disk mode stage; pull the image at Continue; the August-like folder. Light and dark.
 - [ ] Whole suites: Core, App, FAT classes.
 - [ ] `docs/PODBOX_CHECKS.md` M17 as steps an owner can follow; the spec's Status; the installer plan's note.
