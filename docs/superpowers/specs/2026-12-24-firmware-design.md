@@ -86,7 +86,7 @@ Update PodBox on IPOD?
   Stays yours   settings, EQ and sound, themes and their options,
                 menus, library, plays, bookmarks, game scores
   New defaults  [x] Keep volume and dock sound as they are now    [ ? ]
-  Jive          [x] Get its newest version too
+  Themes        [x] Get the newest version of Jive too
   Replaced      PodBox's own files
   First         a full copy goes to this Mac (166 MB)
 
@@ -427,10 +427,10 @@ after a good update the end screen offers to remove older ones made by
 CrateDigger. Remove copies the folder to the Mac, compares it, renames it to
 `-trash` and then deletes it, so a half-removed folder never looks like an
 install. The Mac keeps, per iPod, the very first copy, the newest copy of every
-install still parked there, the one made of each folder when it was parked, and
-the two newest besides, the only copy of a removed install before an older copy
-of one that has a newer. An older one goes only after a new one is proven, never
-the one being put back. **(my call)**
+install there ever was, the one made of each folder when it was parked, and the
+two newest besides. The last copy of an install never goes: it may be a firmware
+that nobody publishes any more. An older one goes only after a new one is proven,
+never the one being put back. **(my call)**
 
 ### When it is cut off
 
