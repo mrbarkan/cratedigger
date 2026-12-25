@@ -162,7 +162,8 @@ final class DevicePagesModelTests: XCTestCase {
         known.notes = [first.id: [], second.id: [PodBoxNote(kind: .playLogOff, text: "The play log is off.")]]
         known.songs = [first.id: 10, second.id: 20]
         known.work = [two.id: work]
-        known.queuedBytes = [two.id: 1_000_000]
+        known.queues = [two.id: DeviceSyncQueueSummary(stagedCount: 0, copyCount: 3, stagedBytes: 0,
+                                                       transferBytes: 1_000_000, missingSourceCount: 0)]
         known.nextSteps = [two.id: "UPDATE ART CACHE"]
         return (one, two, known)
     }

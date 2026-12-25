@@ -8,12 +8,6 @@ struct BrowserPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // A device's own screen only: over a crate it was a bar about
-            // somewhere you weren't. The orange dots carry the queue into the
-            // rest of the browser instead.
-            if let profile = model.browsedDeviceProfile {
-                DeviceQueueBar(profile: profile)
-            }
             if let cd = model.currentAudioCD {
                 DiscIdentityBar(info: cd)
             }

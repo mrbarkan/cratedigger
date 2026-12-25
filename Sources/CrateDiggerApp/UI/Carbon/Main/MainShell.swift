@@ -90,13 +90,15 @@ struct MainShell: View {
     // Browser has two states: condensed (compact track-list context column)
     // and full (Artist/Album/Track 3-pane). Both flex — it is the only
     // section that absorbs the chassis width. A saved device puts the keys of
-    // its pages on top, and a page takes the place of the browser.
+    // its pages on top and its bar at the bottom, and a page takes the place
+    // of the browser.
 
     private var browserSection: some View {
         let device = model.shownDevicePage
         return Group {
             if let device, device.page != .browse {
-                wellShell(title: device.profile.name, trailing: "", above: devicePageKeys(open: device.page)) {
+                wellShell(title: device.profile.name, trailing: "", above: devicePageKeys(open: device.page),
+                          foot: AnyView(DeviceBottomBar())) {
                     DevicePageContent(page: device.page)
                 }
             } else if model.browserCollapsed {
@@ -104,7 +106,8 @@ struct MainShell: View {
                     title: "Browser",
                     trailing: browserCollapsedTrailing,
                     trailingControl: nil,
-                    above: device.map { devicePageKeys(open: $0.page) }
+                    above: device.map { devicePageKeys(open: $0.page) },
+                    foot: device.map { _ in AnyView(DeviceBottomBar()) }
                 ) {
                     BrowserCondensed(onExpand: { movePanes { model.toggleBrowserCollapsed() } })
                 }
@@ -128,7 +131,8 @@ struct MainShell: View {
                         }
                         collapseChevron(action: { movePanes { model.toggleBrowserCollapsed() } })
                     }),
-                    above: device.map { devicePageKeys(open: $0.page) }
+                    above: device.map { devicePageKeys(open: $0.page) },
+                    foot: device.map { _ in AnyView(DeviceBottomBar()) }
                 ) {
                     VStack(spacing: 0) {
                         // Above the switch, not inside BrowserPane: the gallery
@@ -291,6 +295,8 @@ struct MainShell: View {
         trailing: String,
         trailingControl: AnyView? = nil,
         above: AnyView? = nil,
+        /// Inside the paper, under the content.
+        foot: AnyView? = nil,
         below: AnyView? = nil,
         @ViewBuilder content: @escaping () -> Inner
     ) -> some View {
@@ -318,8 +324,11 @@ struct MainShell: View {
                 }
 
                 PaperPanel {
-                    content()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    VStack(spacing: 0) {
+                        content()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        if let foot { foot }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 

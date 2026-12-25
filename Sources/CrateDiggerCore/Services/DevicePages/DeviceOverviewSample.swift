@@ -3,7 +3,9 @@ import Foundation
 
 /// Made-up facts for `CRATEDIGGER_DEVICE_PAGE`, to see a device page without a device.
 public enum DeviceOverviewSample: String, CaseIterable, Sendable {
-    case fine, everything, unplugged, held
+    case fine, everything, unplugged, held, syncing
+    /// A send waits for it in CNVRT.
+    case sending
     case neverSeen = "never-seen"
     case notAnIPod = "not-an-ipod"
 
@@ -17,9 +19,9 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
         facts.preferences.passedChecks = [DeviceKeepPlanner.m15Check]
         if !isAway {
             facts.songs = 3_862
-            facts.lastSeen.space = .init(DeviceSpaceUse(files: [], videoBytes: 6_100_000_000, videos: 14,
-                                                        capacity: 191_000_000_000, free: 160_000_000_000),
-                                         at: Self.day, volumeUUID: nil)
+            facts.lastSeen.space = .init(Self.space, at: Self.day, volumeUUID: nil)
+            facts.lastSeen.lastSync = .init(.init(outcome: .finished, added: 3, removed: 0), at: Self.day, volumeUUID: nil)
+            facts.room = DeviceRoom(total: Self.space.total, free: Self.space.free)
             facts.work.comparedRules = facts.preferences.keepRules
             facts.work.toAdd = 46
             facts.work.toRemove = 12
@@ -31,7 +33,16 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
             break
         case .held:
             facts.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
+        case .syncing:
+            facts.queue = Self.queue(missing: 0)
+            facts.job = .sync(of: nil, .copying(.init(done: 12, total: 49)))
+        case .sending:
+            facts.queue = Self.queue(missing: 0)
+            facts.waitingSend = 12
         case .unplugged:
+            facts.queue = Self.queue(missing: 0)
+            facts.lastSeen.space = .init(Self.space, at: Self.day, volumeUUID: nil)
+            facts.lastSeen.lastSync = .init(.init(outcome: .stopped, added: 3, removed: 0), at: Self.day, volumeUUID: nil)
             facts.lastSeen.connected = .init(Self.connection(notes: [Self.playLogOff]), at: Self.day, volumeUUID: nil)
             facts.lastSeen.music = .init(.init(songs: 3_862, lists: 12), at: Self.day.addingTimeInterval(-4 * 86_400),
                                          volumeUUID: nil)
@@ -43,7 +54,8 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
             facts.preferences.artistPictures = .artworkFolder
             facts.work.toRemove = 0
             facts.work.queued = 3
-            facts.queuedBytes = 21_000_000
+            facts.queue = Self.queue(missing: 1)
+            facts.room?.free -= 900_000_000
             facts.nextStep = PodBoxNextSteps.artCacheMenuPath
         }
         return facts
@@ -62,6 +74,19 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
     }
 
     private static let day = Date(timeIntervalSince1970: 1_798_113_600)
+
+    private static let space: DeviceSpaceUse = {
+        func track(_ genre: String?) -> LoadedTrack {
+            LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: "/demo.mp3"), title: "Demo"), metadata: ConversionMetadata(genre: genre))
+        }
+        return DeviceSpaceUse(files: [(track(nil), 22_400_000_000), (track("Audiobook"), 900_000_000)],
+                              videoBytes: 6_100_000_000, videos: 14, capacity: 191_000_000_000, free: 160_000_000_000)
+    }()
+
+    private static func queue(missing: Int) -> DeviceSyncQueueSummary {
+        DeviceSyncQueueSummary(stagedCount: 0, copyCount: 3, stagedBytes: 0, transferBytes: 21_000_000,
+                               missingSourceCount: missing, unstagedWillConvert: true)
+    }
 
     private static func connection(notes: [PodBoxNote]) -> DeviceLastSeen.Connection {
         .init(installs: [install], firmware: nil, hasFirmwareCopy: false, situation: .decide(.init(hasLive: true), record: nil),

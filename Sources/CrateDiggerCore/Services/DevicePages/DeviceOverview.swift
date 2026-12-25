@@ -55,7 +55,7 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Everything the Overview's line and cards are worked out from.
+/// Everything the Overview and the bar under each page are worked out from.
 public struct DeviceOverviewFacts: Equatable, Sendable {
     public var kind: ExternalDeviceKind
     public var deviceName: String
@@ -74,8 +74,18 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     public var notes: [PodBoxNote] = []
     /// What the next Sync would do.
     public var work = DeviceSyncWork()
-    /// Of what was sent by hand and waits for it.
-    public var queuedBytes: Int64 = 0
+    /// What was sent by hand and waits for it.
+    public var queue = DeviceSyncQueueSummary.empty
+    /// How its queue is converted: "MP3 192 kbps".
+    public var convertsTo = ""
+    /// Tracks for it that wait in CNVRT.
+    public var waitingSend: Int?
+    /// What runs now, on this device or another.
+    public var job: DeviceJob?
+    /// How full it is now.
+    public var room: DeviceRoom?
+    /// Its space by kind, measured since it was connected.
+    public var measuredSpace: DeviceSpaceUse?
     public var preferences = PodBoxPreferences()
     public var writesCoverJPG = false
     /// `DeviceCapabilities.playlistCatalog`.

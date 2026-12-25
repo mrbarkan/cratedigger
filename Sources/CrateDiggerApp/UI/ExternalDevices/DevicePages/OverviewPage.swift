@@ -39,7 +39,7 @@ private struct OverviewDevice: View {
     @Environment(\.carbon) private var theme
     let values: DeviceOverviewValues
     let pictureHeight: CGFloat
-    let press: (DeviceOverviewPress) -> Void
+    let press: (DevicePagePress) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -165,7 +165,7 @@ private struct OverviewLine: View {
 
 private struct OverviewCards: View {
     let values: DeviceOverviewValues
-    let press: (DeviceOverviewPress) -> Void
+    let press: (DevicePagePress) -> Void
 
     var body: some View {
         let cards = values.overview.cards
@@ -185,7 +185,7 @@ private struct OverviewCard: View {
     let isLive: Bool
     /// Of all cards.
     let keys: [String]
-    let press: (DeviceOverviewPress) -> Void
+    let press: (DevicePagePress) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -235,7 +235,7 @@ private struct OverviewCard: View {
 private struct OverviewNextSync: View {
     @Environment(\.carbon) private var theme
     let next: DeviceNextSync
-    let press: (DeviceOverviewPress) -> Void
+    let press: (DevicePagePress) -> Void
 
     var body: some View {
         DeviceBoard(title: "Next Sync") {

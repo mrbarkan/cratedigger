@@ -7,14 +7,21 @@ import Foundation
 struct DeviceOverviewValues: Equatable {
     let profile: ExternalDeviceProfile
     let isConnected: Bool
+    /// Where it is mounted now.
+    var device: MountedDevice?
     /// Firmware work has the iPod, so nothing else may touch it.
     let isHeld: Bool
+    /// A job runs, on this device or another.
+    let isBusy: Bool
+    let isMusicRead: Bool
     /// Which pages the device has, whether they are built or not.
     let pages: [DevicePage]
     let overview: DeviceOverview
     let glance: DeviceGlance
     /// nil while there is no telling: away, or held.
     let nextSync: DeviceNextSync?
+    /// Under every page.
+    let bar: DeviceBar
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -22,6 +29,15 @@ struct DeviceOverviewValues: Equatable {
     /// The card has a key and it can be pressed.
     func isLive(_ card: DeviceCard) -> Bool {
         card.action != nil && !isHeld && (isConnected || !card.needsDevice)
+    }
+
+    /// Its space may have changed since `before`, or can be read only now:
+    /// another device, one that came back, its music was read, a job ended.
+    func isSpaceDue(after before: DeviceOverviewValues?) -> Bool {
+        guard let device, !isHeld, !isBusy else { return false }
+        guard let before, before.profile.id == profile.id, before.device == device, !before.isHeld, !before.isBusy
+        else { return true }
+        return isMusicRead && !before.isMusicRead
     }
 
     init(profile: ExternalDeviceProfile, facts: DeviceOverviewFacts, pageFacts: DevicePageFacts) {
@@ -33,17 +49,21 @@ struct DeviceOverviewValues: Equatable {
         self.profile = profile
         isConnected = facts.isConnected
         isHeld = facts.firmwareHoldLine != nil
+        isBusy = facts.job != nil
+        isMusicRead = facts.songs != nil
         pages = DevicePages.pages(pageFacts)
         self.overview = overview
         glance = DeviceGlance(facts)
         nextSync = DeviceNextSync(facts)
+        bar = DeviceBar(facts)
     }
 }
 
-/// What a key on the Overview does.
-enum DeviceOverviewPress: Equatable {
+/// What a key on a page or on the bar under it does.
+enum DevicePagePress: Equatable {
     case card(DeviceCard.Action)
     case sendVideos, eject
+    case sync, openConversion, queueSettings, clearQueue
 }
 
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
@@ -66,7 +86,12 @@ final class DevicePagesModel: ObservableObject {
 
     /// Does what a key asks for, for the device on screen. The pages do not see
     /// `LibraryViewModel`.
-    var press: (DeviceOverviewPress) -> Void = { _ in }
+    var press: (DevicePagePress) -> Void = { _ in }
+
+    /// By saved device. Kept here, and shown once the pages are refreshed.
+    var space: [UUID: DeviceSpaceNow] = [:]
+    /// Devices whose space is being looked at, and whether to look again after.
+    var spaceLooks: [UUID: Bool] = [:]
 
     /// Something was noted, so what is shown may have changed.
     let noted = PassthroughSubject<Void, Never>()
@@ -140,6 +165,7 @@ final class DevicePagesModel: ObservableObject {
         state.forget(profileID: profileID)
         lastSeenStore.remove(profileID: profileID)
         lastSeen = nil
+        space[profileID] = nil
         if overview?.profile.id == profileID { overview = nil }
     }
 }

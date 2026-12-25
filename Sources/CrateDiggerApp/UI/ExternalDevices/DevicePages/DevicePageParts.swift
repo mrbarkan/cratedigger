@@ -135,6 +135,8 @@ struct DeviceTextKey: View {
     @Environment(\.carbonGeometry) private var geometry
     let title: String
     var isOn = true
+    /// In the accent: the one key of a row that matters most.
+    var lit = false
     var peers: [String] = []
     var minWidth: CGFloat = 86
     let action: () -> Void
@@ -154,7 +156,7 @@ struct DeviceTextKey: View {
         .frame(height: geometry.keyHeight)
         .hidden()
         .overlay {
-            KeyButton(style: isOn ? .normal : .disabled, action: action) { Text(title.uppercased()) }
+            KeyButton(style: !isOn ? .disabled : lit ? .selected : .normal, action: action) { Text(title.uppercased()) }
                 .disabled(!isOn)
                 .accessibilityLabel(title)
         }

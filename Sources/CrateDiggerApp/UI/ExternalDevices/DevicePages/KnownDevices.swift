@@ -1,6 +1,13 @@
 import CrateDiggerCore
 import Foundation
 
+/// The space of a device as read since it was connected.
+struct DeviceSpaceNow: Equatable {
+    let device: MountedDevice
+    var room: DeviceRoom
+    var measured: DeviceSpaceUse?
+}
+
 /// What the app knows of its devices at one moment, as `LibraryViewModel`
 /// keeps it: some by saved device, some by mounted one. Nothing here reads a
 /// device.
@@ -15,7 +22,11 @@ struct KnownDevices {
     /// Of those whose music was read.
     var songs: [MountedDevice.ID: Int] = [:]
     var work: [UUID: DeviceSyncWork] = [:]
-    var queuedBytes: [UUID: Int64] = [:]
+    var queues: [UUID: DeviceSyncQueueSummary] = [:]
+    /// The device a send waits for in CNVRT, and its tracks.
+    var waitingSend: (profileID: UUID, tracks: Int)?
+    var jobs = DeviceJobs()
+    var space: [UUID: DeviceSpaceNow] = [:]
     var nextSteps: [UUID: String] = [:]
     /// The iPod firmware work has, and what to do meanwhile.
     var held: (device: MountedDevice.ID, line: String)?
@@ -35,7 +46,14 @@ struct KnownDevices {
         facts.firmwareRecord = state?.currentRecord
         facts.notes = device.flatMap { notes[$0.id] } ?? []
         facts.work = work[profile.id] ?? DeviceSyncWork()
-        facts.queuedBytes = queuedBytes[profile.id] ?? 0
+        facts.queue = queues[profile.id] ?? .empty
+        facts.convertsTo = profile.transferSettings.summary
+        if let waitingSend, waitingSend.profileID == profile.id { facts.waitingSend = waitingSend.tracks }
+        facts.job = jobs.job(for: profile.id)
+        if let now = space[profile.id], now.device == device {
+            facts.room = now.room
+            facts.measuredSpace = now.measured
+        }
         facts.preferences = profile.podBoxPreferences
         facts.writesCoverJPG = profile.usesFolderCoverArt
         facts.takesPlaylists = can.contains(.playlistCatalog)
@@ -48,9 +66,11 @@ struct KnownDevices {
                                     hasRockboxFolder: hasFirmware || state?.installs.isEmpty == false,
                                     hasFirmwareCopy: state?.copies.isEmpty == false,
                                     hasUnfinishedFirmware: state?.situation?.isUnfinished == true)
-        return DeviceOverviewValues(
+        var values = DeviceOverviewValues(
             profile: profile, facts: facts,
             pageFacts: found.adding(lastSeen, isLookedAt: facts.firmwareActions?.wasLookedAt == true))
+        values.device = device
+        return values
     }
 
     /// nil only until the firmware of a connected device was looked at.

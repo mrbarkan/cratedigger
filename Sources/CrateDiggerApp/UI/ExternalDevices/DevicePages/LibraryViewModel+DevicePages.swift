@@ -88,10 +88,31 @@ extension LibraryViewModel {
             NotificationCenter.default.publisher(for: PreferencesStore.deviceProfilesDidChange)
                 .map { _ in }.eraseToAnyPublisher(),
         ]
+        let jobs = [
+            $deviceSyncProgress.map { _ in }.eraseToAnyPublisher(),
+            $conversionProgress.map { _ in }.eraseToAnyPublisher(),
+            $isDeviceTransferRunning.map { _ in }.eraseToAnyPublisher(),
+            $isCleaningDeviceFiles.map { _ in }.eraseToAnyPublisher(),
+            $isFixingDeviceArt.map { _ in }.eraseToAnyPublisher(),
+            $isWritingDeviceExtras.map { _ in }.eraseToAnyPublisher(),
+            $isReadingDevice.map { _ in }.eraseToAnyPublisher(),
+            $pendingDeviceConversion.map { _ in }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: Self.syncingDeviceChangedNotification)
+                .map { _ in }.eraseToAnyPublisher(),
+        ]
         // `@Published` tells before the new value is in place.
         Publishers.MergeMany(known)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in MainActor.assumeIsolated { self?.refreshDevicePages() } }
+            .store(in: &deviceKeepCancellables)
+        // Progress can come many times a second.
+        Publishers.MergeMany(jobs)
+            .throttle(for: .seconds(0.25), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] in MainActor.assumeIsolated { self?.refreshDevicePages() } }
+            .store(in: &deviceKeepCancellables)
+        // Something else may have written to the device meanwhile.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.lookAtDeviceSpace() } }
             .store(in: &deviceKeepCancellables)
     }
 
@@ -100,7 +121,9 @@ extension LibraryViewModel {
         #if DEBUG
         if let sample = devicePages.sample, sample.profile.id == browsedDeviceID { return devicePages.show(sample) }
         #endif
+        let before = devicePages.overview
         devicePages.show(browsedDeviceProfile.map(deviceOverviewValues))
+        if let now = devicePages.overview, now.isSpaceDue(after: before) { lookAtDeviceSpace() }
     }
 
     private func deviceOverviewValues(_ profile: ExternalDeviceProfile) -> DeviceOverviewValues {
@@ -115,8 +138,11 @@ extension LibraryViewModel {
             known.capabilities[device.id] = capabilities(for: device)
             known.songs[device.id] = deviceSongCount(device)
             known.work[profile.id] = syncWork(for: profile)
-            known.queuedBytes[profile.id] = syncQueueSummaries[profile.id]?.transferBytes
         }
+        known.queues = syncQueueSummaries
+        known.waitingSend = pendingDeviceConversion.map { ($0.profileID, $0.tracks.count) }
+        known.jobs = deviceJobs
+        known.space = devicePages.space
         known.firmware = deviceFirmware
         known.firmwareStates = firmwareStates
         known.firmwareLooks = firmwareLooks
@@ -126,6 +152,67 @@ extension LibraryViewModel {
             ($0.id, FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
         }
         return known
+    }
+
+    private var deviceJobs: DeviceJobs {
+        var jobs = DeviceJobs()
+        jobs.syncing = syncingQueueProfileID.map { id in
+            (id, prefs.savedExternalDeviceProfiles.first { $0.id == id }?.name ?? "a device")
+        }
+        jobs.syncProgress = deviceSyncProgress
+        jobs.conversion = conversionProgress
+        jobs.conversionKind = busy.records.last {
+            $0.isRunning && [.rip, .secureRead, .download, .convert, .transfer].contains($0.kind)
+        }?.kind
+        jobs.isTransferring = isDeviceTransferRunning
+        jobs.isClearingMacFiles = isCleaningDeviceFiles
+        jobs.isAddingCovers = isFixingDeviceArt
+        jobs.isWritingExtras = isWritingDeviceExtras
+        jobs.isReading = isReadingDevice
+        return jobs
+    }
+
+    // MARK: - Space
+
+    /// Looks how full the device on screen is, off the main actor, and
+    /// measures it by kind again when that changed. Never while a job or
+    /// firmware work has a device.
+    private func lookAtDeviceSpace() {
+        #if DEBUG
+        guard devicePages.sample == nil else { return }
+        #endif
+        guard let profileID = devicePages.overview?.profile.id else { return }
+        // One look at a time for each device.
+        guard devicePages.spaceLooks[profileID] == nil else { return devicePages.spaceLooks[profileID] = true }
+        Task { @MainActor in
+            repeat {
+                devicePages.spaceLooks[profileID] = false
+                await lookOnceAtSpace(of: profileID)
+            } while devicePages.spaceLooks[profileID] == true
+            devicePages.spaceLooks[profileID] = nil
+        }
+    }
+
+    private func lookOnceAtSpace(of profileID: UUID) async {
+        guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, syncingQueueProfileID == nil,
+              !isLeftAloneForDiskMode(device) else { return }
+        let volume = device.volumeURL
+        guard let room = await quietDeviceRead({ DeviceRoom.read(volumeRoot: volume) }),
+              mountedDevice(forProfileID: profileID) == device else { return }
+        var now = DeviceSpaceNow(device: device, room: room)
+        if let earlier = devicePages.space[profileID], earlier.device == device { now.measured = earlier.measured }
+        devicePages.space[profileID] = now
+        refreshDevicePages()
+
+        let last = now.measured ?? deviceProfile(for: device).flatMap { devicePages.lastSeen(of: $0).space?.value }
+        guard DeviceSpaceMeasure.isDue(lastFree: last?.free, freeNow: room.free,
+                                       isBusy: isDeviceBusy || syncingQueueProfileID != nil,
+                                       isHeld: iPodHeldByFirmware != nil),
+              let measured = await deviceSpaceUse(profileID: profileID),
+              mountedDevice(forProfileID: profileID) == device else { return }
+        devicePages.space[profileID] = DeviceSpaceNow(
+            device: device, room: DeviceRoom(total: measured.total, free: measured.free), measured: measured)
+        refreshDevicePages()
     }
 
     // MARK: - What is noted for when it is away
@@ -161,14 +248,21 @@ extension LibraryViewModel {
         devicePages.note(profile, change)
     }
 
-    // MARK: - What the keys of the Overview do
+    // MARK: - What the keys do
 
-    private func press(_ key: DeviceOverviewPress) {
+    private func press(_ key: DevicePagePress) {
         guard let profileID = devicePages.overview?.profile.id else { return }
         let device = mountedDevice(forProfileID: profileID)
         switch key {
         case .sendVideos: device.map(sendVideos(to:))
         case .eject: if let device { ejectDevice(device) }
+        case .sync: syncDevice(profileID: profileID)
+        case .openConversion: oledView = .conversion
+        case .queueSettings:
+            // The panel's key is otherwise pointed at the crate queue.
+            armQueue(deviceID: profileID)
+            oledView = .conversion
+        case .clearQueue: clearSyncQueue(profileID: profileID)
         case .card(let action):
             switch action {
             case .openPage(let page): openDevicePage(page, profileID: profileID)

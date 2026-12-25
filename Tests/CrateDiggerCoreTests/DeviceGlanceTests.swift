@@ -40,6 +40,8 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(value(.videos, facts), "14", "counted today")
         XCTAssertEqual(value(.videos, facts, on: seenAt.addingTimeInterval(86_400)), "14 · 24 Dec")
         XCTAssertEqual(value(.lists, facts), "2")
+        facts.measuredSpace = DeviceSpaceUse(files: [], videoBytes: 10, videos: 15, capacity: 100, free: 40)
+        XCTAssertEqual(value(.videos, facts), "15", "what was measured now comes before the note")
     }
 
     func testAConnectedDeviceSaysWhatWasNotReadYet() {
@@ -131,7 +133,8 @@ final class DeviceGlanceTests: XCTestCase {
             $0.queued = 2
             $0.bytesToAdd = 400_000_000
         }
-        facts.queuedBytes = 12_000_000
+        facts.queue = DeviceSyncQueueSummary(stagedCount: 0, copyCount: 2, stagedBytes: 0, transferBytes: 12_000_000,
+                                             missingSourceCount: 0)
         let next = try XCTUnwrap(DeviceNextSync(facts))
         XCTAssertNil(next.line)
         XCTAssertEqual(next.figures.map(\.amount), ["+46", "+2", "\u{2212}1", DeviceSyncQueueSummary.byteLabel(412_000_000)])

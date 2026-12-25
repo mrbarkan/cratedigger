@@ -1457,6 +1457,8 @@ final class LibraryViewModel: ObservableObject {
     var deviceKeepListings: [MountedDevice.ID: DeviceMusicListing] = [:]
     /// Stops one read of a device made for the app's own sake (`quietDeviceRead`).
     var quietDeviceReads: [UUID: @MainActor () async -> Void] = [:]
+    /// By saved device: its space being measured (`deviceSpaceUse`).
+    var deviceSpaceMeasures: [UUID: Task<DeviceSpaceUse?, Never>] = [:]
     /// How often `stopQuietDeviceReads` ran: a firmware check that started
     /// before the last one reads nothing more.
     var quietDeviceReadStops = 0

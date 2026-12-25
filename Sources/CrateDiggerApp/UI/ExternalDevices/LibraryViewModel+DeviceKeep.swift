@@ -178,8 +178,17 @@ extension LibraryViewModel {
     }
 
     /// How the device's space is used, by kind. nil while it is not mounted,
-    /// before CrateDigger has read what is on it, or while it may be in disk mode.
+    /// before CrateDigger has read what is on it, or while it may be in disk
+    /// mode. A device is measured once at a time, whoever asks.
     func deviceSpaceUse(profileID: UUID) async -> DeviceSpaceUse? {
+        if let measuring = deviceSpaceMeasures[profileID] { return await measuring.value }
+        let measuring = Task { await measureDeviceSpace(profileID: profileID) }
+        deviceSpaceMeasures[profileID] = measuring
+        defer { deviceSpaceMeasures[profileID] = nil }
+        return await measuring.value
+    }
+
+    private func measureDeviceSpace(profileID: UUID) async -> DeviceSpaceUse? {
         guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, !isLeftAloneForDiskMode(device),
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
         let volume = device.volumeURL

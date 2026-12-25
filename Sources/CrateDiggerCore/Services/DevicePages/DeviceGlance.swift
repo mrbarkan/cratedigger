@@ -53,8 +53,8 @@ public struct DeviceGlance: Equatable, Sendable {
                               noted: noted(seen.connected, Self.firmware), unknown: "Not looked at yet") : nil,
             row(.songs, "Songs", now: facts.songs.map { $0.formatted() },
                 noted: noted(seen.music) { $0.songs.formatted() }, unknown: "Not read yet"),
-            runsRockbox ? row(.videos, "Videos", now: nil, noted: noted(seen.space) { $0.videos.formatted() },
-                              unknown: "Not counted yet") : nil,
+            runsRockbox ? row(.videos, "Videos", now: facts.measuredSpace.map { $0.videos.formatted() },
+                              noted: noted(seen.space) { $0.videos.formatted() }, unknown: "Not counted yet") : nil,
             row(.lists, "Lists kept on it", now: facts.preferences.keepRules.sources.count.formatted(),
                 noted: noted(seen.music) { $0.lists.formatted() }, unknown: ""),
         ].compactMap { $0 }
@@ -87,7 +87,7 @@ public struct DeviceNextSync: Equatable, Sendable {
         let work = facts.work, rules = facts.preferences.keepRules
         let isCompared = !rules.isEmpty && work.comparedRules == rules && !work.isUnread
         let toAdd = isCompared ? work.toAdd : 0, toRemove = isCompared ? work.toRemove : 0
-        let bytes = facts.queuedBytes + (isCompared ? work.bytesToAdd : 0)
+        let bytes = facts.queue.transferBytes + (isCompared ? work.bytesToAdd : 0)
 
         func songs(_ count: Int, _ sign: String, _ rest: String) -> Figure? {
             count == 0 ? nil : Figure(amount: sign + count.formatted(), text: (count == 1 ? "song " : "songs ") + rest)
