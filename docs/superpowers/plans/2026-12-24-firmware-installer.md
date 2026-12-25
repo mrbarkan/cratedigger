@@ -66,7 +66,10 @@ public struct FirmwareTree: Codable, Equatable, Sendable {
     public func differences(from other: FirmwareTree) -> [String]
 }
 public struct FirmwareCopy: Identifiable, Sendable {      // one proven copy
+    /// Which install a copy is of: two installs can be the same build.
+    public struct Install: Hashable, Sendable { installID: UUID?; imageSHA256: String }
     public struct Info: Codable, Equatable, Sendable {
+        folderName: String                              // another name now: somebody duplicated or renamed it, so it is theirs
         volumeUUID, deviceName, title: String; sourceID, build: String?; buildDay: String?
         installID: UUID?; imageSHA256: String; createdAt: Date; isFirst: Bool; tree: FirmwareTree
     }
@@ -80,8 +83,8 @@ public final class FirmwareCopyStore: @unchecked Sendable {
     public func makeCopy(of folder: URL, info: …, progress: (Int64, Int64) -> Void, checkpoint: () throws -> Void) throws -> FirmwareCopy
     /// nil: proven. Else the paths that are missing or differ.
     public func problems(in copy: FirmwareCopy) -> [String]
-    /// What may go now, by the spec's "Keeping and removing"; pure, with `stillThere` = image hashes of all installs on the iPod.
-    public static func removable(_ copies: [FirmwareCopy], stillThere: Set<String>, inUse: Set<URL>) -> [FirmwareCopy]
+    /// What may go now, by the spec's "Keeping and removing"; pure, with `stillThere` = every install on the iPod, by its receipt's ID and image hash. Two that cannot be told apart keep all their copies.
+    public static func removable(_ copies: [FirmwareCopy], stillThere: [FirmwareCopy.Install], inUse: Set<URL>) -> [FirmwareCopy]
     public func remove(_ copy: FirmwareCopy) throws
 }
 public enum FirmwareFolderProblem: Error, Equatable, LocalizedError { case noImage, damagedImage, otherModel(String), decoders, unreadable([String]), differsFromReceipt([String]), differsFromCopy([String]) }
@@ -116,6 +119,7 @@ public struct FirmwareInstallPlan: Sendable {
     public struct Item: Sendable { public let path: String; public let size: Int64; public let origin: Origin }
     public let items: [Item]; public let folders: [String]
     public let addedDefaults: [ChangedDefault]
+    public let notes: [String]                          // for FirmwareRunReport.notes
     public static func update(old: FirmwareTree, package: FirmwarePackage, themes: [FirmwareTheme], configs: [String: Data], defaults: [ChangedDefault]) throws -> FirmwareInstallPlan
     public static func copy(_ tree: FirmwareTree) -> FirmwareInstallPlan      // Put Back a Copy
     public func room(clusterSize: Int) -> Int64
@@ -126,7 +130,7 @@ public enum FirmwareUpdateNotes {      // what the sheet says about the owner's 
     public static func editedFiles(old: FirmwareTree /* hashed */, receipt: FirmwareReceipt?, package: FirmwarePackage) -> [String]?   // nil: no receipt, cannot tell
 }
 ```
-Rules, in this order. (1) Every old file, except `codecs/`, `tools/`, `cratedigger.json`. (2) Themes, then the package, over it: the same key means the package's bytes at the **old spelling**, for each folder of the path too. (3) The owner's file wins where both have it: `themes/*.usercfg`, `themes/*.preferences`, `config.cfg*`, `.resume.cfg*`, `fixed.cfg`, `.playlist_control*`, `tagnavi_user.config`, `tagnavi_custom.config`, `langs/overrides.cfg`, `sound-*.cfg`, `eq_fits.dat`, `hearing.txt`, `shortcuts*`, `stations.dat`, `keyremap.kmf`, `bt_last.dat`, and everything under `eqs/` (EQ presets, and headphone corrections in `eqs/headphones/`), `sound/` (saved sound profiles), `library/`, `logs/`, `notes/`, `video/`, `cue/`, `games/scores/`, `games/saves/`. The owner asked for EQ and other custom presets by name: each of these places has its own test, with a package that brings a file of the same name. An old `x.preferences.new` without `x.preferences` keeps a package's `x.preferences` out. (4) `database.ignore` is always there. (5) `rockbox.ipod` only ever from the package. (6) A file where the other side has a folder throws `FirmwarePlanError.clash(path)`.
+Rules, in this order. (1) Every old file, except `codecs/`, `tools/`, `cratedigger.json`. A `cratedigger.json` in the package is left out too. (2) Themes, then the package, over it (a theme never over the `.cfg` of another theme the owner has): the same key means the package's bytes at the **old spelling**, for each folder of the path too. (3) The owner's file wins where both have it: `themes/*.usercfg`, `themes/*.preferences`, `config.cfg*`, `.resume.cfg*`, `fixed.cfg`, `.playlist_control*`, `tagnavi_user.config`, `tagnavi_custom.config`, `langs/overrides.cfg`, `sound-*.cfg`, `eq_fits.dat`, `hearing.txt`, `shortcuts*`, `stations.dat`, `keyremap.kmf`, `bt_last.dat`, `most-recent.bmark`, and everything under `eqs/` (EQ presets, and headphone corrections in `eqs/headphones/`), `sound/` (saved sound profiles), `library/`, `logs/`, `notes/`, `video/`, `cue/`, `games/scores/`, `games/saves/`, `games/options/`, `games/data/`. The owner asked for EQ and other custom presets by name: each of these places has its own test, with a package that brings a file of the same name. An old `x.preferences.new` without `x.preferences` keeps a package's `x.preferences` out. (4) `database.ignore` is always there. (5) `rockbox.ipod` only ever from the package. (6) A file where the other side has a folder throws `FirmwarePlanError.clash(path)`.
 Then: every old path that a line of the active settings or of the active theme's `.cfg` names (`/.rockbox/…`) and the old folder had must be in the plan, else `FirmwarePlanError.themeFileLost(path)`.
 Changed defaults: only for an old build whose day is known and earlier than `before`; for each of `config.cfg` and `config.cfg.new` that exists and does not name the setting, the line `<setting>: <old value>` is added at the end (a final newline is added first when missing; CRLF files get CRLF). Everything before it stays byte for byte.
 
@@ -216,6 +220,7 @@ public struct FirmwareSituation: Equatable, Sendable {
 }
 ```
 Decisions:
+- **Which zip:** the release is asked for with the live install's `updateSource`, never with `FirmwareCatalogue.source(id:)`: for a folder with `tools/` it names the zip with tools first.
 - **Order of an update:** the package and the themes are downloaded and checked before the iPod is touched. Then disk check, room on the Mac and the iPod (exact, from the plan), copy, prepare, check, swap. Room short: "IPOD needs 40 MB more for a second copy of the firmware."
 - The new folder's old files are written **from the Mac's proven copy**, not read from the iPod again. Zip entries are unpacked in memory, one by one.
 - Paths are made in one place: `at(_ folder: FirmwareFolderName, _ inside: String)`; `FirmwareFolderName` can only be `.rockbox` or a name starting `.rockbox` directly in the root, and `inside` passes the same name rules as a package. Nothing is written into `.rockbox`.
