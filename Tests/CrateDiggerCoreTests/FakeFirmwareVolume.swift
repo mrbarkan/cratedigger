@@ -6,7 +6,8 @@ import XCTest
 /// Stands in for the disk of a `FakeIPod`. A test sets what the disk says and
 /// what happens while it is unmounted. Used from one thread at a time.
 final class FakeFirmwareVolume: FirmwareVolume, @unchecked Sendable {
-    let uuid = "0F0F0F0F-1111-2222-3333-444444444444"
+    static let anyUUID = "0F0F0F0F-1111-2222-3333-444444444444"
+    let uuid: String
     let place: URL
     /// Every call fails, as when the cable was pulled.
     var isGone = false
@@ -21,7 +22,10 @@ final class FakeFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     private(set) var remounts = 0
     private(set) var checks = 0
 
-    init(_ ipod: FakeIPod) { place = ipod.root }
+    init(at place: URL, uuid: String = anyUUID) {
+        self.place = place
+        self.uuid = uuid
+    }
 
     private func answer() throws {
         if isGone { throw FirmwareVolumeError.gone }
@@ -84,7 +88,7 @@ final class FirmwareRig {
 
     static let newImage = RockboxImageTests.image(code: [9, 9, 9, 9])
 
-    init(live: Bool = true) throws {
+    init(live: Bool = true, uuid: String = FakeFirmwareVolume.anyUUID) throws {
         ipod = try FakeIPod(flavour: live ? .podBox(layout: 5) : .noRockbox)
         if live {
             try ipod.addFirmware()
@@ -95,7 +99,7 @@ final class FirmwareRig {
         }
         try ipod.addFile("Music/A/B/song.m4a", Data("music".utf8))
         try ipod.addFile("Playlists/mine.m3u8", Data("list".utf8))
-        volume = FakeFirmwareVolume(ipod)
+        volume = FakeFirmwareVolume(at: ipod.root, uuid: uuid)
         mac = FileManager.default.temporaryDirectory
             .appendingPathComponent("FirmwareRig-\(UUID().uuidString)", isDirectory: true)
         copies = FirmwareCopyStore(root: mac.appendingPathComponent("Copies", isDirectory: true))
