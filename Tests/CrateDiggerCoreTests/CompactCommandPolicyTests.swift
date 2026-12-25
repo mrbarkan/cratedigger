@@ -37,9 +37,30 @@ final class CompactCommandPolicyTests: XCTestCase {
         XCTAssertEqual(CompactCommandPolicy.availability(.newSmartCrate, in: .compact), .available)
     }
 
-    func testEveryCommandIsClassified() {
-        // A new case must land in one of the compact lists above.
-        XCTAssertEqual(PlayerCommand.allCases.count, 12)
+    /// A device page hides the browser, so nothing may act on its selection.
+    func testEveryCommandForTheLayoutAndTheDevicePage() {
+        typealias Row = (full: CommandAvailability, compact: CommandAvailability,
+                         page: CommandAvailability, compactPage: CommandAvailability)
+        let layoutDecides: Row = (.available, .expandsFirst, .available, .expandsFirst)
+        let selection: Row = (.available, .disabled, .disabled, .disabled)
+        // No compact screen offers these two, so compact leaves them alone.
+        let pageOnly: Row = (.available, .available, .disabled, .disabled)
+        let rows: [PlayerCommand: Row] = [
+            .find: layoutDecides, .goToCurrentSong: layoutDecides, .selectDisplay: layoutDecides,
+            .newSmartCrate: (.available, .available, .available, .available),
+            .revealSelection: selection, .convertSelected: selection, .transferToDevice: selection,
+            .playNextSelection: selection, .playLastSelection: selection, .rate: selection,
+            .browserKeyboard: selection, .selectAll: selection,
+            .editTags: pageOnly, .moveToTrash: pageOnly,
+        ]
+        XCTAssertEqual(Set(rows.keys), Set(PlayerCommand.allCases), "a new command needs a row here")
+        for (command, row) in rows {
+            let policy = CompactCommandPolicy.self
+            XCTAssertEqual(policy.availability(command, in: .full), row.full, "\(command)")
+            XCTAssertEqual(policy.availability(command, in: .compact), row.compact, "\(command)")
+            XCTAssertEqual(policy.availability(command, in: .full, onDevicePage: true), row.page, "\(command)")
+            XCTAssertEqual(policy.availability(command, in: .compact, onDevicePage: true), row.compactPage, "\(command)")
+        }
     }
 }
 #endif
