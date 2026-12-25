@@ -500,6 +500,19 @@ final class PlaybackServiceTests: XCTestCase {
         XCTAssertEqual(native.volume, 0.25)
     }
 
+    /// An open file keeps its disk from unmounting, whichever engine has it.
+    func testAnEmptyQueueLetsGoOfTheFile() async {
+        let engine = MockPlaybackEngine()
+        let native = MockPlaybackEngine()
+        let service = PlaybackService(engine: engine, nativeDSDEngine: native)
+        service.load(queue: [PlaybackQueueItem(url: URL(fileURLWithPath: "/tmp/a.flac"), title: "A", artist: "",
+                                               album: "", durationSeconds: 1)], startIndex: 0, autoPlay: true)
+        XCTAssertEqual(engine.unloadCalls, 0)
+        service.load(queue: [], startIndex: 0, autoPlay: false)
+        XCTAssertEqual([engine.unloadCalls, native.unloadCalls], [1, 1])
+        XCTAssertNil(service.currentIndex)
+    }
+
     func testRepointQueueFollowsMovedFilesWithoutTouchingWhatPlays() async {
         let engine = MockPlaybackEngine()
         let service = PlaybackService(engine: engine)
@@ -533,6 +546,7 @@ final class MockPlaybackEngine: PlaybackEngineProtocol {
     var replacedURLs: [URL] = []
     var playCalls = 0
     var pauseCalls = 0
+    var unloadCalls = 0
     var lastSeek: Double = 0
     var volume: Double = 1
 
@@ -547,6 +561,10 @@ final class MockPlaybackEngine: PlaybackEngineProtocol {
 
     func pause() {
         pauseCalls += 1
+    }
+
+    func unload() {
+        unloadCalls += 1
     }
 
     func seek(toSeconds: Double) {

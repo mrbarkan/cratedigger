@@ -128,6 +128,8 @@ protocol PlaybackEngineProtocol: AnyObject {
     var durationSeconds: Double { get }
 
     func replaceCurrentItem(url: URL)
+    /// Stops and closes the file: an open one keeps its disk from unmounting.
+    func unload()
     func play()
     func pause()
     func seek(toSeconds: Double)
@@ -147,6 +149,7 @@ protocol PlaybackEngineProtocol: AnyObject {
 }
 
 extension PlaybackEngineProtocol {
+    func unload() { pause() }
     var currentLevels: (left: Double, right: Double) { (0, 0) }
     var currentSpectrum: [Double] { [] }
     func setEqualizer(enabled: Bool, gains: [Double]) {}
@@ -252,6 +255,17 @@ final class AVPlayerEngine: PlaybackEngineProtocol {
         }
 
         playingEndObserver = endObserver(for: made.item)
+    }
+
+    func unload() {
+        clearPrepared()
+        if let playingEndObserver { NotificationCenter.default.removeObserver(playingEndObserver) }
+        playingEndObserver = nil
+        statusObservation = nil
+        player.pause()
+        player.removeAllItems()
+        playingItem = nil
+        chunkedLoader = nil
     }
 
     /// Queue `url` behind the playing item so the boundary costs nothing.
@@ -606,7 +620,9 @@ public final class PlaybackService: PlaybackServiceProtocol {
             isItemPending = false
             isDecoding = false
             replaceTemp(with: nil)
-            activeEngine.pause()
+            // Both: the one that is not active may still hold the last file it played.
+            engine.unload()
+            nativeDSDEngine?.unload()
             currentIndex = nil
             currentTimeSeconds = 0
             durationSeconds = 0
