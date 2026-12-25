@@ -53,8 +53,9 @@ extension LibraryViewModel {
         Task { @MainActor in
             var catalogs: [MountedDevice.ID: [LoadedTrack]] = [:]
             for entry in mounted { catalogs[entry.device.id] = await knownDeviceCatalog(for: entry.device) }
+            guard firmwareRun == nil else { return }
             let known = catalogs
-            let next = await Task.detached(priority: .utility) { () -> [UUID: DevicePlaysState] in
+            let next = await quietDeviceRead { () -> [UUID: DevicePlaysState] in
                 let ledger = DevicePlayLedger(indexDirectory: folder)
                 var states: [UUID: DevicePlaysState] = [:]
                 for volume in volumes {
@@ -75,7 +76,7 @@ extension LibraryViewModel {
                     if count > 0 { states[entry.profile, default: .init()].newPlays = count }
                 }
                 return states
-            }.value
+            }
             guard generation == devicePlaysGeneration, next != devicePlays else { return }
             devicePlays = next
         }

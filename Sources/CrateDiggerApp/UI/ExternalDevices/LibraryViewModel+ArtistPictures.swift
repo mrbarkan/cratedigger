@@ -579,9 +579,10 @@ extension LibraryViewModel {
         let music = musicSubpath(for: profile)
         Task { @MainActor in
             let catalog = await knownDeviceCatalog(for: device) ?? []
-            let notes = await Task.detached(priority: .utility) {
+            guard firmwareRun == nil else { return }
+            let notes = await quietDeviceRead {
                 PodBoxAdvisor.deviceNotes(catalog: catalog, firmware: firmware, musicSubpath: music, volumeRoot: volume)
-            }.value
+            }
             guard mountedDevices.contains(where: { $0.id == device.id }) else { return }
             if deviceNotes[device.id] != notes { deviceNotes[device.id] = notes }
         }

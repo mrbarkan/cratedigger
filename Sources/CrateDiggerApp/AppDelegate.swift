@@ -84,26 +84,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// A quit while files are being rewritten waits for them. A cover embed cut
     /// off mid-file leaves that track without its new art, and a tag write cut
     /// off before its index update leaves the library showing the old tags. A
-    /// tag batch ends after the file it is on, and a video run after a copy
-    /// that has begun.
+    /// tag batch ends after the file it is on, a video run after a copy that has
+    /// begun, and a firmware run where it can stop: at once, or after the disk
+    /// check or the switch. One that hangs on the iPod is not waited for.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model = mainWindowController?.model,
-              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 || model.isRunningVideos
-        else { return .terminateNow }
+        guard let model = mainWindowController?.model else { return .terminateNow }
+        let isWaited = model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 || model.isRunningVideos
+            || model.isFirmwareRunKeepingTheAppOpen
+        guard isWaited else {
+            model.stopFirmwareRun(.quit)
+            return .terminateNow
+        }
         let quitWhenDone = { [weak model] in
             guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0,
-                  !model.isRunningVideos else { return }
+                  !model.isRunningVideos, !model.isFirmwareRunKeepingTheAppOpen else { return }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         model.onArtworkEmbedsFinished = quitWhenDone
         model.onTagWritesFinished = quitWhenDone
         model.tagWriteStop.stop()
         if model.isRunningVideos { model.stopVideos(ended: quitWhenDone) }
+        if model.firmwareRun != nil { model.stopFirmwareRunToQuit(ended: quitWhenDone) }
         // Say why the app is still open; it quits by itself when they end.
         model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE"
-            : model.artworkEmbedsRunning > 0 ? "FINISHING COVERS" : "FINISHING VIDEO", seconds: 600)
+            : model.artworkEmbedsRunning > 0 ? "FINISHING COVERS"
+            : model.isRunningVideos ? "FINISHING VIDEO"
+            : FirmwareSheetText.quitNotice(model.firmwareRun?.sheet.flow.phase), seconds: 600)
         AppLog.library.notice(
-            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s), \(model.tagWritesRunning) tag write(s) and \(model.isRunningVideos ? 1 : 0) video run(s) to finish"
+            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s), \(model.tagWritesRunning) tag write(s) \(model.isRunningVideos ? 1 : 0) video run(s) and \(model.firmwareRun == nil ? 0 : 1) firmware run(s) to finish"
         )
         return .terminateLater
     }
@@ -700,7 +708,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // at a scratch home, so the profile never reaches the real ones.
         // CRATEDIGGER_DEVICE_SUMMARY=1 presents a fabricated device summary
         // with next steps and an Eject key that only logs. Nothing is written
-        // to any device by either.
+        // to any device by either. CRATEDIGGER_FIRMWARE_UI=<steps> then presses
+        // the buttons of the firmware sheet (`FirmwareScenario`), which does
+        // write, and so has more conditions of its own.
         if let raw = env["CRATEDIGGER_PODBOX_UI"] {
             let path = URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath().path
             if path == "/Volumes" || path.hasPrefix("/Volumes/") || env["CFFIXED_USER_HOME"] == nil {
@@ -719,6 +729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     model.refreshDevices()
                     model.selectSource(.device(volumePath: device.volumeURL.path))
                     model.oledView = .devices
+                    FirmwareScenario.startIfAsked(model: model, device: device)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
                         PreferencesWindowController.initialTab = "devices"
                         self?.showPreferences(nil)

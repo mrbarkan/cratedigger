@@ -1233,6 +1233,17 @@ final class LibraryViewModel: ObservableObject {
             NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
         }
     }
+    /// The run of the firmware installer that is on (`+FirmwareInstall`). The
+    /// iPod is its own until it ends: nothing else reads it or looks for it.
+    @Published var firmwareRun: FirmwareRun?
+    /// The owner closed the sheet of an iPod that stopped answering. The run
+    /// changes nothing any more, but it still hangs there.
+    @Published var givenUpFirmwareRun: FirmwareRun?
+    /// How the run is doing, for DEVICES.
+    @Published var firmwareRunTicker = ""
+    /// The firmware sheet, from its question to its end. `LibraryPresentations`
+    /// presents each new one.
+    @Published var firmwareSheet: FirmwareSheetModel?
     /// A Clean Up Mac Files run is planning or removing (`LibraryViewModel+PodBox`).
     @Published var isCleaningDeviceFiles = false
     @Published var deadTracks: [LoadedTrack] = []
@@ -1897,6 +1908,7 @@ final class LibraryViewModel: ObservableObject {
         refreshDeviceFirmware()
         wireDeviceKeep()
         wireFirmwareChecks()
+        wireFirmwareInstall()
 
         if let outputUID = prefs.selectedOutputDeviceUID {
             playback.setOutputDeviceUID(outputUID)
@@ -2701,7 +2713,10 @@ final class LibraryViewModel: ObservableObject {
 
     /// Re-detect mounted removable devices. Wired to the volume mount/unmount
     /// observers (see `setupVolumeObservers`) plus init + sidebar appear.
+    /// Held while the firmware installer runs, which unmounts the iPod and
+    /// mounts it again: it is still the same one, and it is not to be read.
     func refreshDevices() {
+        guard firmwareRun == nil else { return }
         let detected = detectSavedDevices()
         backfillVolumeUUIDs(for: detected)
         if detected != mountedDevices {
@@ -3032,6 +3047,7 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         index = .empty
+        guard firmwareRun == nil else { return showOLEDNotice("FIRMWARE COMES FIRST") }
         let token = deviceCatalogs.scanToken(key: key)
         scanGeneration += 1
         let generation = scanGeneration

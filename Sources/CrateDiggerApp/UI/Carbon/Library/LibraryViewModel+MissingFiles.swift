@@ -10,9 +10,14 @@ import CrateDiggerCore
 extension LibraryViewModel {
 
     /// Returns `true` (and presents a prompt) when the track's file is missing,
-    /// so callers can bail out before attempting playback.
+    /// or on an iPod whose firmware is being changed, so callers can bail out
+    /// before attempting playback.
     func presentIfFileMissing(_ track: LoadedTrack) -> Bool {
         let url = track.track.fileURL
+        if let run = firmwareRun, MountedDevice.containing(url, in: [run.device]) != nil {
+            showDeviceBusyAlert("Play music from \(run.device.name)")
+            return true
+        }
         guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else { return false }
         presentMissingFile(track)
         return true

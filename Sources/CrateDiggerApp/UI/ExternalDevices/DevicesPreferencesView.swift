@@ -254,7 +254,7 @@ struct DevicesPreferencesView: View {
                 }
 
                 if let context = sectionContext, let firmwareState {
-                    FirmwareSection(context: context, state: firmwareState)
+                    FirmwareSection(context: context, state: firmwareState, preferences: podBoxPreferences)
                         .id("firmware-\(context.profileID)")
                 }
 

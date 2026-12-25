@@ -18,11 +18,12 @@ extension LibraryViewModel {
     /// (through its catalog patch and session finish, artist pictures
     /// and playlists included), SYNC, Clean Up Mac Files, FIX ART, and
     /// artist pictures or playlists written or removed on their own; also a
-    /// play log or playlist being read, so nothing ejects it half way. Every
+    /// play log or playlist being read, so nothing ejects it half way; and a
+    /// firmware being installed. Every
     /// device writer checks it before it starts, and both Eject paths do.
     var isDeviceBusy: Bool {
         isConversionRunning || deviceSyncProgress?.isRunning == true || isCleaningDeviceFiles || isFixingDeviceArt
-            || isWritingDeviceExtras || isReadingDevice
+            || isWritingDeviceExtras || isReadingDevice || firmwareRun != nil
     }
 
     /// The alert a refused start shows.
@@ -37,9 +38,11 @@ extension LibraryViewModel {
     /// Probes every mounted device off the main actor and keeps what each
     /// one's `.rockbox` folder says, dropping entries for devices that went.
     /// The probe opens files for reading only and holds no handle past its
-    /// return; nothing is written and nothing is saved.
+    /// return; nothing is written and nothing is saved. A run of the firmware
+    /// installer has the iPod to itself, and calls this when it is over.
     @MainActor
     func refreshDeviceFirmware() {
+        guard firmwareRun == nil else { return }
         let devices = mountedDevices
         let mountedIDs = Set(devices.map(\.id))
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
@@ -54,7 +57,7 @@ extension LibraryViewModel {
                                      matchedByUUID: deviceProfile(for: device).map { isMatchedByUUID(device, $0) } ?? false)
         }
         Task { @MainActor in
-            let found = await Task.detached(priority: .utility) {
+            let found = await quietDeviceRead {
                 () -> (firmware: [MountedDevice.ID: DeviceFirmware], stamps: [MountedDevice.ID: Date]) in
                 var result: [MountedDevice.ID: DeviceFirmware] = [:]
                 var stamps: [MountedDevice.ID: Date] = [:]
@@ -64,7 +67,8 @@ extension LibraryViewModel {
                     stamps[device.id] = ArtistPictureSession.artCacheStampModified(volumeRoot: device.volumeURL)
                 }
                 return (result, stamps)
-            }.value
+            }
+            guard firmwareRun == nil else { return }
             // Only devices still mounted now: one may have gone during the probe.
             let stillMounted = Set(mountedDevices.map(\.id))
             var next = deviceFirmware.filter { stillMounted.contains($0.key) }

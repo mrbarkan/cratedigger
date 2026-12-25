@@ -6,6 +6,13 @@ import Foundation
 struct FirmwareState: Equatable {
     /// The live one first (`FirmwareInstallFinder`).
     var installs: [FirmwareInstall]
+    /// The parked folders the live one was built from (`FirmwareInstallFinder.previous`).
+    var previous: [String] = []
+    /// Those of this iPod on this Mac.
+    var copies: [FirmwareCopy] = []
+    /// What an installer run left; nil when the iPod could not be listed, which
+    /// is not the same as one without a firmware.
+    var situation: FirmwareSituation?
     /// Bytes by folder name, walked only while the Firmware section shows.
     var sizes: [String: Int64] = [:]
     /// The last update check made for this device.
@@ -20,11 +27,35 @@ struct FirmwareState: Equatable {
     }
 }
 
-/// Which firmware each iPod runs, and whether a newer one exists. Reads the
-/// device and writes nothing to it. The decisions are Core's
-/// (`Services/Firmware`).
+/// Everything `refreshFirmware` reads of one device in one go.
+private struct FirmwareLook: Sendable {
+    var installs: [FirmwareInstall]
+    var previous: [String]
+    var copies: [FirmwareCopy]
+    var record: FirmwareRunRecord?
+    var found: FirmwareSituation.Found?
+
+    /// Reads names and small notes, and the image of a parked install without
+    /// a receipt. Writes nothing.
+    static func at(_ device: MountedDevice) -> FirmwareLook {
+        let volume = device.volumeURL
+        let installs = FirmwareInstallFinder.installs(volumeRoot: volume)
+        let previous = installs.first(where: \.isLive).map {
+            FirmwareInstallFinder.previous(of: $0, among: installs, volumeRoot: volume).map(\.folderName)
+        }
+        let folders = FirmwareFolders.current
+        return FirmwareLook(installs: installs, previous: previous ?? [],
+                            copies: device.volumeUUID.map(folders.copies.copies(volumeUUID:)) ?? [],
+                            record: device.volumeUUID.flatMap(folders.records.record(volumeUUID:)),
+                            found: try? FirmwareSituation.look(volumeRoot: volume))
+    }
+}
+
+/// Which firmware each iPod runs, whether a newer one exists, and whether an
+/// installer run was cut off. Reads the device and writes nothing to it. The
+/// decisions are Core's (`Services/Firmware`).
 extension LibraryViewModel {
-    private static let firmwareFetcher = GitHubFirmwareFetcher()
+    static let firmwareFetcher = GitHubFirmwareFetcher()
 
     /// Called once from `init`: an iPod can stay connected for days, so the
     /// daily check is looked at every hour, not only after a probe.
@@ -35,36 +66,62 @@ extension LibraryViewModel {
             .store(in: &deviceKeepCancellables)
     }
 
-    /// Lists each saved device's firmware folders off the main actor, then
-    /// runs the daily check where one is due. Called after each probe.
+    /// Lists each saved device's firmware folders off the main actor, looks for
+    /// what an installer run left, then runs the daily check where one is due.
+    /// Called after each probe. A run of the installer has the iPod to itself.
     @MainActor
     func refreshFirmware() {
+        guard firmwareRun == nil else { return }
         let targets = mountedDevices.compactMap { device in
             deviceProfile(for: device).map { (device: device, profileID: $0.id) }
         }
         Task { @MainActor in
-            let found = await Task.detached(priority: .utility) {
-                targets.map { ($0.device.id, $0.profileID,
-                               FirmwareInstallFinder.installs(volumeRoot: $0.device.volumeURL)) }
-            }.value
+            let stops = quietDeviceReadStops
+            let looks = await quietDeviceRead { targets.map { FirmwareLook.at($0.device) } }
+            guard firmwareRun == nil, stops == quietDeviceReadStops else { return }
             let stillMounted = Set(mountedDevices.map(\.id))
             var next: [UUID: FirmwareState] = [:]
-            for (deviceID, profileID, installs) in found where stillMounted.contains(deviceID) && !installs.isEmpty {
-                next[profileID] = firmwareState(profileID: profileID, installs: installs)
+            for (target, look) in zip(targets, looks) where stillMounted.contains(target.device.id) {
+                next[target.profileID] = firmwareState(profileID: target.profileID, look: look)
             }
             if next != firmwareStates { firmwareStates = next }
+            for (target, look) in zip(targets, looks) where next[target.profileID] != nil {
+                closeFirmwareRecord(device: target.device, profileID: target.profileID, look: look)
+            }
             checkDueFirmware()
         }
     }
 
-    /// `installs` as just read, with what is known already.
+    /// `look` as just taken, with what is known already. nil for a device with
+    /// nothing to say about a firmware.
     @MainActor
-    private func firmwareState(profileID: UUID, installs: [FirmwareInstall]) -> FirmwareState {
+    private func firmwareState(profileID: UUID, look: FirmwareLook) -> FirmwareState? {
         let old = firmwareStates[profileID]
-        return FirmwareState(installs: installs,
+        let situation = look.found.map { FirmwareSituation.decide($0, record: look.record) }
+        // It could not be listed, so what was known of it stays.
+        let installs = look.found == nil && look.installs.isEmpty ? old?.installs ?? [] : look.installs
+        guard !installs.isEmpty || !look.copies.isEmpty || look.record != nil || situation?.isUnfinished == true
+        else { return nil }
+        return FirmwareState(installs: installs, previous: look.previous, copies: look.copies, situation: situation,
                              sizes: old?.installs == installs ? old?.sizes ?? [:] : [:],
                              record: PreferencesStore.shared.firmwareCheck(profileID: profileID),
                              isChecking: old?.isChecking ?? false)
+    }
+
+    /// A run the iPod did not confirm turns out to have worked: said once, in
+    /// the sheet that told of the failure when it is still open. Then the Mac's
+    /// note of the run has done its work. Never while a run that was given up
+    /// may still be using it.
+    @MainActor
+    private func closeFirmwareRecord(device: MountedDevice, profileID: UUID, look: FirmwareLook) {
+        guard givenUpFirmwareRun == nil, let uuid = device.volumeUUID, let situation = firmwareStates[profileID]?.situation,
+              situation.closesRecord else { return }
+        if situation.hasSwitched, let live = look.installs.first(where: \.isLive) {
+            let line = FirmwareText.hasSwitchedLine(live)
+            let isTold = firmwareSheet.map { $0.profileID == profileID && $0.wasSwitched(line) } ?? false
+            if !isTold { appAlert = .info(title: "The firmware on \(device.name) is in place", message: line) }
+        }
+        FirmwareFolders.current.records.close(volumeUUID: uuid)
     }
 
     /// The daily check of every iPod it is due for, one after another, once no
@@ -121,10 +178,10 @@ extension LibraryViewModel {
 
         // Another firmware may have been copied over since the last probe.
         let volume = device.volumeURL
-        let installs = await quietDeviceRead { FirmwareInstallFinder.installs(volumeRoot: volume) }
+        let look = await quietDeviceRead { FirmwareLook.at(device) }
         guard canGoOn() else { return }
-        firmwareStates[profileID] = installs.isEmpty ? nil : firmwareState(profileID: profileID, installs: installs)
-        guard let live = installs.first(where: \.isLive) else { return }
+        firmwareStates[profileID] = firmwareState(profileID: profileID, look: look)
+        guard let live = look.installs.first(where: \.isLive) else { return }
         if deviceFirmware[device.id] != live.firmware { deviceFirmware[device.id] = live.firmware }
         guard let source = live.updateSource, let target = live.firmware.build?.target else { return }
 
@@ -159,7 +216,7 @@ extension LibraryViewModel {
     }
 
     /// The same volume is still at the device's path.
-    private static func isStillThere(_ device: MountedDevice) -> Bool {
+    static func isStillThere(_ device: MountedDevice) -> Bool {
         // A new URL, so that nothing comes from its cache of resource values.
         let url = URL(fileURLWithPath: device.volumeURL.path, isDirectory: true)
         guard let values = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]) else { return false }

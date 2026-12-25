@@ -114,6 +114,18 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 VideosSheetController.present(model: model, from: host)
             }
+            // The firmware sheet (Preferences ▸ Devices, the line on DEVICES).
+            // Each request is a new model; one whose sheet is up stays there.
+            .onChange(of: model.firmwareSheet.map(ObjectIdentifier.init)) { id in
+                guard id != nil else { return }
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("The firmware sheet has no window to present from")
+                    model.firmwareSheet = nil
+                    return
+                }
+                FirmwareSheetController.present(model: model, from: host)
+            }
             // Edit Artist (the artist page's EDIT…, Choose Default…): an
             // AppKit sheet on the key window, from here so it opens in the
             // compact player too. One-shot.

@@ -3,19 +3,60 @@ import CrateDiggerCore
 import SwiftUI
 
 /// Preferences ▸ Devices ▸ Firmware: what the iPod runs, whether a newer build
-/// exists, and what else is parked beside it. Reads only.
+/// exists, what else is parked beside it, and the buttons that open the
+/// firmware sheet. Which of them show, and why one is off, is Core's
+/// (`FirmwareActions`). Nothing here writes to the iPod.
 struct FirmwareSection: View {
     let context: DeviceSectionContext
     let state: FirmwareState
+    @Binding var preferences: PodBoxPreferences
 
     @State private var checksDaily = PreferencesStore.shared.checksForFirmware
 
     private var parked: [FirmwareInstall] { state.installs.filter { !$0.isLive } }
+    private var isVerified: Bool { preferences.passedChecks.contains(FirmwareActions.m16aCheck) }
+    /// The saved tick counts, not the one on screen.
+    private var isVerifiedAndSaved: Bool { context.model.mayInstallFirmware(profileID: context.profileID) }
+
+    private var actions: FirmwareActions {
+        let profile = context.mountedDevice.flatMap(context.model.deviceProfile(for:))
+        let isKnown = context.mountedDevice.flatMap { device in
+            profile.map { context.model.isMatchedByUUID(device, $0) }
+        } ?? false
+        return FirmwareActions.available(
+            installs: state.installs, record: state.currentRecord, previous: state.previous, copies: state.copies,
+            situation: state.situation, passed: isVerifiedAndSaved ? [FirmwareActions.m16aCheck] : [],
+            isMatchedByUUID: isKnown)
+    }
 
     var body: some View {
+        let actions = actions
         Section("Firmware") {
+            if let finish = actions.finish {
+                LabeledContent(actions.caption ?? "") { button(finish) }
+            }
             if let live = state.live {
-                liveRows(live)
+                liveRows(live, actions: actions)
+            } else if actions.finish == nil {
+                caption("This iPod has no Rockbox or PodBox in place.")
+            }
+            if actions.finish == nil, let reason = actions.caption {
+                caption(reason)
+            }
+            if state.live != nil {
+                Toggle("Verified on this iPod (M16a)", isOn: Binding(
+                    get: { isVerified },
+                    set: { passed in
+                        if passed {
+                            preferences.passedChecks.insert(FirmwareActions.m16aCheck)
+                        } else {
+                            preferences.passedChecks.remove(FirmwareActions.m16aCheck)
+                        }
+                    }
+                ))
+                if let unsaved = FirmwareSheetText.checkCaption(isTicked: isVerified, isSaved: isVerifiedAndSaved) {
+                    caption(unsaved)
+                }
             }
             Toggle("Look for new firmware once a day when an iPod is connected", isOn: $checksDaily)
                 .onChange(of: checksDaily) { isOn in
@@ -30,9 +71,22 @@ struct FirmwareSection: View {
                     .foregroundStyle(.secondary)
                 ForEach(parked) { install in
                     LabeledContent(FirmwareText.installLine(install)) {
-                        Text(state.sizes[install.folderName].map {
-                            ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-                        } ?? "—")
+                        HStack {
+                            Text(state.sizes[install.folderName].map {
+                                ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+                            } ?? "—")
+                            ForEach(actions.parked[install.folderName] ?? [], id: \.title) { button($0) }
+                        }
+                    }
+                }
+            }
+            if !state.copies.isEmpty || actions.putBackACopy != nil {
+                LabeledContent(FirmwareSheetText.copiesLine(state.copies)) {
+                    HStack {
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting(state.copies.map(\.folder))
+                        }
+                        if let putBack = actions.putBackACopy { button(putBack) }
                     }
                 }
             }
@@ -43,14 +97,22 @@ struct FirmwareSection: View {
         }
     }
 
+    private func button(_ button: FirmwareActions.Button) -> some View {
+        Button(button.title) { context.model.openFirmwareSheet(button.action, profileID: context.profileID) }
+            .disabled(!button.isOn)
+    }
+
     @ViewBuilder
-    private func liveRows(_ live: FirmwareInstall) -> some View {
+    private func liveRows(_ live: FirmwareInstall, actions: FirmwareActions) -> some View {
         LabeledContent(FirmwareText.installLine(live)) {
-            if live.updateSource != nil {
-                Button("Check for Updates") {
-                    context.model.checkFirmware(profileID: context.profileID)
+            HStack {
+                if let goBack = actions.goBack { button(goBack) }
+                if live.updateSource != nil {
+                    Button("Check for Updates") {
+                        context.model.checkFirmware(profileID: context.profileID)
+                    }
+                    .disabled(state.isChecking)
                 }
-                .disabled(state.isChecking)
             }
         }
         if let reason = FirmwareText.notCheckedLine(live) {
@@ -59,7 +121,11 @@ struct FirmwareSection: View {
         if state.isChecking {
             caption("Checking…")
         } else if let source = live.updateSource, let record = state.currentRecord {
-            Text(FirmwareText.answerLine(record.answer, sourceName: source.name, release: record.release))
+            LabeledContent {
+                if let main = actions.main { button(main) }
+            } label: {
+                Text(verbatim: FirmwareText.answerLine(record.answer, sourceName: source.name, release: record.release))
+            }
             if record.answer == .newer || record.answer == .cannotTell {
                 whatsNew(source: source,
                          notes: FirmwareText.readableNotes(record.release?.notes ?? "", sourceID: source.id))
@@ -79,7 +145,7 @@ struct FirmwareSection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: 140)
-                caption("These notes cover only the newest release.")
+                caption(FirmwareSheetText.onlyTheNewestNotes)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

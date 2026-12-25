@@ -2490,6 +2490,8 @@ private struct DevicesPane: View {
         // something else said nothing about the sync at all.
         if let sync = model.deviceSyncProgress, sync.isRunning {
             syncBody(sync)
+        } else if let run = model.firmwareRun {
+            firmwareBody(run.device)
         } else if let c = connected {
             deviceBody(profile: c.profile, device: c.device)
         } else if let sync = model.deviceSyncProgress {
@@ -2563,6 +2565,29 @@ private struct DevicesPane: View {
         return nil
     }
 
+    // MARK: Firmware run
+
+    /// Asks the iPod nothing: the run has it, unmounts it, and it may hang.
+    private func firmwareBody(_ device: MountedDevice) -> some View {
+        OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
+            HStack(alignment: .bottom, spacing: 18) {
+                DevGlyph()
+                NPTitles(title: device.name.uppercased(), sub: "Keep it plugged in", titleSize: 40)
+            }
+        } readout: {
+            EmptyView()
+        } ticker: {
+            DSPTicker(prefix: "FIRMWARE", path: AttributedString(model.firmwareRunTicker), leadingInset: 62)
+        } cells: {
+            OLEDCells([
+                OLEDCellData(key: "Firmware", value: "BUSY", sub: "Changing", valueColor: theme.orange),
+                OLEDCellData(key: "Device", value: device.name.uppercased(), sub: "Target"),
+                OLEDCellData(key: "Music", value: "SAFE", sub: "Not touched"),
+                OLEDCellData(key: "Eject", value: "WAIT", sub: "Until it is done")
+            ])
+        }
+    }
+
     // MARK: Connected device
 
     private func deviceBody(profile: ExternalDeviceProfile, device: MountedDevice) -> some View {
@@ -2580,9 +2605,20 @@ private struct DevicesPane: View {
             // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE"), and so
             // do the plays waiting on it, which a click imports.
             // Anything SYNC has to do outranks both, and a click starts it.
+            // A firmware run that was cut off comes before everything: the iPod
+            // may not start.
             let step = model.pendingIPodStep[profile.id]?.components(separatedBy: " · ") ?? []
             let work = model.syncWork(for: profile)
-            if work.hasMoreThanQueue, let line = work.line {
+            if model.firmwareStates[profile.id]?.situation?.isUnfinished == true {
+                Button(action: { model.openFirmwareSheet(.finish, profileID: profile.id) }) {
+                    DSPTicker(prefix: "TO DO", path: tickerPath(FirmwareText.unfinishedTicker, key: "SEE"),
+                              leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip("See what is left to do for the firmware on \(device.name). Nothing starts by itself.")
+            } else if work.hasMoreThanQueue, let line = work.line {
                 Button(action: { model.syncDevice(profileID: profile.id) }) {
                     DSPTicker(prefix: "TO DO", path: tickerPath(line, key: "SYNC"), leadingInset: 62)
                         .contentShape(Rectangle())
