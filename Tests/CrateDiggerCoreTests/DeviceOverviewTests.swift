@@ -17,9 +17,9 @@ final class DeviceOverviewTests: XCTestCase {
         return facts
     }
 
-    private func lastSeen(unfinished: Bool = false, notes: [PodBoxNote] = []) -> DeviceLastSeen {
+    private func lastSeen(built day: String? = nil, unfinished: Bool = false, notes: [PodBoxNote] = []) -> DeviceLastSeen {
         var seen = DeviceLastSeen()
-        seen.connected = .init(.init(model: nil, firmwareName: "PodBox", firmwareBuildDay: nil, otherFirmwares: [],
+        seen.connected = .init(.init(model: nil, firmwareName: "PodBox", firmwareBuildDay: day, otherFirmwares: [],
                                      hasRockboxFolder: true, hasFirmwareCopy: false, hasUnfinishedFirmware: unfinished,
                                      videoLimit: nil, notes: notes),
                                at: seenAt, volumeUUID: "DISK-A")
@@ -62,18 +62,21 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.level, .cutOffFirmware)
         XCTAssertEqual(card.key, "See What Is Left to Do…")
         XCTAssertEqual(card.action, .firmware(.finish))
-        XCTAssertEqual(card.text, facts.firmwareActions?.caption)
+        XCTAssertEqual(card.text, "A firmware change on this iPod stopped before it was finished.")
         XCTAssertTrue(card.needsDevice)
     }
 
-    func testCutOffWorkOnAnIPodKnownByNameHasNoKey() throws {
+    /// Until its place is chosen nothing can be done about it, so the card
+    /// leads there, in the words of the page.
+    func testCutOffWorkOnAnIPodKnownByNameLeadsToItsPlace() throws {
         var facts = facts(matched: false)
         firmware(&facts, situation: cutOff)
         let card = try XCTUnwrap(cards(facts).first)
         XCTAssertEqual(card.level, .cutOffFirmware)
-        XCTAssertNil(card.key)
-        XCTAssertNil(card.action)
-        XCTAssertEqual(card.text, facts.firmwareActions?.caption)
+        XCTAssertEqual(card.key, "Choose…")
+        XCTAssertEqual(card.action, .chooseRoot)
+        XCTAssertEqual(card.text, "A firmware change on this iPod stopped before it was finished. "
+                       + "Choose where it is first, then CrateDigger shows what is left to do.")
     }
 
     func testCutOffWorkIsStillSaidWhileUnplugged() throws {
@@ -158,11 +161,12 @@ final class DeviceOverviewTests: XCTestCase {
     func testAFirmwareUpdate() throws {
         var facts = facts()
         firmware(&facts)
+        XCTAssertEqual(try onlyCard(facts).text, "It is newer than the one on this iPod. Your settings and plays come along.")
+        facts.found = lastSeen(built: "2026-11-13").connected?.value
         let card = try onlyCard(facts)
         XCTAssertEqual(card.level, .firmwareUpdate)
-        XCTAssertEqual(card.title, "A firmware update")
-        XCTAssertEqual(card.text, FirmwareText.answerLine(.newer, sourceName: "PodBox",
-                                                          release: FirmwareFixtures.release()))
+        XCTAssertEqual(card.title, "PodBox of 23 Dec 2026 is out")
+        XCTAssertEqual(card.text, "You have the one of 13 Nov 2026. Your settings and plays come along.")
         XCTAssertEqual(card.key, "Update…")
         XCTAssertEqual(card.action, .firmware(.update))
         XCTAssertTrue(card.needsDevice)
@@ -174,6 +178,7 @@ final class DeviceOverviewTests: XCTestCase {
         let card = try onlyCard(facts)
         XCTAssertEqual(card.key, "Switch to 23 Dec 2026…")
         XCTAssertEqual(card.action, .firmware(.switchTo(dec)))
+        XCTAssertEqual(card.text, "It is newer than the one on this iPod, and it is on it already.")
     }
 
     func testBeforeTheFirmwareTryTheKeyShowsHow() throws {
@@ -185,13 +190,24 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertTrue(card.text.hasSuffix(try XCTUnwrap(facts.firmwareActions?.caption)), card.text)
     }
 
-    func testAnUpdateOnAnIPodKnownByNameHasNoKey() throws {
+    func testAnUpdateOnAnIPodKnownByNameLeadsToItsPlace() throws {
         var facts = facts(matched: false)
         firmware(&facts)
         let card = try XCTUnwrap(cards(facts).first { $0.level == .firmwareUpdate })
-        XCTAssertNil(card.key)
-        XCTAssertNil(card.action)
-        XCTAssertTrue(card.text.hasSuffix(try XCTUnwrap(facts.firmwareActions?.caption)), card.text)
+        XCTAssertEqual(card.key, "Choose…")
+        XCTAssertEqual(card.action, .chooseRoot)
+        XCTAssertEqual(card.text, "It is newer than the one on this iPod. Choose where the iPod is first.")
+    }
+
+    /// "Mounted root" and "Device" are words of the old tab.
+    func testNoCardSpeaksOfAPlaceThatIsNotOnThePages() {
+        for situation in [FirmwareSituation.calm, cutOff] {
+            var facts = everything(matched: false)
+            firmware(&facts, situation: situation)
+            for card in cards(facts) {
+                XCTAssertFalse(card.text.contains("mounted root") || card.text.contains("under Device"), card.text)
+            }
+        }
     }
 
     func testAnIncompleteBuildIsNamedSo() throws {
@@ -211,13 +227,15 @@ final class DeviceOverviewTests: XCTestCase {
         facts.work.newPlays = 1
         var card = try onlyCard(facts)
         XCTAssertEqual(card.level, .playsWaiting)
-        XCTAssertEqual(card.text, "1 new play waiting to be imported.")
+        XCTAssertEqual(card.title, "1 new play on the iPod")
+        XCTAssertEqual(card.text, "Import it to count what you heard in your library.")
         XCTAssertEqual(card.key, "Import…")
         XCTAssertEqual(card.action, .importPlays)
         XCTAssertTrue(card.needsDevice)
         facts.work.newPlays = 38
         card = try onlyCard(facts)
-        XCTAssertEqual(card.text, "38 new plays waiting to be imported.")
+        XCTAssertEqual(card.title, "38 new plays on the iPod")
+        XCTAssertEqual(card.text, "Import them to count what you heard in your library.")
     }
 
     func testAFirstTryOnlyForWhatIsSwitchedOn() {
@@ -257,6 +275,8 @@ final class DeviceOverviewTests: XCTestCase {
         facts.nextStep = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
         let card = try onlyCard(facts)
         XCTAssertEqual(card.level, .stepOnIPod)
+        XCTAssertEqual(card.title, "Let the iPod redraw its covers")
+        XCTAssertEqual(card.text, "CrateDigger sent it new pictures. This goes away by itself once it is done. On the iPod, choose:")
         XCTAssertEqual(card.menuPath, facts.nextStep)
         XCTAssertNil(card.key)
         XCTAssertNil(card.action)
@@ -329,6 +349,18 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(DeviceOverview(facts()).line, "Your iPod is fine. Nothing is waiting.")
     }
 
+    /// The bar under the page says what is queued or runs.
+    func testSomethingQueuedOrRunningIsNotCalledNothing() {
+        let queue = DeviceSyncQueueSummary(stagedCount: 0, copyCount: 1, stagedBytes: 0, transferBytes: 1, missingSourceCount: 0)
+        for change: (inout DeviceOverviewFacts) -> Void in [
+            { $0.waitingSend = 12 }, { $0.queue = queue }, { $0.job = .sync(of: nil, .starting) },
+        ] {
+            var facts = facts()
+            change(&facts)
+            XCTAssertEqual(DeviceOverview(facts).line, "Your iPod is fine.")
+        }
+    }
+
     func testWhatNeedsTheOwnerIsNeverCalledFine() {
         var cut = facts()
         firmware(&cut, answer: .upToDate, situation: cutOff)
@@ -341,7 +373,9 @@ final class DeviceOverviewTests: XCTestCase {
         }
         noted.work.stops = [.libraryDisconnected]
         noted.work.newPlays = 2
-        XCTAssertEqual(DeviceOverview(noted).line, "2 things on your iPod need you.")
+        XCTAssertEqual(DeviceOverview(noted).line, "2 things on your iPod need you. 1 other thing can wait.")
+        noted.nextStep = PodBoxNextSteps.artCacheMenuPath
+        XCTAssertEqual(DeviceOverview(noted).line, "2 things on your iPod need you. 2 other things can wait.")
     }
 
     func testWhatCanWaitLeavesTheIPodFine() {
@@ -435,6 +469,21 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(overview.cards, [])
     }
 
+    /// Added by hand it can never connect by itself.
+    func testADeviceWithoutAPlaceIsGivenOne() throws {
+        var facts = facts(connected: false)
+        facts.hasPlace = false
+        XCTAssertEqual(DeviceOverview(facts).line, "CrateDigger does not know which disk your iPod is yet.")
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .knownByName)
+        XCTAssertEqual(card.title, "Choose where it is")
+        XCTAssertEqual(card.text, "Connect the iPod to this Mac, then choose its disk.")
+        XCTAssertEqual(card.action, .chooseRoot)
+        XCTAssertFalse(card.needsDevice)
+        facts.isConnected = true
+        XCTAssertEqual(cards(facts), [], "its name was enough, and its ID is known")
+    }
+
     func testWhatIsNotAnIPodIsADevice() {
         XCTAssertEqual(DeviceOverview(facts(kind: .sdCard)).line, "Your device is fine. Nothing is waiting.")
         XCTAssertEqual(DeviceOverview(facts(connected: false, kind: .sdCard)).line,
@@ -449,7 +498,7 @@ final class DeviceOverviewTests: XCTestCase {
         facts.preferences.keptPlaylists = [KeptPlaylist(kind: .playlist, name: "Road")]
         facts.notes = [note(.musicNotScanned), note(.playLogOff), note(.artistArtOff), note(.macFiles)]
         let overview = DeviceOverview(facts)
-        XCTAssertEqual(overview.line, "5 things on your device need you.")
+        XCTAssertEqual(overview.line, "5 things on your device need you. 5 other things can wait.")
         assertNoIPod(facts)
     }
 

@@ -28,8 +28,9 @@ struct KnownDevices {
     var jobs = DeviceJobs()
     var space: [UUID: DeviceSpaceNow] = [:]
     var nextSteps: [UUID: String] = [:]
-    /// The iPod firmware work has, and what to do meanwhile.
-    var held: (device: MountedDevice.ID, line: String)?
+    /// The iPod firmware work has, and what to do meanwhile. By saved device: a
+    /// restart can bring it back under another path. No ID when it was removed.
+    var held: (profileID: UUID?, name: String, line: String)?
 
     // MARK: - For the pages
 
@@ -37,8 +38,13 @@ struct KnownDevices {
         let device = mounted[profile.id]
         let can = device.flatMap { capabilities[$0.id] } ?? []
         let state = device == nil ? nil : firmwareStates[profile.id]
+        // Its name or its path may have brought another disk here, and the
+        // notes are of the one with the ID.
+        let isAnotherDisk = device.map { !profile.isMatchedByUUID($0) } ?? false
+        let lastSeen = isAnotherDisk ? DeviceLastSeen() : lastSeen
         var facts = DeviceOverviewFacts(kind: profile.kind, deviceName: profile.name, isConnected: device != nil,
                                         isMatchedByUUID: device.map(profile.isMatchedByUUID) ?? false)
+        facts.hasPlace = profile.volumeUUID != nil || profile.rootDisplayPath != nil
         facts.lastSeen = lastSeen
         facts.found = connection(of: profile)
         facts.songs = device.flatMap { songs[$0.id] }
@@ -59,7 +65,13 @@ struct KnownDevices {
         facts.takesPlaylists = can.contains(.playlistCatalog)
         facts.takesArtistPictures = can.contains(.centralPeopleArtwork)
         facts.nextStep = nextSteps[profile.id] == nil ? nil : PodBoxNextSteps.artCacheMenuPath
-        if let held, held.device == device?.id { facts.firmwareHoldLine = held.line }
+        if let held {
+            if held.profileID == profile.id {
+                facts.firmwareHoldLine = held.line
+            } else {
+                facts.job = .firmware(of: held.name)
+            }
+        }
 
         let hasFirmware = device.map { firmware[$0.id] != nil } ?? false
         let found = DevicePageFacts(kind: profile.kind,

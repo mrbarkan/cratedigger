@@ -1,0 +1,55 @@
+import CrateDiggerCore
+import SwiftUI
+import XCTest
+@testable import CrateDiggerApp
+
+/// Every bundled theme, and the pair the app draws while none is chosen, can be
+/// read on the device pages.
+@MainActor
+final class DevicePageInkTests: XCTestCase {
+    private func themes() throws -> [(name: String, theme: CarbonTheme)] {
+        let folder = try XCTUnwrap(BuiltInThemeEditing.repositoryThemesDirectory)
+        let found = ThemeLoaderService(bundles: [], userThemesDirectoryOverride: folder).discoverThemes().themes
+        XCTAssertGreaterThan(found.count, 5)
+        return [("none, light", .linen), ("none, dark", .carbon)] + found.flatMap { manifest in
+            [ThemeDefinition.BaseAppearance.light, .dark].map { appearance in
+                let definition = manifest.definition.resolved(for: appearance)
+                return ("\(manifest.id), \(appearance)",
+                        CarbonTheme(definition: definition, resolvedBase: appearance == .dark ? .carbon : .linen))
+            }
+        }
+    }
+
+    func testSmallPrintCanBeRead() throws {
+        for (name, theme) in try themes() {
+            func contrast(_ ink: Color, _ surface: Color) -> Double {
+                PaletteColor.contrast(ink.paletteColor, surface.paletteColor)
+            }
+            let inks = theme.pageInks
+            for (what, ratio) in [("quiet", contrast(inks.quiet, theme.paper)), ("accent", contrast(inks.accent, theme.paper)),
+                                  ("page key", contrast(inks.pageKey, theme.metal)),
+                                  ("on the accent", contrast(inks.onAccent, theme.orange))] {
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(name): \(what)")
+            }
+        }
+    }
+
+    func testTheAccentKeepsTheThemesOwnPrintWhereItCanBeRead() {
+        var theme = CarbonTheme.linen
+        theme.accentInkOverride = Color(hex: 0x2B1006)
+        XCTAssertEqual(theme.pageInks.onAccent.themeHexString, "#2B1006")
+    }
+
+    func testTheKindsOfSpaceCanBeToldApart() throws {
+        for (name, theme) in try themes() {
+            let space = theme.pageInks.space
+            let kinds: [DeviceSpaceParts.Kind] = [.music, .spokenWord, .videos, .other, .notCounted, .free]
+            for (index, kind) in kinds.enumerated() {
+                for other in kinds.dropFirst(index + 1) {
+                    let distance = try XCTUnwrap(space[kind]).paletteColor.distance(to: try XCTUnwrap(space[other]).paletteColor)
+                    XCTAssertGreaterThanOrEqual(distance, 0.08, "\(name): \(kind) and \(other)")
+                }
+            }
+        }
+    }
+}

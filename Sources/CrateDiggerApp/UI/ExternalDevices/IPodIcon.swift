@@ -1,3 +1,4 @@
+import CrateDiggerCore
 import SwiftUI
 
 // Parametric iPod device icons — a faithful SwiftUI port of the mock's single
@@ -169,6 +170,14 @@ enum IPodCatalog {
         ctx.fill(Path(ellipseIn: CGRect(x: hlC.x - hlR, y: hlC.y - hlR, width: hlR * 2, height: hlR * 2)),
                  with: .color(.white.opacity(0.12)))
     }
+}
+
+extension ExternalDeviceProfile {
+    /// The picture the owner chose, else a silver iPod for an iPod. nil for
+    /// any other device: there is no picture of it.
+    var pictureID: String? { iconID ?? (kind == .rockboxIPod ? "classic.silver" : nil) }
+    /// In place of a picture.
+    var symbolName: String { kind == .sdCard ? "sdcard" : "externaldrive" }
 }
 
 /// A parametric iPod icon rendered to a target height (aspect preserved).

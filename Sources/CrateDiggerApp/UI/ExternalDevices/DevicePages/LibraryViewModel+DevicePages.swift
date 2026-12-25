@@ -174,7 +174,9 @@ extension LibraryViewModel {
         known.notes = deviceNotes
         known.nextSteps = pendingIPodStep
         known.held = iPodHeldByFirmware.map {
-            ($0.id, FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
+            let profile = deviceProfile(for: $0)
+            return (profile?.id, profile?.name ?? $0.name,
+                    FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
         }
         return known
     }
@@ -202,7 +204,7 @@ extension LibraryViewModel {
     /// Looks how full the device on screen is, off the main actor, and
     /// measures it by kind again when that changed. Never while a job or
     /// firmware work has a device.
-    private func lookAtDeviceSpace() {
+    func lookAtDeviceSpace() {
         #if DEBUG
         guard devicePages.sample == nil else { return }
         #endif

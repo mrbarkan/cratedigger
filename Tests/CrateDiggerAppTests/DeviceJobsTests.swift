@@ -97,6 +97,22 @@ final class DeviceJobsTests: XCTestCase {
         XCTAssertFalse(values(one, away).bar.canSync)
     }
 
+    /// Firmware work on one iPod keeps the others from syncing too.
+    func testFirmwareWorkOnTheOtherDeviceIsSaid() {
+        let known = known {
+            $0.held = (self.one.id, "ONE", "Keep it plugged in")
+            $0.queues = [self.two.id: DeviceSyncQueueSummary(stagedCount: 0, copyCount: 1, stagedBytes: 0,
+                                                             transferBytes: 1_000_000, missingSourceCount: 0)]
+        }
+        let other = values(two, known)
+        XCTAssertFalse(other.isHeld)
+        XCTAssertTrue(other.isBusy)
+        XCTAssertFalse(other.bar.canSync)
+        XCTAssertEqual(other.bar.headline, "Working on the firmware of ONE")
+        XCTAssertFalse(other.isSpaceDue(after: nil))
+        XCTAssertTrue(values(two, self.known()).isSpaceDue(after: other), "it is let go")
+    }
+
     // MARK: When its space is looked at
 
     func testTheSpaceIsLookedAtWhenItMayHaveChanged() {
@@ -104,7 +120,7 @@ final class DeviceJobsTests: XCTestCase {
         let away = values(one, known { $0.mounted[self.one.id] = nil })
         let elsewhere = values(one, known { $0.mounted[self.one.id] = MountedDevice(name: "ONE", volumeURL: URL(fileURLWithPath: "/nowhere/ONE 1"), volumeUUID: "1") })
         let busy = values(one, known { $0.jobs = DeviceJobs(isTransferring: true) })
-        let held = values(one, known { $0.held = (self.first.id, "Keep it plugged in") })
+        let held = values(one, known { $0.held = (self.one.id, "ONE", "Keep it plugged in") })
         let read = values(one, known { $0.songs = [self.first.id: 10] })
         XCTAssertTrue(calm.isSpaceDue(after: nil))
         XCTAssertFalse(calm.isSpaceDue(after: calm))

@@ -8,27 +8,35 @@ struct OverviewPage: View {
 
     var body: some View {
         if let values = pages.overview {
-            // In a low window a smaller picture leaves room for the keys under it.
-            GeometryReader { room in
-                page(values, pictureHeight: room.size.height < 500 ? 132 : 212)
-            }
+            GeometryReader { room in page(values, height: room.size.height) }
         }
     }
 
-    private func page(_ values: DeviceOverviewValues, pictureHeight: CGFloat) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 34) {
-                OverviewDevice(values: values, pictureHeight: pictureHeight, press: pages.press)
-                    .frame(width: 292, alignment: .leading)
+    private static let deviceWidth: CGFloat = 292, gap: CGFloat = 34
+
+    private func page(_ values: DeviceOverviewValues, height: CGFloat) -> some View {
+        // As beside a bar of two rows in a window of 1200 by 820.
+        let isLow = height < 430
+        let margin: CGFloat = isLow ? 15 : 22
+        return DevicePageScroll(height: height, fadesFrom: DevicePageMetrics.inset + Self.deviceWidth + Self.gap / 2) {
+            HStack(alignment: .top, spacing: Self.gap) {
+                OverviewDevice(values: values, room: height - 2 * margin, isLow: isLow, press: pages.press)
+                    .frame(width: Self.deviceWidth, alignment: .leading)
+                    // Else VoiceOver goes across, from one column to the other.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(values.profile.name)
+                    .accessibilitySortPriority(1)
                 VStack(alignment: .leading, spacing: 16) {
                     OverviewLine(line: values.overview.line, note: values.glance.note)
                     if !values.overview.cards.isEmpty { OverviewCards(values: values, press: pages.press) }
                     if let next = values.nextSync { OverviewNextSync(next: next, press: pages.press) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("What is waiting")
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 22)
+            .padding(.horizontal, DevicePageMetrics.inset)
+            .padding(.vertical, margin)
         }
     }
 }
@@ -38,11 +46,24 @@ struct OverviewPage: View {
 private struct OverviewDevice: View {
     @Environment(\.carbon) private var theme
     let values: DeviceOverviewValues
-    let pictureHeight: CGFloat
+    /// The height there is for this column without scrolling.
+    let room: CGFloat
+    let isLow: Bool
     let press: (DevicePagePress) -> Void
 
+    private var spacing: CGFloat { isLow ? 12 : 18 }
+    private var rowHeight: CGFloat { isLow ? 28 : 33 }
+
+    /// As large as fits, so that the keys under it are on screen.
+    private var pictureHeight: CGFloat {
+        let rows = CGFloat(values.glance.rows.count) * (rowHeight + 1)
+        // The reason under them takes up to three lines.
+        let keys: CGFloat = values.glance.videoLimit == nil ? 30 : 82
+        return min(212, max(88, room - rows - keys - 2 * spacing))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: spacing) {
             HStack(spacing: 20) {
                 picture
                 name
@@ -90,15 +111,22 @@ private struct OverviewDevice: View {
                 if row.id != values.glance.rows.first?.id { DeviceRowLine() }
                 HStack {
                     Text(row.name)
-                        .foregroundStyle(theme.quietInk)
+                        .foregroundStyle(theme.pageInks.quiet)
                     Spacer()
-                    Text(row.value)
-                        .fontWeight(.medium)
-                        .foregroundStyle(theme.ink)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(row.value)
+                            .fontWeight(.medium)
+                            .foregroundStyle(theme.ink)
+                        if let asOf = row.asOf {
+                            Text(asOf)
+                                .font(CarbonFont.sans(10.5))
+                                .foregroundStyle(theme.pageInks.quiet)
+                        }
+                    }
                 }
                 .font(CarbonFont.sans(12))
                 .lineLimit(1)
-                .frame(height: 33)
+                .frame(height: rowHeight)
                 .accessibilityElement(children: .combine)
             }
         }
@@ -115,7 +143,7 @@ private struct OverviewDevice: View {
             if let limit = values.glance.videoLimit {
                 Text(limit)
                     .font(CarbonFont.sans(11))
-                    .foregroundStyle(theme.quietInk)
+                    .foregroundStyle(theme.pageInks.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -129,10 +157,10 @@ private struct DevicePicture: View {
     let height: CGFloat
 
     var body: some View {
-        if let icon = profile.iconID ?? (profile.kind == .rockboxIPod ? "classic.silver" : nil) {
+        if let icon = profile.pictureID {
             IPodIcon(id: icon, height: height)
         } else {
-            Image(systemName: profile.kind == .sdCard ? "sdcard" : "externaldrive")
+            Image(systemName: profile.symbolName)
                 .font(.system(size: height * 0.42, weight: .light))
                 .foregroundStyle(theme.ink2)
                 .frame(width: height * 0.62, height: height)
@@ -191,7 +219,7 @@ private struct OverviewCard: View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(theme.quietAccent)
+                .foregroundStyle(theme.pageInks.accent)
                 .frame(width: 26)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {

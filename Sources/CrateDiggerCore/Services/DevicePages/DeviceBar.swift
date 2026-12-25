@@ -22,6 +22,8 @@ public enum DeviceJob: Equatable, Sendable {
     case sync(of: String?, SyncStage)
     case rip, download, convert(Progress), send(Progress?)
     case clearingMacFiles, addingCovers, writingExtras, reading
+    /// Of another device than the one on screen.
+    case firmware(of: String)
 
     /// It works from the queue of the device on screen.
     var isSyncOfThisDevice: Bool {
@@ -51,6 +53,7 @@ public enum DeviceJob: Equatable, Sendable {
         case .addingCovers: return "Adding covers"
         case .writingExtras: return "Writing pictures or playlists"
         case .reading: return "Reading the device"
+        case .firmware(let name): return "Working on the firmware of \(name)"
         }
     }
 }
@@ -154,7 +157,9 @@ public struct DeviceBar: Equatable, Sendable {
             }
         }
         if !facts.isConnected, let space = facts.lastSeen.space { parts.append("Space as of \(day(space.at))") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts
+            // The line wraps between the two and nowhere else.
+            .map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: "\u{00A0}· ")
     }
 
     private static func tip(_ facts: DeviceOverviewFacts) -> String {

@@ -112,7 +112,7 @@ final class DeviceBarTests: XCTestCase {
         func note(_ outcome: DeviceLastSeen.SyncEnd.Outcome?) -> String? {
             DeviceBar(facts {
                 $0.lastSeen.lastSync = outcome.map { .init(.init(outcome: $0, added: 1, removed: 0), at: day, volumeUUID: nil) }
-            }).note
+            }).note?.replacingOccurrences(of: "\u{00A0}", with: " ")
         }
         XCTAssertEqual(note(.finished), "Last sync 24 Dec")
         XCTAssertEqual(note(.stopped), "Last sync stopped on 24 Dec")
@@ -153,9 +153,10 @@ final class DeviceBarTests: XCTestCase {
     func testAwayTheSpaceHasItsDate() {
         let day = Date(timeIntervalSince1970: 1_798_113_600)
         var away = facts(connected: false) { $0.lastSeen.space = .init(measured, at: day, volumeUUID: nil) }
-        XCTAssertEqual(DeviceBar(away).note, "Space as of 24 Dec")
+        XCTAssertEqual(DeviceBar(away).note, "Space\u{00A0}as\u{00A0}of\u{00A0}24\u{00A0}Dec")
         away.lastSeen.lastSync = .init(.init(outcome: .finished, added: 1, removed: 0), at: day, volumeUUID: nil)
-        XCTAssertEqual(DeviceBar(away).note, "Last sync 24 Dec · Space as of 24 Dec")
+        XCTAssertEqual(DeviceBar(away).note?.split(separator: " ").map { $0.replacingOccurrences(of: "\u{00A0}", with: " ") },
+                       ["Last sync 24 Dec ·", "Space as of 24 Dec"], "it wraps between the two")
         XCTAssertEqual(DeviceBar(away).space?.parts.count, 3)
     }
 
@@ -194,6 +195,7 @@ final class DeviceBarTests: XCTestCase {
         XCTAssertEqual(line(.send(nil)), "Sending to a device")
         XCTAssertEqual(line(.rip), "Ripping a disc")
         XCTAssertEqual(line(.clearingMacFiles), "Clearing Mac files")
+        XCTAssertEqual(line(.firmware(of: "Nano")), "Working on the firmware of Nano")
     }
 
     func testAnotherJobSaysThatSyncWaits() {

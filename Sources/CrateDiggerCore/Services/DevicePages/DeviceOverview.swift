@@ -61,6 +61,9 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     public var deviceName: String
     public var isConnected: Bool
     public var isMatchedByUUID: Bool
+    /// CrateDigger knows which disk it is, by its ID or where it was mounted.
+    /// Until then only its name can bring it here.
+    public var hasPlace = true
     public var lastSeen = DeviceLastSeen()
     /// What the look at its firmware found. nil until then, and while it is away.
     public var found: DeviceLastSeen.Connection?
@@ -129,19 +132,24 @@ public struct DeviceOverview: Equatable, Sendable {
         line = Self.line(facts, cards)
     }
 
-    private static func line(_ facts: DeviceOverviewFacts, _ cards: [DeviceCard]) -> String {
+    static func line(_ facts: DeviceOverviewFacts, _ cards: [DeviceCard]) -> String {
         if let held = facts.firmwareHoldLine { return held }
         let noun = facts.noun
         guard facts.isConnected else {
+            guard facts.hasPlace else { return "CrateDigger does not know which disk your \(noun) is yet." }
             let start = "Your \(noun) is not connected. "
             guard let seen = facts.lastSeen.connected?.at else { return start + "Connect it to see this." }
             return start + "Last seen \(FirmwareText.day(seen, "d MMM", timeZone: .current))."
         }
         let urgent = cards.filter { $0.level <= .featureStopped }.count
         if urgent > 0 {
-            return urgent == 1 ? "1 thing on your \(noun) needs you." : "\(urgent) things on your \(noun) need you."
+            let others = cards.count - urgent
+            return (urgent == 1 ? "1 thing on your \(noun) needs you." : "\(urgent) things on your \(noun) need you.")
+                + (others == 0 ? "" : others == 1 ? " 1 other thing can wait." : " \(others) other things can wait.")
         }
-        let waiting = cards.isEmpty ? " Nothing is waiting."
+        // The bar under the page says what is queued or runs.
+        let isIdle = facts.queue.isEmpty && (facts.waitingSend ?? 0) == 0 && facts.job == nil
+        let waiting = cards.isEmpty ? (isIdle ? " Nothing is waiting." : "")
             : cards.count == 1 ? " 1 thing is waiting." : " \(cards.count) things are waiting."
         // Only a firmware that was seen can be called fine.
         guard let actions = facts.firmwareActions, actions.wasLookedAt else {
@@ -166,13 +174,25 @@ public struct DeviceOverview: Equatable, Sendable {
                               needsDevice: true)
         }
         guard let finish = actions.finish else { return nil }
-        return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title, text: actions.caption ?? "",
-                          key: finish.isOn ? finish.title : nil,
-                          action: finish.isOn ? .firmware(finish.action) : nil, needsDevice: true)
+        let text = "A firmware change on this \(facts.noun) stopped before it was finished."
+        // It is off only for an iPod known by its name.
+        guard finish.isOn else {
+            return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title,
+                              text: text + " Choose where it is first, then CrateDigger shows what is left to do.",
+                              key: "Choose…", action: .chooseRoot, needsDevice: true)
+        }
+        return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title, text: text,
+                          key: finish.title, action: .firmware(finish.action), needsDevice: true)
     }
 
     private static func knownByName(_ facts: DeviceOverviewFacts) -> DeviceCard? {
-        guard facts.isConnected, !facts.isMatchedByUUID else { return nil }
+        guard facts.isConnected else {
+            guard !facts.hasPlace else { return nil }
+            return DeviceCard(id: "knownByName", level: .knownByName, title: "Choose where it is",
+                              text: "Connect the \(facts.noun) to this Mac, then choose its disk.",
+                              key: "Choose…", action: .chooseRoot)
+        }
+        guard !facts.isMatchedByUUID else { return nil }
         return DeviceCard(id: "knownByName", level: .knownByName, title: "Known only by its name",
                           text: "CrateDigger knows this \(facts.noun) only by its name, so it changes little on it. "
                               + "Choose where it is again.",
@@ -226,30 +246,41 @@ public struct DeviceOverview: Equatable, Sendable {
     private static func firmwareUpdate(_ facts: DeviceOverviewFacts) -> DeviceCard? {
         guard facts.isConnected, let actions = facts.firmwareActions, let main = actions.main,
               let record = facts.firmwareRecord else { return nil }
-        let sourceName = record.release.flatMap { FirmwareCatalogue.source(id: $0.sourceID)?.name } ?? "The firmware"
-        var text = FirmwareText.answerLine(record.answer, sourceName: sourceName, release: record.release)
-        var key: String?
-        var action: DeviceCard.Action?
-        if main.isOn {
-            key = main.title
-            action = .firmware(main.action)
+        let title: String, what: String
+        if record.answer == .incomplete {
+            let sourceName = record.release.flatMap { FirmwareCatalogue.source(id: $0.sourceID)?.name } ?? "The firmware"
+            title = "Some sound files do not match"
+            what = FirmwareText.answerLine(record.answer, sourceName: sourceName, release: record.release)
         } else {
-            if let why = actions.caption { text += " " + why }
-            // Off for the try alone, unless the iPod is known only by name.
-            if facts.isMatchedByUUID {
-                key = "Show Me How"
-                action = .showFirmwareTry
-            }
+            title = (record.release.map(FirmwareText.name(of:)) ?? "Newer firmware") + " is out"
+            what = "It is newer than the one on this \(facts.noun)."
         }
-        return DeviceCard(id: "firmwareUpdate", level: .firmwareUpdate,
-                          title: record.answer == .incomplete ? "Some sound files do not match" : "A firmware update",
-                          text: text, key: key, action: action, needsDevice: true)
+        func card(_ text: String, _ key: String, _ action: DeviceCard.Action) -> DeviceCard {
+            DeviceCard(id: "firmwareUpdate", level: .firmwareUpdate, title: title, text: text, key: key, action: action,
+                       needsDevice: true)
+        }
+        guard facts.isMatchedByUUID else {
+            return card(what + " Choose where the \(facts.noun) is first.", "Choose…", .chooseRoot)
+        }
+        // Off for the try alone.
+        guard main.isOn else {
+            return card(what + (actions.caption.map { " " + $0 } ?? ""), "Show Me How", .showFirmwareTry)
+        }
+        if case .switchTo = main.action {
+            return card("It is newer than the one on this \(facts.noun), and it is on it already.", main.title,
+                        .firmware(main.action))
+        }
+        let present = record.answer == .incomplete ? nil : facts.found?.firmwareBuildDay.flatMap(FirmwareText.day(ofISO:))
+        return card((present.map { "You have the one of \(FirmwareText.day($0, "d MMM yyyy"))." } ?? what)
+                        + " Your settings and plays come along.", main.title, .firmware(main.action))
     }
 
     private static func playsWaiting(_ facts: DeviceOverviewFacts) -> DeviceCard? {
-        guard facts.isConnected, facts.work.newPlays > 0 else { return nil }
-        return DeviceCard(id: "playsWaiting", level: .playsWaiting, title: "Plays waiting",
-                          text: "\(DevicePlayText.amount(facts.work.newPlays, "new play")) waiting to be imported.",
+        let count = facts.work.newPlays
+        guard facts.isConnected, count > 0 else { return nil }
+        return DeviceCard(id: "playsWaiting", level: .playsWaiting,
+                          title: "\(DevicePlayText.amount(count, "new play")) on the \(facts.noun)",
+                          text: "Import \(count == 1 ? "it" : "them") to count what you heard in your library.",
                           key: "Import…", action: .importPlays, needsDevice: true)
     }
 
@@ -276,8 +307,9 @@ public struct DeviceOverview: Equatable, Sendable {
 
     private static func stepOnIPod(_ facts: DeviceOverviewFacts) -> DeviceCard? {
         guard let path = facts.nextStep else { return nil }
-        return DeviceCard(id: "stepOnIPod", level: .stepOnIPod, title: "A step left on the \(facts.noun)",
-                          text: "Do this on the \(facts.noun). This goes away by itself once it is done.",
+        return DeviceCard(id: "stepOnIPod", level: .stepOnIPod, title: "Let the \(facts.noun) redraw its covers",
+                          text: "CrateDigger sent it new pictures. This goes away by itself once it is done. "
+                              + "On the \(facts.noun), choose:",
                           menuPath: path)
     }
 }

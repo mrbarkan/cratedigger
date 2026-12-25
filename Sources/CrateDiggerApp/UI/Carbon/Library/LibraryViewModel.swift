@@ -647,6 +647,9 @@ final class LibraryViewModel: ObservableObject {
         if !browserCollapsed && inspectorCollapsed {
             inspectorCollapsed = false
         }
+        // The short list opens into the columns it stands for, not into the
+        // page the device was left on.
+        if browserCollapsed { devicePages.handle(.chose(.browse)) }
         browserCollapsed.toggle()
     }
 
@@ -2320,7 +2323,6 @@ final class LibraryViewModel: ObservableObject {
         // Collapsed, the browser has nowhere to show the reveal — the CNVRT
         // cockpit collapses it for you, so ⌘L there hit nothing at all.
         browserCollapsed = false
-        devicePages.handle(.reveal)
         // The queue outlives a source switch, so the playing track usually isn't
         // in the crate you've wandered off to. Go back to the one it came from:
         // pressing this *is* the user asking to be taken there, and the no-op

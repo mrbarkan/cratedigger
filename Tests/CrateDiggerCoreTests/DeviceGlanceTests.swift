@@ -21,6 +21,10 @@ final class DeviceGlanceTests: XCTestCase {
         DeviceGlance(facts, now: day ?? seenAt).rows.first { $0.id == id }?.value
     }
 
+    private func asOf(_ id: DeviceGlance.Row.ID, _ facts: DeviceOverviewFacts, on day: Date? = nil) -> String? {
+        DeviceGlance(facts, now: day ?? seenAt).rows.first { $0.id == id }?.asOf
+    }
+
     // MARK: Connected
 
     func testAConnectedIPodShowsWhatIsOnItNow() {
@@ -37,8 +41,11 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(glance.rows.map(\.id), [.firmware, .songs, .videos, .lists])
         XCTAssertEqual(value(.firmware, facts), "PodBox, 13 Nov 2026")
         XCTAssertEqual(value(.songs, facts), 3_862.formatted())
-        XCTAssertEqual(value(.videos, facts), "14", "counted today")
-        XCTAssertEqual(value(.videos, facts, on: seenAt.addingTimeInterval(86_400)), "14 · 24 Dec")
+        XCTAssertEqual(value(.videos, facts), "14")
+        XCTAssertNil(asOf(.videos, facts), "counted today")
+        // Apart from the value, or it reads like a second number.
+        XCTAssertEqual(value(.videos, facts, on: seenAt.addingTimeInterval(86_400)), "14")
+        XCTAssertEqual(asOf(.videos, facts, on: seenAt.addingTimeInterval(86_400)), "as of 24 Dec")
         XCTAssertEqual(value(.lists, facts), "2")
         facts.measuredSpace = DeviceSpaceUse(files: [], videoBytes: 10, videos: 15, capacity: 100, free: 40)
         XCTAssertEqual(value(.videos, facts), "15", "what was measured now comes before the note")
@@ -55,7 +62,8 @@ final class DeviceGlanceTests: XCTestCase {
     func testAConnectedDeviceShowsANoteWithItsDate() {
         var facts = facts()
         facts.lastSeen.music = .init(.init(songs: 12, lists: 1), at: before, volumeUUID: "A")
-        XCTAssertEqual(value(.songs, facts), "12 · 20 Dec")
+        XCTAssertEqual(value(.songs, facts), "12")
+        XCTAssertEqual(asOf(.songs, facts), "as of 20 Dec")
     }
 
     func testABuildWithNoDayIsNamedByItsVersion() {
@@ -100,7 +108,8 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(glance.model, "iPod Video")
         XCTAssertEqual(glance.note, "Keys that need the iPod are off until you connect it.")
         // A date only where it is not the day it was last seen.
-        XCTAssertEqual(glance.rows.map(\.value), ["PodBox, 13 Nov 2026", "12 · 20 Dec", "14", "3 · 20 Dec"])
+        XCTAssertEqual(glance.rows.map(\.value), ["PodBox, 13 Nov 2026", "12", "14", "3"])
+        XCTAssertEqual(glance.rows.map(\.asOf), [nil, "as of 20 Dec", nil, "as of 20 Dec"])
     }
 
     func testAHeldIPodSaysWhyTheKeysAreOff() {
@@ -170,6 +179,12 @@ final class DeviceGlanceTests: XCTestCase {
         var away = work { $0.toAdd = 1 }
         away.isConnected = false
         XCTAssertNil(DeviceNextSync(away))
+        // The bar counts what it does; what was planned before is no longer next.
+        var syncing = work { $0.toAdd = 1 }
+        syncing.job = .sync(of: nil, .starting)
+        XCTAssertNil(DeviceNextSync(syncing))
+        syncing.job = .sync(of: "Nano", .starting)
+        XCTAssertNotNil(DeviceNextSync(syncing))
         var held = work { $0.toAdd = 1 }
         held.firmwareHoldLine = "Keep it plugged in"
         XCTAssertNil(DeviceNextSync(held))

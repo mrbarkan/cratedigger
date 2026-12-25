@@ -548,24 +548,35 @@ struct SourcesSidebar: View {
         }
     }
 
-    /// Device rows show the real thing: the profile's chosen device portrait
-    /// (e.g. an iPod) when one is set, else the volume's own Finder icon.
-    private func deviceIcon(for device: MountedDevice) -> Image {
-        if let nsImage = DeviceSystemIcons.image(for: model.deviceProfile(for: device)?.iconID) {
-            return DeviceSystemIcons.sidebarImage(nsImage, points: 16)
+    /// Device rows show the real thing: the picture on the device's own page,
+    /// else the volume's Finder icon.
+    @ViewBuilder
+    private func deviceIcon(for device: MountedDevice) -> some View {
+        if let picture = model.deviceProfile(for: device)?.pictureID {
+            devicePicture(picture)
+        } else {
+            DeviceSystemIcons.sidebarImage(NSWorkspace.shared.icon(forFile: device.volumeURL.path), points: 16)
         }
-        return DeviceSystemIcons.sidebarImage(
-            NSWorkspace.shared.icon(forFile: device.volumeURL.path), points: 16
-        )
     }
 
     /// Offline profiles have no mounted volume to ask Finder about — use the
-    /// profile's chosen portrait, else a generic drive glyph.
-    private func offlineDeviceIcon(for profile: ExternalDeviceProfile) -> Image {
-        if let nsImage = DeviceSystemIcons.image(for: profile.iconID) {
-            return DeviceSystemIcons.sidebarImage(nsImage, points: 16)
+    /// profile's picture, else a symbol of its kind.
+    @ViewBuilder
+    private func offlineDeviceIcon(for profile: ExternalDeviceProfile) -> some View {
+        if let picture = profile.pictureID {
+            devicePicture(picture)
+        } else {
+            Image(systemName: profile.symbolName)
         }
-        return Image(systemName: "externaldrive")
+    }
+
+    @ViewBuilder
+    private func devicePicture(_ id: String) -> some View {
+        if let portrait = DeviceSystemIcons.image(for: id) {
+            DeviceSystemIcons.sidebarImage(portrait, points: 16)
+        } else {
+            IPodIcon(id: id, height: 16)
+        }
     }
 
     /// True for a crate the live search found nothing in.
@@ -574,7 +585,7 @@ struct SourcesSidebar: View {
     }
 
     private func sidebarItem(
-        icon: Image,
+        icon: some View,
         title: String,
         count: String,
         selected: Bool,

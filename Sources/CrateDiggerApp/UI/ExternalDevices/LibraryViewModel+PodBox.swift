@@ -440,11 +440,13 @@ extension LibraryViewModel {
             let failure = await Task.detached(priority: .userInitiated) { Self.unmountAndEject(volume) }.value
             if let failure {
                 appAlert = .error(title: "Couldn't eject \(device.name)", message: failure)
-                refreshDeviceKeep()   // still here, and its comparison was stopped
+                refreshDeviceFirmware()   // still here, and every look at it was stopped
             } else {
                 showOLEDNotice("EJECTED")
                 ejected?()
             }
+            // Also of the other device, when that is the one on screen.
+            lookAtDeviceSpace()
         }
     }
 

@@ -8,6 +8,8 @@ public struct DeviceGlance: Equatable, Sendable {
         public let id: ID
         public let name: String
         public let value: String
+        /// "as of 24 Dec", for one that was noted on another day than is shown.
+        public let asOf: String?
     }
 
     public let model: String
@@ -39,14 +41,15 @@ public struct DeviceGlance: Equatable, Sendable {
         /// A note says from when it is, unless that is today, or the day the
         /// device was last seen, which is said already.
         let known = facts.isConnected ? now : seen.connected?.at
-        func noted<Value>(_ part: DeviceLastSeen.Dated<Value>?, _ text: (Value) -> String) -> String? {
+        func noted<Value>(_ part: DeviceLastSeen.Dated<Value>?, _ text: (Value) -> String) -> (value: String, asOf: String?)? {
             guard let part else { return nil }
             let day = Self.day(part.at)
-            return text(part.value) + (known.map(Self.day) == day ? "" : " · \(day)")
+            return (text(part.value), known.map(Self.day) == day ? nil : "as of \(day)")
         }
-        func row(_ id: Row.ID, _ name: String, now: String?, noted: String?, unknown: String) -> Row? {
-            guard let value = (facts.isConnected ? now : nil) ?? noted ?? (facts.isConnected ? unknown : nil) else { return nil }
-            return Row(id: id, name: name, value: value)
+        func row(_ id: Row.ID, _ name: String, now: String?, noted: (value: String, asOf: String?)?, unknown: String) -> Row? {
+            if facts.isConnected, let now { return Row(id: id, name: name, value: now, asOf: nil) }
+            if let noted { return Row(id: id, name: name, value: noted.value, asOf: noted.asOf) }
+            return facts.isConnected ? Row(id: id, name: name, value: unknown, asOf: nil) : nil
         }
         rows = [
             runsRockbox ? row(.firmware, "Firmware", now: facts.found.map(Self.firmware),
@@ -70,7 +73,8 @@ public struct DeviceGlance: Equatable, Sendable {
 }
 
 /// What the next Sync would do, in a few numbers. nil while the device is away
-/// or held: that would be a guess.
+/// or held, as that would be a guess, and during its own Sync, which the bar
+/// counts.
 public struct DeviceNextSync: Equatable, Sendable {
     public struct Figure: Equatable, Sendable {
         /// "+46" or "412 MB".
@@ -83,7 +87,7 @@ public struct DeviceNextSync: Equatable, Sendable {
     public let line: String?
 
     public init?(_ facts: DeviceOverviewFacts) {
-        guard facts.isConnected, facts.firmwareHoldLine == nil else { return nil }
+        guard facts.isConnected, facts.firmwareHoldLine == nil, facts.job?.isSyncOfThisDevice != true else { return nil }
         let work = facts.work, rules = facts.preferences.keepRules
         let isCompared = !rules.isEmpty && work.comparedRules == rules && !work.isUnread
         let toAdd = isCompared ? work.toAdd : 0, toRemove = isCompared ? work.toRemove : 0

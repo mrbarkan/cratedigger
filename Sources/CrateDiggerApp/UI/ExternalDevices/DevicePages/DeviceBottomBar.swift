@@ -31,7 +31,7 @@ private struct DeviceBottomBarContent: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, DevicePageMetrics.inset)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(theme.isDark ? 0.28 : 0.035))
@@ -64,13 +64,15 @@ private struct DeviceBottomBarContent: View {
                 .foregroundStyle(theme.ink)
                 .lineLimit(2)
             if bar.note != nil || !bar.warnings.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(bar.warnings, id: \.self, content: warning)
-                    if let note = bar.note {
-                        Text(note)
-                            .font(CarbonFont.sans(11))
-                            .foregroundStyle(theme.quietInk)
-                            .lineLimit(2)
+                // Beside a warning only while the note keeps to one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        warnings
+                        note.fixedSize()
+                    }
+                    VStack(alignment: alignment, spacing: 4) {
+                        if !bar.warnings.isEmpty { HStack(spacing: 8) { warnings } }
+                        note
                     }
                 }
             }
@@ -81,15 +83,27 @@ private struct DeviceBottomBarContent: View {
         .carbonTip(bar.tip)
     }
 
+    private var warnings: some View { ForEach(bar.warnings, id: \.self, content: warning) }
+
+    @ViewBuilder
+    private var note: some View {
+        if let note = bar.note {
+            Text(note)
+                .font(CarbonFont.sans(11))
+                .foregroundStyle(theme.pageInks.quiet)
+                .lineLimit(2)
+        }
+    }
+
     private func warning(_ text: String) -> some View {
         Text(text)
             .font(CarbonFont.mono(8, weight: .bold))
             .tracking(1)
-            .foregroundStyle(theme.quietAccent)
+            .foregroundStyle(theme.pageInks.accent)
             .fixedSize()
             .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(theme.quietAccent.opacity(0.6), lineWidth: 0.8))
+            .padding(.vertical, 3)
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(theme.pageInks.accent.opacity(0.6), lineWidth: 0.8))
             .accessibilityLabel(text.capitalized)
     }
 
@@ -154,7 +168,7 @@ private struct DeviceSpaceMeter: View {
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 2).fill(color(part.kind)).frame(width: 7, height: 7)
                     Text(part.kind.title).font(CarbonFont.sans(10.5, weight: .medium)).foregroundStyle(theme.ink)
-                    Text(size(part)).font(CarbonFont.mono(9.5)).foregroundStyle(theme.quietInk)
+                    Text(size(part)).font(CarbonFont.mono(9.5)).foregroundStyle(theme.pageInks.quiet)
                 }
             }
         }
@@ -168,14 +182,5 @@ private struct DeviceSpaceMeter: View {
         max(2, width * CGFloat(part.bytes) / CGFloat(space.total))
     }
 
-    private func color(_ kind: DeviceSpaceParts.Kind) -> Color {
-        switch kind {
-        case .music, .used: return theme.orange
-        case .spokenWord: return theme.cyan
-        case .videos: return theme.indigo
-        case .other: return theme.sun
-        case .notCounted: return theme.ink4
-        case .free: return theme.ink.opacity(theme.isDark ? 0.16 : 0.12)
-        }
-    }
+    private func color(_ kind: DeviceSpaceParts.Kind) -> Color { theme.pageInks.space[kind] ?? theme.ink4 }
 }

@@ -15,6 +15,8 @@ struct DevicePageKeys: View {
         ViewThatFits(in: .horizontal) {
             row(isTight: false)
             row(isTight: true)
+            // A theme with a wide font: the print shrinks before a key is lost.
+            row(isTight: true, shrinks: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 30)
@@ -22,10 +24,15 @@ struct DevicePageKeys: View {
         .accessibilityLabel("Device pages")
     }
 
-    private func row(isTight: Bool) -> some View {
-        HStack(spacing: isTight ? 3 : 5) {
+    /// A few keys do not stretch over the whole panel.
+    private static let keyWidth: CGFloat = 132
+
+    private func row(isTight: Bool, shrinks: Bool = false) -> some View {
+        let layout = shrinks ? AnyLayout(ShrinkingRow(spacing: 3)) : AnyLayout(HStackLayout(spacing: isTight ? 3 : 5))
+        return layout {
             ForEach(keys, id: \.self) { page in
-                DevicePageKey(page: page, isOpen: page == open, isWaiting: waiting.contains(page), isTight: isTight) {
+                DevicePageKey(page: page, isOpen: page == open, isWaiting: waiting.contains(page), isTight: isTight,
+                              shrinks: shrinks) {
                     choose(page)
                 }
                 if page == .browse {
@@ -36,6 +43,34 @@ struct DevicePageKeys: View {
                 }
             }
         }
+        .frame(maxWidth: CGFloat(keys.count) * Self.keyWidth)
+    }
+}
+
+/// Keys that each give up the same share of their width, so that no print is
+/// much smaller than the others.
+private struct ShrinkingRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions(by: CGSize(width: ideal(subviews), height: 30)).width,
+               height: proposal.height ?? 30)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let share = (bounds.width - gaps) / max(1, ideal(subviews) - gaps)
+        var x = bounds.minX
+        for subview in subviews {
+            let width = subview.sizeThatFits(.unspecified).width * share
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    private func ideal(_ subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(spacing * CGFloat(subviews.count - 1), +)
     }
 }
 
@@ -47,10 +82,8 @@ private struct DevicePageKey: View {
     let isOpen: Bool
     let isWaiting: Bool
     let isTight: Bool
+    let shrinks: Bool
     let action: () -> Void
-
-    /// Two keys do not stretch over the whole panel.
-    private static let maxWidth: CGFloat = 132
 
     var body: some View {
         Button {
@@ -61,7 +94,9 @@ private struct DevicePageKey: View {
                 Text(page.title.uppercased())
                     .font(CarbonFont.mono(isTight ? 8 : 9, weight: .bold))
                     .tracking(isTight ? 0.3 : 1.2)
-                    .foregroundStyle(isOpen ? theme.keyPrint(theme.ink) : theme.keyPrint(theme.quietInk))
+                    .foregroundStyle(isOpen ? theme.keyPrint(theme.ink) : theme.pageInks.pageKey)
+                    .lineLimit(1)
+                    .minimumScaleFactor(shrinks ? 0.5 : 1)
                 if isWaiting {
                     Circle()
                         .fill(theme.orange)
@@ -69,9 +104,9 @@ private struct DevicePageKey: View {
                         .shadow(color: theme.orange.opacity(0.7), radius: 2.5)
                 }
             }
-            .fixedSize()
+            .fixedSize(horizontal: !shrinks, vertical: true)
             .padding(.horizontal, isTight ? 4 : 9)
-            .frame(maxWidth: Self.maxWidth, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
                 Capsule(style: .continuous)
                     .fill(theme.orange)
@@ -93,6 +128,11 @@ private struct DevicePageKey: View {
 
 // MARK: - Inside a page
 
+/// How far what is on a page, and the bar under it, stay from the sides.
+enum DevicePageMetrics {
+    static let inset: CGFloat = 24
+}
+
 /// A framed group of rows, with a small heading over it when it has a title.
 struct DeviceBoard<Content: View>: View {
     @Environment(\.carbon) private var theme
@@ -107,7 +147,7 @@ struct DeviceBoard<Content: View>: View {
                 Text(title.uppercased())
                     .font(CarbonFont.mono(9.5, weight: .bold))
                     .tracking(2)
-                    .foregroundStyle(theme.quietInk)
+                    .foregroundStyle(theme.pageInks.quiet)
                     .padding(.horizontal, 2)
                     .accessibilityLabel(title)
                     .accessibilityAddTraits(.isHeader)
@@ -132,6 +172,7 @@ struct DeviceRowLine: View {
 /// A key inside a page, as wide as the longest of `peers`, so that keys under
 /// each other line up.
 struct DeviceTextKey: View {
+    @Environment(\.carbon) private var theme
     @Environment(\.carbonGeometry) private var geometry
     let title: String
     var isOn = true
@@ -156,7 +197,14 @@ struct DeviceTextKey: View {
         .frame(height: geometry.keyHeight)
         .hidden()
         .overlay {
-            KeyButton(style: !isOn ? .disabled : lit ? .selected : .normal, action: action) { Text(title.uppercased()) }
+            KeyButton(style: !isOn ? .disabled : lit ? .selected : .normal, action: action) {
+                if lit, isOn {
+                    // Not every theme's own print can be read on its accent.
+                    Text(title.uppercased()).foregroundStyle(theme.pageInks.onAccent)
+                } else {
+                    Text(title.uppercased())
+                }
+            }
                 .disabled(!isOn)
                 .accessibilityLabel(title)
         }
@@ -177,24 +225,8 @@ struct DeviceMenuPath: View {
                 + Text("  " + step)
         }
         .font(CarbonFont.sans(11))
-        .foregroundStyle(theme.quietInk)
+        .foregroundStyle(theme.pageInks.quiet)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(steps.joined(separator: ", then "))
-    }
-}
-
-extension CarbonTheme {
-    /// The accent for small symbols and words: on the light cards the accent
-    /// itself is too pale to read.
-    var quietAccent: Color {
-        guard !isDark else { return orange }
-        return Color(nsColor: NSColor(orangeLo).blended(withFraction: 0.11, of: NSColor(ink)) ?? NSColor(orangeLo))
-    }
-
-    /// `ink3` for words that have to be read: on the light cards and keys
-    /// `ink3` itself is under 4.5 to 1.
-    var quietInk: Color {
-        guard !isDark else { return ink3 }
-        return Color(nsColor: NSColor(ink3).blended(withFraction: 0.22, of: NSColor(ink)) ?? NSColor(ink3))
     }
 }

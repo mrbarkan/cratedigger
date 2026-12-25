@@ -1,0 +1,54 @@
+import CrateDiggerCore
+import SwiftUI
+
+/// The small print and marks of the device pages, worked out from the theme so
+/// that they can be read in each of them.
+struct DevicePageInks {
+    /// `ink3` for words that have to be read.
+    let quiet: Color
+    /// The accent for small symbols and words.
+    let accent: Color
+    /// On the key of a page that is not open.
+    let pageKey: Color
+    /// On a key lit in the accent.
+    let onAccent: Color
+    /// How the device's space is used.
+    let space: [DeviceSpaceParts.Kind: Color]
+
+    init(_ theme: CarbonTheme) {
+        let paper = theme.paper.paletteColor, ink = theme.ink.paletteColor
+        // A page, a card on it and the bar under it.
+        let surfaces = [theme.paper, theme.paper2].map(\.paletteColor)
+            + [theme.well.opacity(theme.isDark ? 0.55 : 0.45), .black.opacity(theme.isDark ? 0.28 : 0.035)]
+            .map { $0.paletteColor.composited(over: paper) }
+        quiet = Color(palette: ReadableInk.settled(theme.ink3.paletteColor, toward: ink, on: surfaces))
+        let accents = [theme.orange, theme.orangeLo, theme.orangeHi].map(\.paletteColor)
+        accent = Color(palette: ReadableInk.settled(ReadableInk.clearest(of: accents, on: surfaces), toward: ink, on: surfaces))
+        pageKey = Color(palette: ReadableInk.settled(
+            theme.keyPrint(theme.ink3).paletteColor, toward: theme.keyPrint(theme.ink).paletteColor,
+            on: [theme.metal.paletteColor]))
+        onAccent = Color(palette: ReadableInk.first(
+            of: [theme.accentInk, theme.ink, theme.paper, .black, .white].map(\.paletteColor), on: theme.orange.paletteColor))
+
+        let free = theme.ink.opacity(theme.isDark ? 0.16 : 0.12).paletteColor.composited(over: paper)
+        let kinds: [DeviceSpaceParts.Kind] = [.music, .spokenWord, .videos, .other, .notCounted]
+        let marks = [theme.orange, theme.cyan, theme.indigo, theme.sun, theme.ink4].map(\.paletteColor)
+        var space = Dictionary(uniqueKeysWithValues: zip(kinds, ReadableInk.apart(marks, on: free, ink: ink)
+            .map(Color.init(palette:))))
+        space[.used] = theme.orange
+        space[.free] = Color(palette: free)
+        self.space = space
+    }
+}
+
+extension CarbonTheme {
+    /// Worked out once for each theme.
+    @MainActor var pageInks: DevicePageInks {
+        if let last = Self.lastPageInks, last.theme == self { return last.inks }
+        let inks = DevicePageInks(self)
+        Self.lastPageInks = (self, inks)
+        return inks
+    }
+
+    @MainActor private static var lastPageInks: (theme: CarbonTheme, inks: DevicePageInks)?
+}

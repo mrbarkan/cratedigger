@@ -123,7 +123,7 @@ private extension DeviceOverview {
         let first = DeviceOverview(one)
         let more = DeviceOverview(other).cards.filter { !first.cards.contains($0) }
         cards = (first.cards + more).sorted { $0.level < $1.level }
-        line = first.line
+        line = Self.line(one, cards)
     }
 }
 #endif

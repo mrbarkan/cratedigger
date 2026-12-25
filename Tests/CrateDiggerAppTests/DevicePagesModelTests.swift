@@ -174,7 +174,7 @@ final class DevicePagesModelTests: XCTestCase {
         return preferences
     }
 
-    private func rows(_ values: DeviceOverviewValues) -> [String] { values.glance.rows.map(\.value) }
+    private func rows(_ values: DeviceOverviewValues) -> [String] { values.glance.rows.map { [$0.value, $0.asOf].compactMap { $0 }.joined(separator: " ") } }
 
     func testEachOfTwoDevicesShowsItsOwnFacts() {
         let (one, two, known) = twoIPods()
@@ -195,7 +195,7 @@ final class DevicePagesModelTests: XCTestCase {
     /// The one that is held is the other one.
     func testAHeldIPodGivesItsLineAndNoLiveKey() {
         var (one, two, known) = twoIPods()
-        known.held = (pathOfTwo, "Keep it plugged in")
+        known.held = (two.id, two.name, "Keep it plugged in")
         let held = known.values(of: two, lastSeen: DeviceLastSeen())
         XCTAssertEqual(held.overview.line, "Keep it plugged in")
         XCTAssertFalse(held.canUseDevice)
@@ -208,6 +208,35 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertNotEqual(free.overview.line, "Keep it plugged in")
         XCTAssertTrue(free.canUseDevice)
         XCTAssertTrue(free.overview.cards.contains(where: free.isLive))
+    }
+
+    /// A restart into disk mode can bring it back under another path.
+    func testAHeldIPodIsKnownWhereverItIsMounted() {
+        var (_, two, known) = twoIPods()
+        known.held = (two.id, two.name, "Follow the steps")
+        known.mounted[two.id] = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/TWO 1"), volumeUUID: "B")
+        let held = known.values(of: two, lastSeen: DeviceLastSeen())
+        XCTAssertTrue(held.isHeld)
+        XCTAssertEqual(held.overview.line, "Follow the steps")
+    }
+
+    /// Its name or its path brought another disk here, one that gives no ID.
+    func testADiskThatOnlySharesTheNameShowsNoNotesOfTheIPod() throws {
+        var (one, _, known) = twoIPods()
+        one.name = "MINE"
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.musicNote(of: one, at: Date()))(&seen)
+        try XCTUnwrap(known.connectionNote(of: one, at: Date()))(&seen)
+        seen.lastSync = .init(.init(outcome: .finished, added: 1, removed: 0), at: Date(), volumeUUID: "A")
+
+        let stranger = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/ONE"), volumeUUID: nil)
+        known = KnownDevices(mounted: [one.id: stranger])
+        let values = known.values(of: one, lastSeen: seen)
+        XCTAssertEqual(values.overview.cards.map(\.level), [.knownByName])
+        XCTAssertEqual(rows(values), ["Not looked at yet", "Not read yet", "Not counted yet", "0"])
+        XCTAssertNil(values.bar.note)
+        known.mounted = [:]
+        XCTAssertEqual(rows(known.values(of: one, lastSeen: seen)).prefix(2), ["PodBox, 13 Nov 2026", "10"])
     }
 
     func testAnUnpluggedIPodShowsItsNotesWithTheirDates() throws {
@@ -227,17 +256,25 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertFalse(away.isConnected)
         XCTAssertEqual(away.overview.line, "Your iPod is not connected. Last seen 24 Dec.")
         XCTAssertEqual(away.glance.status, "Last seen 24 Dec")
-        XCTAssertEqual(rows(away), ["PodBox, 23 Dec 2026", "20 · 20 Dec", "1 · 20 Dec"])
+        XCTAssertEqual(rows(away), ["PodBox, 23 Dec 2026", "20 as of 20 Dec", "1 as of 20 Dec"])
         XCTAssertNil(away.nextSync)
         // A page can be opened; what needs the iPod waits.
         XCTAssertEqual(away.overview.cards.filter(away.isLive).map(\.level), [.featureStopped, .firstTry])
     }
 
     func testAnIPodNeverSeenSaysToConnectIt() {
+        var iPod = self.iPod
+        iPod.volumeUUID = "A"
         let never = KnownDevices().values(of: iPod, lastSeen: DeviceLastSeen())
         XCTAssertEqual(never.overview.line, "Your iPod is not connected. Connect it to see this.")
         XCTAssertEqual(never.glance.rows, [])
         XCTAssertFalse(never.canUseDevice)
+    }
+
+    /// Added by hand, with nothing connected to know it by.
+    func testADeviceWithoutAPlaceCanBeGivenOneWhileItIsAway() throws {
+        let never = KnownDevices().values(of: iPod, lastSeen: DeviceLastSeen())
+        XCTAssertTrue(never.isLive(try XCTUnwrap(never.overview.cards.first { $0.action == .chooseRoot })))
     }
 
     // MARK: What is noted

@@ -24,6 +24,17 @@ final class BrowserEmptyKindTests: XCTestCase {
         XCTAssertEqual(BrowserEmptyKind.resolve(source: .other, disconnected: false), .noLibrary)
     }
 
+    /// A device has no folder to open, so it is never "no library loaded".
+    func testADeviceWithNothingToShowSaysWhy() {
+        func kind(connected: Bool, read: Bool) -> BrowserEmptyKind {
+            BrowserEmptyKind.resolve(source: .device(isConnected: connected, isRead: read), disconnected: true)
+        }
+        XCTAssertEqual(kind(connected: false, read: false), .deviceAway)
+        XCTAssertEqual(kind(connected: false, read: true), .deviceAway)
+        XCTAssertEqual(kind(connected: true, read: false), .deviceNotRead)
+        XCTAssertEqual(kind(connected: true, read: true), .emptyDevice)
+    }
+
     func testDisconnectedWinsForLocalSourcesOnly() {
         XCTAssertEqual(BrowserEmptyKind.resolve(source: .localAll, disconnected: true), .disconnected)
         XCTAssertEqual(BrowserEmptyKind.resolve(source: .localCrate(name: "Jazz"), disconnected: true), .disconnected)
