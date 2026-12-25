@@ -62,6 +62,12 @@ public struct FirmwareZip: Sendable {
         }
     }
 
+    /// A zip on the Mac, mapped rather than read: a package is tens of
+    /// megabytes, and only the entry being unpacked has to be in memory.
+    public init(contentsOf file: URL) throws {
+        try self.init(data: Data(contentsOf: file, options: .mappedIfSafe))
+    }
+
     /// The entry's bytes, with their size and CRC checked.
     public func contents(of entry: Entry) throws -> Data {
         let start = data.startIndex + (try dataStart(of: entry))

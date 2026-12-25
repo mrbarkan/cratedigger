@@ -150,6 +150,15 @@ final class DeviceWriteDoorLintTests: XCTestCase {
          "empties one folder directly in the store on the Mac (`discard` refuses any other)"),
         ("Firmware/FirmwareCopyStore.swift", "try FileManager.default.removeItem(at: folder)",
          "removes one folder directly in the store on the Mac (`discard` refuses any other)"),
+        // Firmware downloads: into a folder on the Mac, never on the iPod.
+        ("Firmware/FirmwareDownloader.swift", "try FileManager.default.createDirectory(at: folder",
+         "makes the folder a download is kept in, on the Mac"),
+        ("Firmware/FirmwareDownloader.swift", "try FileManager.default.moveItem(at: part, to: file)",
+         "gives a proven download its name, in that folder on the Mac"),
+        ("Firmware/FirmwareDownloader.swift", "try? FileManager.default.removeItem(at: file)",
+         "removes a download of ours that is not proven, in that folder on the Mac"),
+        ("Firmware/FirmwareDownloader.swift", "try FileManager.default.moveItem(at: location, to: destination)",
+         "takes the session's temporary file into that folder, on the Mac"),
         // Covers: a device run passes DeviceTransferDoor.writeCover; only an
         // ordinary conversion's cover takes this default.
         ("Services/FolderCoverArtWriter.swift", "try data.write(to: destination, options: .atomic)",

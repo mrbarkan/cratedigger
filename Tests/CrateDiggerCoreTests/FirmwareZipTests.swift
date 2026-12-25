@@ -21,6 +21,14 @@ final class FirmwareZipTests: XCTestCase {
         return copy
     }
 
+    func testReadsFromAFile() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("zip-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try ZipMaker.zip([.init("a/packed", text, deflated: true)]).write(to: file)
+        let zip = try FirmwareZip(contentsOf: file)
+        XCTAssertEqual(try zip.contents(of: zip.entries[0]), text)
+    }
+
     func testReadsStoredAndDeflatedEntries() throws {
         let zip = try FirmwareZip(data: ZipMaker.zip([
             .init("a/"), .init("a/stored", text), .init("a/packed", text, deflated: true),

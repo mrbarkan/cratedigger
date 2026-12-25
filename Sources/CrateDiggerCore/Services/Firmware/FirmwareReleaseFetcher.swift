@@ -15,15 +15,7 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
     private let session: URLSession
 
     public init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.httpCookieStorage = nil
-            configuration.urlCache = nil
-            configuration.waitsForConnectivity = false
-            self.session = URLSession(configuration: configuration)
-        }
+        self.session = session ?? URLSession(configuration: GitHubRules.configuration())
     }
 
     public func release(for source: FirmwareSource, target: String) async throws -> FirmwareRelease {
@@ -32,13 +24,14 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
         case .fixed(let tag): path = "releases/tags/\(tag)"
         case .newest: path = "releases/latest"
         }
-        guard let url = URL(string: "https://api.github.com/repos/\(source.repository)/\(path)") else {
-            throw FirmwareFetchError.unreadable
-        }
-        var request = Self.request(url)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (body, _) = try await answer(to: request, status: 200, cap: Self.answerCap, name: source.name)
+        let body = try await releaseAnswer(source.repository, path, name: source.name)
         return try FirmwareRelease.parse(body, source: source, target: target)
+    }
+
+    /// The theme zips of a theme repository's `latest` release.
+    public func themes(repository: String) async throws -> [FirmwareAsset] {
+        let body = try await releaseAnswer(repository, "releases/tags/latest", name: repository)
+        return try FirmwareAsset.themes(in: body, repository: repository)
     }
 
     public func archiveCRCs(of release: FirmwareRelease) async throws -> [String: UInt32] {
@@ -61,15 +54,22 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
         }
     }
 
+    private func releaseAnswer(_ repository: String, _ path: String, name: String) async throws -> Data {
+        guard let url = URL(string: "https://api.github.com/repos/\(repository)/\(path)") else {
+            throw FirmwareFetchError.unreadable
+        }
+        var request = GitHubRules.request(url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        return try await answer(to: request, status: 200, cap: Self.answerCap, name: name).0
+    }
+
     /// From `start` to the end of the file, and only if it is still that long.
     private func bytes(of release: FirmwareRelease, from start: Int) async throws -> Data {
         let url = release.assetURL
-        guard url.scheme == "https", ["api.github.com", "github.com"].contains(url.host?.lowercased()) else {
-            throw FirmwareFetchError.unreadable
-        }
+        guard GitHubRules.isGitHub(url) else { throw FirmwareFetchError.unreadable }
         // GitHub refuses "the last N bytes", so both ends are named.
         let range = "\(start)-\(release.size - 1)"
-        var request = Self.request(url)
+        var request = GitHubRules.request(url)
         request.setValue("bytes=\(range)", forHTTPHeaderField: "Range")
         let length = release.size - start
         let name = FirmwareCatalogue.source(id: release.sourceID)?.name ?? release.sourceID
@@ -80,13 +80,6 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
         return body
     }
 
-    private static func request(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.httpShouldHandleCookies = false
-        request.setValue(ReleaseProviderSupport.userAgent, forHTTPHeaderField: "User-Agent")
-        return request
-    }
-
     /// The body of the answer with the wanted status, never more than `cap`
     /// bytes of it. `name` is the source's, for the message.
     private func answer(to request: URLRequest, status: Int, cap: Int,
@@ -95,11 +88,8 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
             let (stream, response) = try await session.bytes(for: request, delegate: GitHubRedirects())
             defer { stream.task.cancel() }
             guard let response = response as? HTTPURLResponse else { throw FirmwareFetchError.unreadable }
-            switch response.statusCode {
-            case status: break
-            case 403, 429: throw FirmwareFetchError.limited
-            case 404: throw FirmwareFetchError.noRelease(name)
-            default: throw FirmwareFetchError.unreadable
+            guard response.statusCode == status else {
+                throw GitHubRules.refusal(status: response.statusCode, name: name)
             }
             var body: [UInt8] = []
             for try await byte in stream {
@@ -109,28 +99,71 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
             return (Data(body), response)
         } catch let error as FirmwareFetchError {
             throw error
-        } catch let error as URLError where error.code == .notConnectedToInternet || error.code == .dataNotAllowed {
-            throw FirmwareFetchError.offline
-        } catch where ReleaseProviderSupport.isCancellation(error) {
-            // Not a failed check: the caller stores nothing.
-            throw CancellationError()
-        } catch is URLError {
-            throw FirmwareFetchError.unreachable
         } catch {
-            throw FirmwareFetchError.unreadable
+            throw GitHubRules.failure(error)
         }
     }
 }
 
-/// Follows a redirect only to GitHub over HTTPS. Refused, the redirect itself
-/// is the answer, which is not one we accept.
+/// What every request to GitHub keeps to, a download's included.
+enum GitHubRules {
+    /// A session that keeps nothing and does not wait for a network.
+    static func configuration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.waitsForConnectivity = false
+        return configuration
+    }
+
+    /// `timeout` is how long the line may be silent, not how long it may take.
+    static func request(_ url: URL, timeout: TimeInterval = 15) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpShouldHandleCookies = false
+        request.setValue(ReleaseProviderSupport.userAgent, forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    /// An address the app may ask for: GitHub's own, over HTTPS. The address
+    /// of a file comes from an answer, so it is checked like anyone's.
+    static func isGitHub(_ url: URL) -> Bool {
+        url.scheme == "https" && ["api.github.com", "github.com"].contains(url.host?.lowercased())
+    }
+
+    /// A redirect may also lead to GitHub's file hosts. Refused (nil), the
+    /// redirect itself is the answer, which is not one we accept.
+    static func redirect(_ request: URLRequest) -> URLRequest? {
+        guard let url = request.url, isGitHub(url)
+                || (url.scheme == "https" && url.host?.lowercased().hasSuffix(".githubusercontent.com") == true)
+        else { return nil }
+        return request
+    }
+
+    /// Why an answer with the wrong status is not one.
+    static func refusal(status: Int, name: String) -> FirmwareFetchError {
+        switch status {
+        case 403, 429: return .limited
+        case 404: return .noRelease(name)
+        default: return .unreadable
+        }
+    }
+
+    /// The session's own errors in the app's words.
+    static func failure(_ error: Error) -> Error {
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet, .dataNotAllowed: return FirmwareFetchError.offline
+        // Not a failed check: the caller stores nothing.
+        case _ where ReleaseProviderSupport.isCancellation(error): return CancellationError()
+        case .some: return FirmwareFetchError.unreachable
+        case nil: return FirmwareFetchError.unreadable
+        }
+    }
+}
+
 private final class GitHubRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        guard let url = request.url, url.scheme == "https", let host = url.host?.lowercased(),
-              host == "api.github.com" || host == "github.com" || host.hasSuffix(".githubusercontent.com")
-        else { return nil }
-        return request
+        GitHubRules.redirect(request)
     }
 }
