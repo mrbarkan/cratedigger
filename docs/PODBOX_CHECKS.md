@@ -416,7 +416,8 @@ the cover, because it removes a track only while your library still has it.
 ### M16a. The way back from an iPod without a firmware folder
 
 **You did this by hand on 2026-12-24 and it passed.** The steps are here for
-another iPod.
+another iPod. **How to check it**, below the switch, has them too, with that
+iPod's own name filled in.
 
 **Gates:** Update, Switch To, Go Back and Put Back a Copy. The switch is
 **Verified on this iPod (M16a)** in Preferences ▸ Devices ▸ Firmware.

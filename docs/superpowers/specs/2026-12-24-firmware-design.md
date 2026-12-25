@@ -8,12 +8,22 @@ able to try different rockbox based firmwares easily from cratedigger".
 Third version, after two reviews and a rehearsal on the Mac with a copy of the
 owner's real folder. **Approved by the owner on 2026-12-24.** M16a passed the same
 day and changed how a switch is done ("Going back, switching, trying"). Branch `feat/firmware`, from
-`feat/podbox-sync`, which it needs. Step 2 below can ship by itself.
+`feat/podbox-sync`, which it needs.
+
+**Built on 2026-12-25: steps 1 to 3 below** (update check, Update, Go Back, Switch
+To between installs of one firmware, Remove, Put Back a Copy, and what is offered
+after a run that was cut off). Tested on a fake iPod and on a FAT image, cut off
+after every single step, and gone through on screen with a copy of the owner's
+folder and the real release of 2026-12-23. **Not yet run on an iPod: M16b, by the
+owner, comes before any release.** Not seen on screen: an iPod that really hangs,
+a Mac that really sleeps, a release that is replaced in the middle, the questions
+answered with Yes, Import Plays First. **Not built: step 4** (another firmware, a
+picked zip) and step 5.
 
 PodBox facts were read from its source at `a03f3dd4` and its release of
 2026-12-23, other projects from their release pages the same week, FAT facts
 from tests on a disk image. On the owner's iPod one folder was renamed away and
-back (M16a). **No install or change of firmware was tried on an iPod.** Calls the owner has not seen are marked
+back (M16a). Calls the owner has not seen are marked
 **(my call)**.
 
 Decided by the owner on 2026-12-24:
@@ -468,10 +478,10 @@ to SWITCHING the state is always "The firmware on IPOD has not changed."
 | Keeps changing | "Something else is writing to IPOD. Close it and try again." |
 | Unreadable file | Names it. "CrateDigger only updates after a complete copy." |
 | Unmount refused | "Another app is using IPOD. Close it and try again." |
-| No mount after | "Unplug the iPod and connect it again." |
+| No mount after our own unmount | "Unplug the iPod and connect it again." |
 | Check fails | "What was written does not match. Try another cable or port." |
 | iPod stops answering for 20 seconds | "The iPod stopped answering. Unplug it, hold Menu + Select until the logo shows, and connect it again." Never a wait without an end: the work runs off the main thread, and the sheet can be closed |
-| iPod gone | "Connect it again. CrateDigger will show what is left to do." |
+| iPod gone, or unmounted by anything else | "The iPod was disconnected. Connect it again. CrateDigger will show what is left to do." An open sheet does so by itself once the iPod is back; nothing starts without a press |
 
 ### What the rest of the app must notice
 

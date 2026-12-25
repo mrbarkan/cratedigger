@@ -100,8 +100,8 @@ public struct FirmwareFolderCheck: Sendable {
 - File dates are kept. Copy by chunks of 1 MB with `checkpoint()` between them, hash while reading, `fsync`, then read the copy back from disk past the cache (`F_NOCACHE`).
 - `DeviceFirmwareProbe.probe`: a receipt that counts sets the flavour to its source's; read only when `cratedigger.json` exists.
 
-- [ ] Tests: a tree of a `FakeIPod`; `._` left out, `.DS_Store` kept; a symlink and an unreadable folder throw with names; `hasSameListing` for a changed size, a changed date, another letter case, an added empty folder. Copy: byte for byte and dates; a source file that changes during the copy fails and leaves no named copy; cancel in the middle leaves none; a hand-made folder is neither listed nor removed; a `.part` with and without the marker; `problems` finds a changed, a missing and an extra file. `removable`: the first, the newest of each install still there, two newest besides, one in use. Folder check: each problem once; a receipt that agrees; package files changed by hand are named; a copy that differs in one library file is refused.
-- [ ] Implement, run the firmware and lint classes, commit.
+- [x] Tests: a tree of a `FakeIPod`; `._` left out, `.DS_Store` kept; a symlink and an unreadable folder throw with names; `hasSameListing` for a changed size, a changed date, another letter case, an added empty folder. Copy: byte for byte and dates; a source file that changes during the copy fails and leaves no named copy; cancel in the middle leaves none; a hand-made folder is neither listed nor removed; a `.part` with and without the marker; `problems` finds a changed, a missing and an extra file. `removable`: the first, the newest of each install still there, two newest besides, one in use. Folder check: each problem once; a receipt that agrees; package files changed by hand are named; a copy that differs in one library file is refused.
+- [x] Implement, run the firmware and lint classes, commit.
 
 ### Task 2: What the new folder will hold
 
@@ -134,8 +134,8 @@ Rules, in this order. (1) Every old file, except `codecs/`, `tools/`, `cratedigg
 Then: every old path that a line of the active settings or of the active theme's `.cfg` names (`/.rockbox/…`) and the old folder had must be in the plan, else `FirmwarePlanError.themeFileLost(path)`.
 Changed defaults: only for an old build whose day is known and earlier than `before`; for each of `config.cfg` and `config.cfg.new` that exists and does not name the setting, the line `<setting>: <old value>` is added at the end (a final newline is added first when missing; CRLF files get CRLF). Everything before it stays byte for byte.
 
-- [ ] Tests: each rule; the spec's "What comes along" table line by line; the owner's case (a small folder of the shape of theirs, with EQ presets, sound profiles, a separately installed theme, `Themes/Jive.CFG` in another case, a cut-off save); a property test over 300 generated folders and packages with a fixed seed: no owner file lost, no owner file's bytes changed, no path twice by key, none that is absolute or has `..`; defaults for builds of 28 Nov, 29 Nov, 30 Nov, 1 Dec and an unknown day; no `config.cfg` → none is made. When `CRATEDIGGER_FIRMWARE_REHEARSAL=<old folder>:<package zip>` is set, the same check runs on those (read only) and prints the counts; skipped otherwise.
-- [ ] Implement, run, run the rehearsal on `Application Support/CrateDigger/Firmware/IPOD PodBox 2026-11-13/.rockbox` with `fwzip/rockbox-ipodvideo-5g.zip`, commit.
+- [x] Tests: each rule; the spec's "What comes along" table line by line; the owner's case (a small folder of the shape of theirs, with EQ presets, sound profiles, a separately installed theme, `Themes/Jive.CFG` in another case, a cut-off save); a property test over 300 generated folders and packages with a fixed seed: no owner file lost, no owner file's bytes changed, no path twice by key, none that is absolute or has `..`; defaults for builds of 28 Nov, 29 Nov, 30 Nov, 1 Dec and an unknown day; no `config.cfg` → none is made. When `CRATEDIGGER_FIRMWARE_REHEARSAL=<old folder>:<package zip>` is set, the same check runs on those (read only) and prints the counts; skipped otherwise.
+- [x] Implement, run, run the rehearsal on `Application Support/CrateDigger/Firmware/IPOD PodBox 2026-11-13/.rockbox` with `fwzip/rockbox-ipodvideo-5g.zip`, commit.
 
 ### Task 3: Downloading a package and a theme
 
@@ -155,8 +155,8 @@ public enum FirmwareDownloadError { case damaged /* "The download is damaged or 
 ```
 - `URLSession` download task to a file, 30 s without a byte is a failure, whole-file cap 150 MB, HTTPS and GitHub hosts only, redirects included. A release without a published SHA-256 is refused (`noDigest`: "PodBox published no checksum for this file, so CrateDigger cannot prove the download."). The file is kept as `<sha256>.zip` in `into`; one that is there already and hashes right is used without a download.
 
-- [ ] Tests with a stub `URLProtocol`: a good file; wrong hash then a changed release → the new one; wrong hash twice → `damaged` and no file left; too large by header and by body; a foreign redirect; cancel leaves nothing; the cached file; the theme listing without `all-themes.zip`.
-- [ ] Implement, run, commit.
+- [x] Tests with a stub `URLProtocol`: a good file; wrong hash then a changed release → the new one; wrong hash twice → `damaged` and no file left; too large by header and by body; a foreign redirect; cancel leaves nothing; the cached file; the theme listing without `all-themes.zip`.
+- [x] Implement, run, commit.
 
 ### Task 4: Unmount, mount and the disk check
 
@@ -181,9 +181,9 @@ public final class MountedFirmwareVolume: FirmwareVolume { public init(volumeRoo
 - `checkDisk` runs `/usr/sbin/diskutil verifyVolume`, at most 10 minutes, then kills only that process. Lost clusters and a wrong `..` entry are `harmless`, any other fault `faulty`, a volume in use `inUse`, text we do not know with a non-zero exit `faulty`. Afterwards the volume must be mounted again; if not, one mount is tried.
 - Every other call gives up after 20 s with `noAnswer`.
 
-- [ ] Find the real texts first: damage throwaway FAT images (a lost chain, a wrong `..`, a cross link, a bad free count, a file longer than its chain), run `diskutil verifyVolume`, and keep its output as fixtures. An image is made and detached by the test script only; check `mount` afterwards.
-- [ ] Tests: verdicts from the fixtures; on the sandbox: remount returns to the same place, refuses while a file is open, `root()` when another volume has the old path; UUID mismatch.
-- [ ] Implement, run with and without the sandbox, commit.
+- [x] Find the real texts first: damage throwaway FAT images (a lost chain, a wrong `..`, a cross link, a bad free count, a file longer than its chain), run `diskutil verifyVolume`, and keep its output as fixtures. An image is made and detached by the test script only; check `mount` afterwards.
+- [x] Tests: verdicts from the fixtures; on the sandbox: remount returns to the same place, refuses while a file is open, `root()` when another volume has the old path; UUID mismatch.
+- [x] Implement, run with and without the sandbox, commit.
 
 ### Task 5: The installer
 
@@ -235,9 +235,9 @@ Decisions:
 - After a run with a proven copy, `removable(…)` copies go. `report.removable`: installs CrateDigger made of the same source, older than the one just parked.
 - Core logs phase, counts and results; paths private.
 
-- [ ] Tests on a `FakeIPod` with a fake volume: a full update equals the plan, the old folder is byte for byte the parked one, and everything outside root `.rockbox*` is untouched; the receipt counts; Go Back restores exactly and offers forward again; Put Back with, without and with a damaged live folder. **Cut-off test:** record all steps of an update, a switch and a put-back; for each step n throw there (once as an error, once as "the iPod is gone": every later call fails too), then `look` + `decide`, press each offer, and the live folder must be a complete install and no owner file lost. Second rename fails; undo fails; record cannot be written; live changed once, twice; name taken; empty folder at the name; no room on either side; another volume at the path before the swap; `stop()` before, during and after `beginSwitching`; a stopped token's run that wakes up does nothing; two Macs (no record); interrupted removal. `decide`: every row of the spec's table.
-- [ ] The same update, switch, put-back and 12 cut-offs spread over the run on the FAT image with `MountedFirmwareVolume`, with a disk check at the end that is clean or harmless.
-- [ ] Mutation check by hand: remove the listing comparison, the free-name check, the undo and the `beginSwitching` guard one at a time; a test must fail each time. Say so in the report, commit.
+- [x] Tests on a `FakeIPod` with a fake volume: a full update equals the plan, the old folder is byte for byte the parked one, and everything outside root `.rockbox*` is untouched; the receipt counts; Go Back restores exactly and offers forward again; Put Back with, without and with a damaged live folder. **Cut-off test:** record all steps of an update, a switch and a put-back; for each step n throw there (once as an error, once as "the iPod is gone": every later call fails too), then `look` + `decide`, press each offer, and the live folder must be a complete install and no owner file lost. Second rename fails; undo fails; record cannot be written; live changed once, twice; name taken; empty folder at the name; no room on either side; another volume at the path before the swap; `stop()` before, during and after `beginSwitching`; a stopped token's run that wakes up does nothing; two Macs (no record); interrupted removal. `decide`: every row of the spec's table.
+- [x] The same update, switch, put-back and 12 cut-offs spread over the run on the FAT image with `MountedFirmwareVolume`, with a disk check at the end that is clean or harmless.
+- [x] Mutation check by hand: remove the listing comparison, the free-name check, the undo and the `beginSwitching` guard one at a time; a test must fail each time. Say so in the report, commit.
 
 ### Task 6: The app
 
@@ -254,14 +254,14 @@ Decisions:
 - End texts from the spec, with an **Eject** button, and **Remove Older Ones…** when the report has some.
 - `CRATEDIGGER_PODBOX_UI` accepts an install on its image; nothing else changes about that hook.
 
-- [ ] Core tests for all new texts and for which buttons show (a pure `FirmwareActions.available(state:record:copies:passed:)`).
-- [ ] Implement; build; run the app and Core suites.
-- [ ] Commit.
+- [x] Core tests for all new texts and for which buttons show (a pure `FirmwareActions.available(state:record:copies:passed:)`).
+- [x] Implement; build; run the app and Core suites.
+- [x] Commit.
 
 ### Task 7: Review and a run on screen
 
-- [ ] Three reviewers with different eyes: the iPod's safety (F1 to F12, each traced to code and test), the owner's data and the plan rules, the app's wiring (busy, quit, sleep, a hung run, two iPods). One adversary who writes failing tests against them. One fixer; then the full suites.
-- [ ] On screen, with a renamed binary under `sandbox-exec` that denies `/Volumes/IPOD`, a 1 GB FAT image made from the owner's copied folder and the real GitHub release: update, cancel in PREPARING, update again, quit in PREPARING, Go Back, Switch forward, Put Back a Copy, pull the image in PREPARING and in CHECKING. Compare folders by hash after each. Captures in light and dark.
+- [x] Three reviewers with different eyes: the iPod's safety (F1 to F12, each traced to code and test), the owner's data and the plan rules, the app's wiring (busy, quit, sleep, a hung run, two iPods). One adversary who writes failing tests against them. One fixer; then the full suites.
+- [x] On screen, with a renamed binary under `sandbox-exec` that denies `/Volumes/IPOD`, a 1 GB FAT image made from the owner's copied folder and the real GitHub release: update, cancel in PREPARING, update again, quit in PREPARING, Go Back, Switch forward, Put Back a Copy, pull the image in PREPARING and in CHECKING. Compare folders by hash after each. Captures in light and dark.
 - [ ] Report to the owner. M16b is theirs, on the real iPod, with a fresh copy first.
 
 ## Left for the next plan
