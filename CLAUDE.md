@@ -134,7 +134,7 @@ main.swift  →  AppDelegate  →  MainWindowController  →  CarbonHostingContr
 
 `Sources/CrateDiggerApp/UI/Carbon/Library/LibraryViewModel.swift` is a single `@MainActor ObservableObject` that owns **all** app state, **all** services, and **most** behavior. Almost every SwiftUI view binds to it via `@EnvironmentObject`. **When fixing app behavior, start here** — this is where the wiring lives.
 
-Behavior is split across **49 `LibraryViewModel+*.swift` extensions in three
+Behavior is split across **50 `LibraryViewModel+*.swift` extensions in three
 folders** (don't assume they are all beside the main file):
 
 - `UI/Carbon/Library/` — `+ArrowNav`, `+ArtistPageFixture` (DEBUG), `+ArtistProfiles`, `+Assistant`, `+BatchArtwork`,
@@ -145,7 +145,7 @@ folders** (don't assume they are all beside the main file):
   `+Search`, `+Sleep`, `+SmartCrateFixture` (DEBUG), `+SmartCrates`, `+Stats`, `+StreamDownload`, `+TrackActions`,
   `+Versions`, `+Widget`
 - `UI/Conversion/` — `+Conversion`
-- `UI/ExternalDevices/` — `+ArtistPictures`, `+DeviceKeep`, `+DevicePlaylists`, `+DevicePlays`, `+DeviceRecords`, `+DeviceReview`, `+DeviceSync`, `+ExternalDeviceTransfer`, `+Firmware`, `+FirmwareInstall`, `+PodBox`
+- `UI/ExternalDevices/` — `+ArtistPictures`, `+DeviceKeep`, `+DevicePlaylists`, `+DevicePlays`, `+DeviceRecords`, `+DeviceReview`, `+DeviceSync`, `+ExternalDeviceTransfer`, `+Firmware`, `+FirmwareInstall`, `+FirmwareRestart`, `+PodBox`
 
 `find Sources -name "LibraryViewModel+*.swift"` is the reliable way to see them all.
 
@@ -332,16 +332,17 @@ PodBox is a Rockbox firmware for iPods that keeps its own library from the files
 
 ### Firmware
 
-Core's `Services/Firmware/` knows the firmwares (`FirmwareCatalogue`), lists the `.rockbox*` folders of an iPod (`FirmwareInstallFinder`), decides whether a newer release exists (`FirmwareUpdateCheck`) and installs (`FirmwareInstaller`). The app is `LibraryViewModel+Firmware` (what is there, and the daily check), `+FirmwareInstall` (a run) and `FirmwareSheetController`; the buttons are in Preferences ▸ Devices ▸ Firmware. Design: `docs/superpowers/specs/2026-12-24-firmware-design.md`.
+Core's `Services/Firmware/` knows the firmwares (`FirmwareCatalogue`), lists the `.rockbox*` folders of an iPod (`FirmwareInstallFinder`), decides whether a newer release exists (`FirmwareUpdateCheck`) and installs (`FirmwareInstaller`). The app is `LibraryViewModel+Firmware` (what is there, and the daily check), `+FirmwareInstall` (a run), `+FirmwareRestart` (the restart between the halves of a switch) and `FirmwareSheetController`; the buttons are in Preferences ▸ Devices ▸ Firmware. Design: `docs/superpowers/specs/2026-12-24-firmware-design.md`.
 
 - **The check only reads.** Only proof says "up to date", a check that failed says "Could not check", and an iPod that went during a check stores nothing. It needs a volume UUID match, a known source with a file for the model and an idle device. The app's own reads are quiet ones (`quietDeviceRead`): they never make the device busy, and Eject and an installer run stop them.
 - **`FirmwareInstaller` is the only code that writes, renames or removes a firmware folder.** It builds beside the live folder, reads it back after a new mount, and then switches with two renames; nothing is ever written into the live folder. Only a press in the sheet starts it, never a mount, and never before **Verified on this iPod (M16a)** is on in the saved profile. No code ticks that, except `FirmwareScenario` (DEBUG) for its own disk image. Removing a parked folder and finishing a run that was cut off do not wait for it: they are how an iPod gets well again.
 - **What shows, what it says and what a stop does is Core's**: `FirmwareActions` (buttons, and why one is off), `FirmwareRunFlow` (stages; Cancel, Quit, sleep, an iPod that hangs), `FirmwareFinishStep` (after a run that was cut off), `FirmwareSheetText`. Change them there, with a test.
 - **A run has the iPod alone, and so has an iPod that has not answered since.** `iPodHeldByFirmware` is that iPod: during a run, and after it (or after Close on one that hangs) until the iPod has answered on a thread that can be left behind, or was unplugged. Most looking is on the main thread, where a hanging iPod would stop the whole app. It joins `isDeviceBusy`; `refreshDevices`, `refreshCDs`, `refreshDeviceFirmware` and `refreshFirmware` return at once and are run when it is let go; playback from the iPod stops and lets go of the file (`PlaybackEngineProtocol.unload`). **A new reader of a device** asks `iPodHeldByFirmware` and goes through `quietDeviceRead`, or the installer's unmount is refused; **a new writer of the files of a track** starts with `refuseDuringFirmwareRun`, and a run waits for those under way (`isBusyForFirmware`). Each run has its own `FirmwareRunToken`, `MountedFirmwareVolume` and installer, on a thread of its own that can be left behind when the iPod hangs; until that thread has ended no other run starts.
+- **A switch to another firmware is two runs with a restart between them**: `prepareSwitch` does everything long while the present one runs, `finishSwitch` only compares lists and renames, in Apple's disk mode. `FirmwareDiskModeWait` (Core) decides when Continue may be pressed: the iPod left the USB bus after the eject and came back as a new connection without a firmware's name. `firmwareRestart` holds the iPod for that time like a run does; it is found by its volume UUID, since it may be mounted elsewhere. In disk mode a long read made it hang, so `isInDiskMode(_:)` keeps the app's own long reads off it until it was restarted once more: **a new long read of a device** asks that too.
 - **After every run, mount and wake it looks again** (`FirmwareSituation`). A look that fails is "could not look", never "no firmware". A sheet that asks for the iPod again follows that look (`FirmwareSheetModel.looked`) and starts nothing by itself.
 - **The Mac's folders come from `FirmwareFolders.current` only** (copies, downloads, notes of runs). With `CRATEDIGGER_CRATES_DIR` set they are inside that folder. Some copies are of builds that cannot be downloaded again: never point a test at the real ones. A test helper that makes a folder hands it to `TestFolders.removeAfterTest`: XCTest never lets go of a test case, so a `deinit` alone left 22 GB behind.
 - Release notes, theme names and file names are other people's text: `Text(verbatim:)`.
-- DEBUG `CRATEDIGGER_FIRMWARE_UI=<steps>`, with `CRATEDIGGER_PODBOX_UI`, presses the sheet's buttons and logs each state (`FirmwareScenario`). It needs a renamed copy of the app and an image made with `scripts/fat-sandbox.sh up <dir> 500 browse`.
+- DEBUG `CRATEDIGGER_FIRMWARE_UI=<steps>`, with `CRATEDIGGER_PODBOX_UI`, presses the sheet's buttons and logs each state (`FirmwareScenario`). It needs a renamed copy of the app and an image made with `scripts/fat-sandbox.sh up <dir> 500 browse` (1500 to add another firmware). The image hangs on no USB device, so the script tells what its USB name is (`back <usb name>`).
 
 ### Artist profiles
 

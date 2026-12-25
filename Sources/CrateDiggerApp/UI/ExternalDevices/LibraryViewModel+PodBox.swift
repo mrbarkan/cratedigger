@@ -454,6 +454,9 @@ extension LibraryViewModel {
     /// as the disk takes, so never on the main thread.
     nonisolated static func unmountAndEject(_ volume: URL) -> String? {
         do {
+            // A URL remembers the mount it was made for. After a firmware run,
+            // which mounts the iPod anew, the old one is "no such volume".
+            let volume = URL(fileURLWithPath: volume.path, isDirectory: true)
             try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
             return nil
         } catch {
