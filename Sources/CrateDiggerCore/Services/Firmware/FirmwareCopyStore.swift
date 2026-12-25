@@ -117,11 +117,29 @@ public final class FirmwareCopyStore: Sendable {
     public func makeCopy(of folder: URL, about: FirmwareCopy.About, now: Date = Date(),
                          progress: (Int64, Int64) -> Void,
                          checkpoint: () throws -> Void) throws -> FirmwareCopy {
+        try makeCopy(of: folder, about: about, startingFrom: nil, now: now, progress: progress,
+                     checkpoint: checkpoint)
+    }
+
+    private func makeCopy(of folder: URL, about: FirmwareCopy.About, startingFrom old: (copy: FirmwareCopy, limit: Int64)?,
+                          now: Date, progress: (Int64, Int64) -> Void,
+                          checkpoint: () throws -> Void) throws -> FirmwareCopy {
         try makeFolder(root)
         removeUnfinished()
         try checkpoint()
         let isFirst = copies(volumeUUID: about.volumeUUID).isEmpty
         let listed = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
+        // By the exact bytes of the names: a key can stand for two.
+        let had = Dictionary((old?.copy.info.tree.files ?? []).map { (Data($0.path.utf8), $0) }) { first, _ in first }
+        /// The hash of a file that is still the one in the old copy.
+        func knownHash(_ file: FirmwareTree.File) -> String? {
+            guard let before = had[Data(file.path.utf8)], before.size == file.size, before.modified == file.modified
+            else { return nil }
+            return before.sha256
+        }
+        if let old, listed.files.reduce(0, { $0 + (knownHash($1) == nil ? $1.size : 0) }) > old.limit {
+            throw FirmwareInstallError.changedTooMuch(device: about.deviceName)
+        }
         let name = freeName(about, now: now)
         let part = root.appendingPathComponent("\(name).\(Self.unfinished)", isDirectory: true)
         do {
@@ -139,7 +157,7 @@ public final class FirmwareCopyStore: Sendable {
                 progress(done, listed.bytes * 2)
             }
             var files = listed.files
-            for index in files.indices {
+            for index in files.indices where knownHash(files[index]) == nil {
                 let file = files[index]
                 files[index].sha256 = try copy(file, from: folder, to: target, device: about.deviceName,
                                                checkpoint: checkpoint, piece: count)
@@ -147,6 +165,12 @@ public final class FirmwareCopyStore: Sendable {
             // What was written to the iPod meanwhile may be in neither.
             let after = try FirmwareTree.read(folder: folder, isCancelled: { (try? checkpoint()) == nil })
             guard listed.hasSameListing(as: after) else { throw FirmwareCopyError.changed(device: about.deviceName) }
+            // The Mac's own part last, so that the iPod is not kept waiting.
+            for index in files.indices {
+                guard let old, let hash = knownHash(files[index]) else { continue }
+                try takeOver(files[index], hash: hash, from: old.copy, to: target, checkpoint: checkpoint, piece: count)
+                files[index].sha256 = hash
+            }
 
             let tree = FirmwareTree(files: files, folders: listed.folders)
             let image = tree.files.first { FirmwareTree.key($0.path) == FirmwareTree.image }
@@ -164,6 +188,21 @@ public final class FirmwareCopyStore: Sendable {
             try? discard(part)
             throw error
         }
+    }
+
+    /// A new copy of `folder`, which `copy` was made of: only the files whose
+    /// name, size or date is another one are read from it, at most `limit`
+    /// bytes, and all others are taken from `copy` and compared with its list.
+    /// It is proven as any other. `copy` stays, also after it. This is for
+    /// Apple's disk mode, which cannot be trusted with reading a whole folder.
+    func refreshed(_ copy: FirmwareCopy, from folder: URL, limit: Int64, now: Date = Date(),
+                   progress: (Int64, Int64) -> Void, checkpoint: () throws -> Void) throws -> FirmwareCopy {
+        let info = copy.info
+        let about = FirmwareCopy.About(
+            volumeUUID: info.volumeUUID, deviceName: info.deviceName, title: info.title, sourceID: info.sourceID,
+            build: info.build, buildDay: info.buildDay, installID: info.installID)
+        return try makeCopy(of: folder, about: about, startingFrom: (copy, limit), now: now, progress: progress,
+                            checkpoint: checkpoint)
     }
 
     /// Notes, before it is done, that the folder `copy` was made of is parked
@@ -307,6 +346,21 @@ public final class FirmwareCopyStore: Sendable {
         guard back.sha256 == source.sha256 else { throw FirmwareCopyError.mismatch([file.path]) }
         try FileManager.default.setAttributes([.modificationDate: file.modified], ofItemAtPath: target.path)
         return source.sha256
+    }
+
+    /// One file of an older copy, which has to be what that copy's list says.
+    private func takeOver(_ file: FirmwareTree.File, hash: String, from old: FirmwareCopy, to copyFolder: URL,
+                          checkpoint: () throws -> Void, piece: (Data) -> Void) throws {
+        let damaged = FirmwareCopyError.mismatch([file.path])
+        do {
+            let found = try copy(file, from: old.firmwareFolder, to: copyFolder, device: old.info.deviceName,
+                                 checkpoint: checkpoint, piece: piece)
+            guard found == hash else { throw damaged }
+        } catch FirmwareCopyError.changed { // another size
+            throw damaged
+        } catch let error as DeviceFileIOError where error.code == ENOENT {
+            throw damaged
+        }
     }
 
     /// Unfinished copies of ours that an earlier run left.

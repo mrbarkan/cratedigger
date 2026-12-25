@@ -171,6 +171,12 @@ final class FirmwareRunTests: XCTestCase {
             (.unproven(".rockbox-cd-podbox-20261113"),
              "This Mac has no copy of .rockbox-cd-podbox-20261113 to compare it with. It looks complete, but that "
              + "cannot be proven. Switch to it only if you want to try it all the same."),
+            (.alreadyThere(".rockbox-cd-rockpod-20260801"),
+             "This firmware is on the iPod already, in .rockbox-cd-rockpod-20260801. Switch to that one, or remove it "
+             + "first to put it there anew."),
+            (.changedTooMuch(device: "IPOD"),
+             "IPOD wrote too much since its firmware was copied to this Mac. Restart it, connect it again and start "
+             + "the switch from its beginning."),
             (.otherFirmware, "CrateDigger cannot switch to another firmware yet."),
         ]
         for (error, text) in expected { XCTAssertEqual(error.localizedDescription, text) }

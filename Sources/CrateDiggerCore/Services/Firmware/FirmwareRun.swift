@@ -233,6 +233,11 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
     case copyCannotStart
     case writtenWrongly
     case noRecord(String)
+    /// This very package is on the iPod, parked in this folder.
+    case alreadyThere(String)
+    /// More was written to the live folder since it was copied than may be
+    /// read in Apple's disk mode.
+    case changedTooMuch(device: String)
     /// The new folder could not be given its name, nor the old one its own
     /// back. After every error but this one and `unconfirmed`, the firmware on
     /// the iPod has not changed.
@@ -285,6 +290,12 @@ public enum FirmwareInstallError: Error, Equatable, LocalizedError {
             return "What was written does not match. Try another cable or port."
         case .noRecord(let reason):
             return "CrateDigger could not note on this Mac what it was about to do. \(reason)"
+        case .alreadyThere(let name):
+            return "This firmware is on the iPod already, in \(name). Switch to that one, "
+                + "or remove it first to put it there anew."
+        case .changedTooMuch(let device):
+            return "\(device) wrote too much since its firmware was copied to this Mac. "
+                + "Restart it, connect it again and start the switch from its beginning."
         case .withoutFirmware(let device):
             return "\(device) has no firmware in place now. Leave it connected, or connect it again. "
                 + "CrateDigger will show what is left to do."

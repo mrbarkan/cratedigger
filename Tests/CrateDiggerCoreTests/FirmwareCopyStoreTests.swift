@@ -342,6 +342,139 @@ final class FirmwareCopyStoreTests: XCTestCase {
         XCTAssertEqual(store.problems(in: copy), [".rockbox"])
     }
 
+    // MARK: A copy made of an older one
+
+    private func lock(_ paths: [String], _ mode: Int = 0) throws {
+        for path in paths {
+            try FileManager.default.setAttributes([.posixPermissions: mode],
+                                                  ofItemAtPath: live.appendingPathComponent(path).path)
+        }
+    }
+
+    /// As the store reads it from the disk, dates and all.
+    private func madeAndUsed() throws -> FirmwareCopy {
+        try ipod.addFile(".rockbox/docs/old.txt", Data("old".utf8))
+        try ipod.addFile(".rockbox/notes/b.txt", Data("b".utf8))
+        try make()
+        return try XCTUnwrap(store.copies(volumeUUID: "UUID-1").first)
+    }
+
+    /// The old copy is as it was and nothing else is in the store.
+    private func assertOnlyTheOldOne(_ copy: FirmwareCopy, line: UInt = #line) {
+        XCTAssertEqual(namesInStore(), [copy.folder.lastPathComponent], line: line)
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [copy], line: line)
+        XCTAssertNil(store.problems(in: copy), line: line)
+    }
+
+    private func refresh(_ copy: FirmwareCopy, limit: Int64 = 1000,
+                         checkpoint: () throws -> Void = {}) throws -> FirmwareCopy {
+        try store.refreshed(copy, from: live, limit: limit, now: noon.addingTimeInterval(60),
+                            progress: { _, _ in }, checkpoint: checkpoint)
+    }
+
+    func testARefreshedCopyReadsOnlyWhatDiffers() throws {
+        let old = try madeAndUsed()
+        try store.note(parkedAs: ".rockbox-cd-podbox-20261113", of: old, volumeUUID: "UUID-1")
+        let noted = try XCTUnwrap(store.copies(volumeUUID: "UUID-1").first)
+        try ipod.addFile(".rockbox/library/user/plays.dat", Data("PLYS, one more".utf8))
+        try ipod.addFile(".rockbox/library/user/new/list.dat", Data("new".utf8))
+        try FileManager.default.removeItem(at: live.appendingPathComponent("docs"))
+        try FileManager.default.moveItem(at: live.appendingPathComponent("notes/b.txt"),
+                                         to: live.appendingPathComponent("notes/B.txt"))
+        let same = old.info.tree.files.map(\.path)
+            .filter { !["library/user/plays.dat", "docs/old.txt", "notes/b.txt"].contains($0) }
+        XCTAssertTrue(same.contains("rockbox.ipod"))
+        try lock(same) // reading one of them would fail
+
+        let new = try refresh(noted)
+
+        try lock(same, 0o644)
+        let now = try FirmwareTree.read(folder: live)
+        XCTAssertTrue(new.info.tree.hasSameListing(as: now))
+        XCTAssertEqual(try now.hashed(folder: live, checkpoint: {}).differences(from: new.info.tree), [])
+        XCTAssertNil(store.problems(in: new))
+        for file in new.info.tree.files {
+            XCTAssertEqual(try Data(contentsOf: new.firmwareFolder.appendingPathComponent(file.path)),
+                           try Data(contentsOf: live.appendingPathComponent(file.path)), file.path)
+        }
+        XCTAssertEqual(new.install, noted.install)
+        XCTAssertEqual([new.info.title, new.info.sourceID, new.info.build, new.info.buildDay, new.info.deviceName],
+                       [old.info.title, old.info.sourceID, old.info.build, old.info.buildDay, old.info.deviceName])
+        XCTAssertFalse(new.info.isFirst)
+        XCTAssertNil(new.info.parkedAs)
+        XCTAssertEqual(store.copies(volumeUUID: "UUID-1"), [new, noted], "the old one is not removed here")
+        XCTAssertNil(store.problems(in: noted))
+    }
+
+    /// What is over it is not even begun with.
+    func testARefreshOverTheLimitIsRefused() throws {
+        let old = try madeAndUsed()
+        try ipod.addFile(".rockbox/library/user/plays.dat", Data(count: 60))
+        try ipod.addFile(".rockbox/library/user/more.dat", Data(count: 41))
+        XCTAssertNoThrow(try store.remove(refresh(old, limit: 101)))
+        try lock(["library/user/plays.dat", "library/user/more.dat"])
+        XCTAssertThrowsError(try refresh(old, limit: 100)) {
+            XCTAssertEqual($0 as? FirmwareInstallError, .changedTooMuch(device: "IPOD"))
+        }
+        assertOnlyTheOldOne(old)
+    }
+
+    func testAFileThatChangesDuringTheRefreshLeavesTheOldCopy() throws {
+        let old = try madeAndUsed()
+        try ipod.addFile(".rockbox/library/user/plays.dat", Data("PLYS, one more".utf8))
+        // While it is read: its listing is another one afterwards.
+        var isWritten = false
+        XCTAssertThrowsError(try refresh(old) {
+            guard !isWritten, isBeingCopied("library/user/plays.dat") else { return }
+            try ipod.addFile(".rockbox/library/user/plays.dat", Data("PLYS, and another".utf8))
+            isWritten = true
+        }) { XCTAssertEqual($0 as? FirmwareCopyError, .changed(device: "IPOD")) }
+        XCTAssertTrue(isWritten)
+        assertOnlyTheOldOne(old)
+        // One that did not differ before is seen as well.
+        isWritten = false
+        XCTAssertThrowsError(try refresh(old) {
+            guard !isWritten, isBeingCopied("library/user/plays.dat") else { return }
+            try ipod.addFile(".rockbox/config.cfg", Data("volume: -30\n".utf8))
+            isWritten = true
+        }) { XCTAssertEqual($0 as? FirmwareCopyError, .changed(device: "IPOD")) }
+        assertOnlyTheOldOne(old)
+    }
+
+    /// It would hand its damage on as proven.
+    func testADamagedCopyIsNotRefreshed() throws {
+        let old = try madeAndUsed()
+        let file = old.firmwareFolder.appendingPathComponent("config.cfg")
+        let good = try Data(contentsOf: file)
+        for bad in [Data("volume: -99\n".utf8), Data("volume".utf8), nil] {
+            if let bad { try bad.write(to: file) } else { try FileManager.default.removeItem(at: file) }
+            XCTAssertThrowsError(try refresh(old)) {
+                XCTAssertEqual($0 as? FirmwareCopyError, .mismatch(["config.cfg"]), "\($0)")
+            }
+            XCTAssertEqual(namesInStore(), [old.folder.lastPathComponent])
+            try good.write(to: file)
+        }
+        assertOnlyTheOldOne(old)
+    }
+
+    func testARefreshThatFailsLeavesTheOldCopy() throws {
+        let old = try madeAndUsed()
+        try ipod.addFile(".rockbox/library/user/plays.dat", Data("PLYS, one more".utf8))
+        var asked = 0
+        _ = try store.remove(refresh(old) { asked += 1 })
+        for stop in 1...asked { // at every point of it
+            var count = 0
+            XCTAssertThrowsError(try refresh(old) {
+                count += 1
+                if count >= stop { throw CancellationError() }
+            }) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+            assertOnlyTheOldOne(old)
+        }
+        try lock(["library/user/plays.dat"])
+        XCTAssertThrowsError(try refresh(old))
+        assertOnlyTheOldOne(old)
+    }
+
     private func copy(_ name: String, day: Int, image: String, install: UUID? = nil, volume: String = "UUID-1",
                       isFirst: Bool = false, parkedAs: String? = nil) -> FirmwareCopy {
         var info = FirmwareCopy.Info(
