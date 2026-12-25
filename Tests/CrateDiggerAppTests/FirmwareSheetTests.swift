@@ -106,7 +106,7 @@ final class FirmwareSheetTests: XCTestCase {
                               ("3 ejecting", try inDiskMode()), ("4 waiting", try inDiskMode { $0.ejected() }),
                               ("5 podbox again", try inDiskMode { $0.ejected(); $0.see(nil); $0.see(self.podBox(2)) }),
                               ("6 not ejected", try inDiskMode { $0.ejectFailed("It is in use.") }),
-                              ("7 ready", try inDiskMode(change: ready))] { all.append((name, sheet)) }
+                              ("7 ready", try inDiskMode(change: ready)), ("9 unsure", try unsure())] { all.append((name, sheet)) }
         let refused = flow(.prepareSwitch(parked)) {
             $0.end(.success(.prepared([])), on: "IPOD", before: nil)
             $0.refuse("Another job is still running. Try again once it has finished.")
@@ -163,6 +163,16 @@ final class FirmwareSheetTests: XCTestCase {
         let sheet = try sheet(.switchTo(parked))
         sheet.debugShow(flow(.prepareSwitch(parked)) { $0.end(.success(.prepared([])), on: "IPOD", before: nil) },
                         wait: wait(change))
+        return sheet
+    }
+
+    /// A firmware that gives Apple's name was in use before the eject.
+    private func unsure() throws -> FirmwareSheetModel {
+        let sheet = try inDiskMode()
+        sheet.waits(FirmwareDiskModeWait(before: FirmwareUSBSighting(device: 1, product: "iPod", vendor: "Apple")))
+        sheet.ejected(nil)
+        sheet.sees(nil)
+        sheet.sees(FirmwareUSBSighting(device: 2, product: "iPod", vendor: "Apple"))
         return sheet
     }
 
@@ -434,6 +444,17 @@ final class FirmwareSheetTests: XCTestCase {
             _ = try press("\u{1b}", code: 53, in: window)
             XCTAssertTrue(isClosed, "\(isReady)")
         }
+    }
+
+    /// Return is Eject Again there, and only the owner's word goes on.
+    func testReturnDoesNotSayThatRockWheelDidNotStart() throws {
+        let sheet = try unsure()
+        let window = host(sheet, theme: .linen)
+        defer { window.close() }
+        _ = try press("\r", code: 36, in: window)
+        XCTAssertEqual(sheet.wait?.step, .unsure)
+        sheet.press(FirmwareSheetText.DiskMode.Press.didNotStart)
+        XCTAssertEqual(sheet.wait?.canContinue, true)
     }
 
     func testTheWaitGoesByWhatIsSeen() throws {

@@ -366,11 +366,14 @@ final class FirmwareSheetModel: ObservableObject {
 
     private func start(_ job: FirmwareJob) { library?.startFirmwareRun(job, for: self) }
 
-    /// Continue, or Eject Again, between the halves of a switch.
+    /// The buttons between the halves of a switch.
     func press(_ press: FirmwareSheetText.DiskMode.Press) {
         guard case .diskMode = flow.stage else { return }
         switch press {
         case .goOn: library?.goOnInDiskMode(self)
+        case .didNotStart:
+            wait?.confirm()
+            library?.goOnInDiskMode(self)
         case .ejectAgain: library?.ejectAgainForDiskMode(self)
         }
     }
@@ -557,7 +560,7 @@ struct FirmwareSheetView: View {
     }
 
     private var diskModeWords: FirmwareSheetText.DiskMode {
-        FirmwareSheetText.diskMode(sheet.wait?.step ?? .ejecting, deviceName: sheet.deviceName)
+        FirmwareSheetText.diskMode(sheet.wait?.step ?? .ejecting, live: sheet.state.live, deviceName: sheet.deviceName)
     }
 
     @ViewBuilder
@@ -880,6 +883,7 @@ struct FirmwareSheetView: View {
             Spacer(minLength: 0)
             Button("Close", action: onClose)
                 .keyboardShortcut(.cancelAction)
+            if let didNotStart = words.didNotStart { Button(didNotStart) { sheet.press(.didNotStart) } }
             Button(words.button) { sheet.press(words.press) }
                 .keyboardShortcut(.defaultAction)
                 .tint(theme.orange)

@@ -65,7 +65,7 @@ extension LibraryViewModel {
         if readingDevices { deviceKeepListings = [:] }
         let ticked = mountedDevices.compactMap { device -> (device: MountedDevice, profile: ExternalDeviceProfile)? in
             guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty,
-                  !isInDiskMode(device) else { return nil }
+                  !isLeftAloneForDiskMode(device) else { return nil }
             return (device, profile)
         }
         guard !ticked.isEmpty else {
@@ -178,9 +178,9 @@ extension LibraryViewModel {
     }
 
     /// How the device's space is used, by kind. nil while it is not mounted,
-    /// or before CrateDigger has read what is on it.
+    /// before CrateDigger has read what is on it, or while it may be in disk mode.
     func deviceSpaceUse(profileID: UUID) async -> DeviceSpaceUse? {
-        guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy,
+        guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, !isLeftAloneForDiskMode(device),
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
         let volume = device.volumeURL
         return await quietDeviceRead {

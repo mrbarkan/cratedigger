@@ -149,8 +149,8 @@ final class FirmwareSheetTextTests: XCTestCase {
 
     // MARK: The wait for disk mode
 
-    private func diskMode(_ step: FirmwareDiskModeWait.Step) -> FirmwareSheetText.DiskMode {
-        FirmwareSheetText.diskMode(step, deviceName: "IPOD")
+    private func diskMode(_ step: FirmwareDiskModeWait.Step, live: FirmwareInstall? = .make()) -> FirmwareSheetText.DiskMode {
+        FirmwareSheetText.diskMode(step, live: live, deviceName: "IPOD")
     }
 
     func testTheThreeSteps() {
@@ -190,6 +190,30 @@ final class FirmwareSheetTextTests: XCTestCase {
               .ejectAgain, "Eject Again", isOn: true)
         check(.ready, [.done, .done, .now], "IPOD is connected again. Press Continue if it shows “Do not disconnect”. "
               + "If it shows anything else, do step 2 again.", .goOn, "Continue", isOn: true)
+    }
+
+    /// RockPod calls itself Rockbox on USB. The owner knows it as RockPod.
+    func testAFirmwareThatStartedAgainHasTheNameTheOwnerKnows() {
+        let rockPod = FirmwareInstall.make(".rockbox", flavour: .stockRockbox, receipt: .make(package: "ab", source: "rockpod"))
+        let unknown = FirmwareInstall.make(".rockbox", flavour: .unknownRockbox)
+        XCTAssertTrue(diskMode(.stillFirmware("Rockbox"), live: rockPod).line.hasPrefix("IPOD started RockPod again"))
+        XCTAssertTrue(diskMode(.stillFirmware("Rockbox"), live: unknown).line.hasPrefix("IPOD started Rockbox again"))
+        XCTAssertTrue(diskMode(.stillFirmware("Rockbox"), live: nil).line.hasPrefix("IPOD started Rockbox again"))
+    }
+
+    /// Return must not say it for the owner.
+    func testOnlyTheOwnerCanTellWhetherRockWheelStarted() {
+        let rockWheel = FirmwareInstall.make(".rockbox", flavour: .stockRockbox, receipt: .make(package: "ab", source: "rockwheel"))
+        let text = diskMode(.unsure, live: rockWheel)
+        XCTAssertEqual(text.line, "IPOD is connected again, but CrateDigger cannot tell whether RockWheel started: both show "
+                       + "“Do not disconnect”. If you saw its logo or its menu, or if you are not sure, press Eject Again and "
+                       + "go through the steps once more.")
+        XCTAssertEqual(text.press, .ejectAgain)
+        XCTAssertEqual(text.button, "Eject Again")
+        XCTAssertTrue(text.isOn)
+        XCTAssertEqual(text.didNotStart, "RockWheel Did Not Start")
+        XCTAssertEqual(diskMode(.unsure, live: nil).didNotStart, "It Did Not Start")
+        XCTAssertNil(diskMode(.ready).didNotStart)
     }
 
     // MARK: Copies of another firmware

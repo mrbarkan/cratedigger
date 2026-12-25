@@ -90,6 +90,16 @@ public enum FirmwareJob: Equatable, Sendable {
         }
     }
 
+    /// Reads a whole firmware folder or more, which an iPod does not stand in
+    /// Apple's disk mode. The others are the way back from a firmware that does
+    /// not start, and read little there.
+    var readsMuch: Bool {
+        switch self {
+        case .update, .add, .putBack, .putBackBeside, .remove: return true
+        case .switchTo, .prepareSwitch, .finishSwitch, .removeUnfinished: return false
+        }
+    }
+
     /// What comes after it. A yes was about one folder only.
     var next: FirmwareJob? {
         guard case .remove(_, let rest, _) = self, let first = rest.first else { return nil }
@@ -405,14 +415,20 @@ public struct FirmwareRunFlow: Equatable, Sendable {
             + (phase == .switching ? "CrateDigger will show what is left to do." : FirmwareText.unchanged(deviceName))
     }
 
-    /// Why no run can start now; nil when one can.
-    public static func startProblem(lastRunHangs: Bool, isBusy: Bool, isConnected: Bool, isKnown: Bool,
+    /// Why `job` cannot start now; nil when it can. `isInDiskMode`: it is known
+    /// that the iPod is in Apple's disk mode still.
+    public static func startProblem(_ job: FirmwareJob, lastRunHangs: Bool, isBusy: Bool,
+                                    isConnected: Bool, isKnown: Bool, hasLive: Bool, isInDiskMode: Bool,
                                     deviceName: String) -> String? {
         if lastRunHangs { return "The last run is still waiting for the iPod. Unplug it." }
         if !isConnected { return "\(deviceName) is not connected. Connect it and try again." }
         if !isKnown {
             return "CrateDigger is not certain that this is the right iPod. "
                 + "Choose its mounted root again in Preferences > Devices, then press Save."
+        }
+        if isInDiskMode, hasLive, job.readsMuch {
+            return "\(deviceName) is still in disk mode, where it cannot be read for long. Eject it, hold Menu + Select "
+                + "until the logo shows, connect it again and try once more."
         }
         return isBusy ? "Another job is still running. Try again once it has finished." : nil
     }

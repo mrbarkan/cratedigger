@@ -132,21 +132,23 @@ extension LibraryViewModel {
     @MainActor
     func startFirmwareRun(_ job: FirmwareJob, for sheet: FirmwareSheetModel) {
         let device = mountedDevice(forProfileID: sheet.profileID)
-        if let problem = firmwareStartProblem(on: device, isBusy: isBusyForFirmware, for: sheet) {
+        if let problem = firmwareStartProblem(on: device, isBusy: isBusyForFirmware, for: job, in: sheet) {
             return sheet.refuse(problem)
         }
         guard let device, let uuid = device.volumeUUID else { return }
         begin(job, on: device, uuid: uuid, for: sheet)
     }
 
-    /// Why no run can start on `device` now; nil when one can.
+    /// Why `job` cannot start on `device` now; nil when it can.
     @MainActor
-    func firmwareStartProblem(on device: MountedDevice?, isBusy: Bool, for sheet: FirmwareSheetModel) -> String? {
+    func firmwareStartProblem(on device: MountedDevice?, isBusy: Bool, for job: FirmwareJob,
+                              in sheet: FirmwareSheetModel) -> String? {
         let profile = device.flatMap(deviceProfile(for:))
         let isKnown = device.flatMap { device in profile.map { isMatchedByUUID(device, $0) } } ?? false
         return FirmwareRunFlow.startProblem(
-            lastRunHangs: givenUpFirmwareRun != nil || isIPodSilent, isBusy: isBusy, isConnected: device != nil,
+            job, lastRunHangs: givenUpFirmwareRun != nil || isIPodSilent, isBusy: isBusy, isConnected: device != nil,
             isKnown: DeviceSessionGate.allows(.installFirmware, trigger: .userAction, matchedByUUID: isKnown),
+            hasLive: sheet.state.live?.hasImage == true, isInDiskMode: device.map(isInDiskMode) ?? false,
             deviceName: sheet.deviceName)
     }
 

@@ -407,8 +407,8 @@ final class FirmwareRunFlowTests: XCTestCase {
 
     func testWhyARunCannotStart() {
         func problem(hangs: Bool = false, busy: Bool = false, mounted: Bool = true, known: Bool = true) -> String? {
-            FirmwareRunFlow.startProblem(lastRunHangs: hangs, isBusy: busy, isConnected: mounted,
-                                         isKnown: known, deviceName: "IPOD")
+            FirmwareRunFlow.startProblem(.update, lastRunHangs: hangs, isBusy: busy, isConnected: mounted,
+                                         isKnown: known, hasLive: true, isInDiskMode: false, deviceName: "IPOD")
         }
         XCTAssertNil(problem())
         XCTAssertEqual(problem(hangs: true, busy: true, mounted: false),
@@ -417,6 +417,27 @@ final class FirmwareRunFlowTests: XCTestCase {
         XCTAssertEqual(problem(known: false), "CrateDigger is not certain that this is the right iPod. "
                        + "Choose its mounted root again in Preferences > Devices, then press Save.")
         XCTAssertEqual(problem(busy: true), "Another job is still running. Try again once it has finished.")
+    }
+
+    /// Update, Remove and the others read some hundred megabytes, which an iPod
+    /// does not stand in Apple's disk mode. The way back from a firmware that
+    /// does not start reads little, and without one there is only disk mode.
+    func testALongRunIsNotStartedInDiskMode() {
+        func problem(_ job: FirmwareJob, hasLive: Bool = true, isInDiskMode: Bool = true) -> String? {
+            FirmwareRunFlow.startProblem(job, lastRunHangs: false, isBusy: false, isConnected: true, isKnown: true,
+                                         hasLive: hasLive, isInDiskMode: isInDiskMode, deviceName: "IPOD")
+        }
+        let long: [FirmwareJob] = [.update, .add(sourceID: "rockpod"), .add(sourceID: nil), .putBack("a"),
+                                   .putBackBeside("a"), .remove(nov)]
+        for job in long {
+            XCTAssertEqual(problem(job), "IPOD is still in disk mode, where it cannot be read for long. Eject it, hold "
+                           + "Menu + Select until the logo shows, connect it again and try once more.", "\(job)")
+            XCTAssertNil(problem(job, isInDiskMode: false), "\(job)")
+        }
+        XCTAssertNil(problem(.putBack("a"), hasLive: false))
+        for job in [FirmwareJob.switchTo(nov), .prepareSwitch(nov), .finishSwitch(nov), .removeUnfinished] {
+            XCTAssertNil(problem(job), "\(job)")
+        }
     }
 
     func testThePhasesOfEachJob() {

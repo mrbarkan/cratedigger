@@ -106,7 +106,7 @@ extension LibraryViewModel {
             // It may have gone since the last look.
             await look(for: restart)
             guard firmwareRestart === restart, let wait = sheet.wait, let job = sheet.flow.goOn(after: wait) else { return }
-            if let problem = firmwareStartProblem(on: restart.device, isBusy: isBusyBesideFirmware, for: sheet) {
+            if let problem = firmwareStartProblem(on: restart.device, isBusy: isBusyBesideFirmware, for: job, in: sheet) {
                 return sheet.refuse(problem)
             }
             diskModeConnection = restart.connection
@@ -134,12 +134,21 @@ extension LibraryViewModel {
     }
 
     /// Whether `device` is an iPod that was restarted into Apple's disk mode for
-    /// a switch, and is still so. It stopped answering there after ten seconds of
-    /// reading, so what the app reads for its own sake waits until it was
-    /// restarted once more. Only a wait proves that mode: some firmwares give
-    /// Apple's name too.
+    /// a switch, and is still so. Only a wait proves that mode: some firmwares
+    /// give Apple's name too.
     @MainActor
     func isInDiskMode(_ device: MountedDevice) -> Bool {
         diskModeConnection != nil && usbSighting(device.volumeURL)?.device == diskModeConnection
+    }
+
+    /// Whether what the app reads for its own sake has to leave `device` alone.
+    /// An iPod in Apple's disk mode stopped answering after ten seconds of
+    /// reading, and once the app was started again or the cable was out, only its
+    /// name on USB hints at that mode. RockWheel gives the same name, and goes
+    /// without those reads. What the owner presses for is not held back.
+    @MainActor
+    func isLeftAloneForDiskMode(_ device: MountedDevice) -> Bool {
+        guard deviceProfile(for: device)?.kind == .rockboxIPod else { return false }
+        return isInDiskMode(device) || usbSighting(device.volumeURL)?.isNamedByApple == true
     }
 }

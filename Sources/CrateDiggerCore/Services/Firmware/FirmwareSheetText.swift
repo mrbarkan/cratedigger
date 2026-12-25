@@ -317,7 +317,7 @@ public enum FirmwareSheetText {
     /// The sheet between the two halves of a switch, while the owner restarts
     /// the iPod.
     public struct DiskMode: Equatable, Sendable {
-        public enum Press: Equatable, Sendable { case goOn, ejectAgain }
+        public enum Press: Equatable, Sendable { case goOn, ejectAgain, didNotStart }
         public struct Step: Equatable, Sendable {
             public let text: String
             public let state: FirmwareRunFlow.Row.State
@@ -331,15 +331,20 @@ public enum FirmwareSheetText {
         /// The words on the button for `press`, and whether it can be pressed.
         public let button: String
         public let isOn: Bool
+        /// The words on a second button, for `Press.didNotStart`. Never the default.
+        public var didNotStart: String?
         /// What it means to close the sheet here.
         public let closing: String
     }
 
-    public static func diskMode(_ step: FirmwareDiskModeWait.Step, deviceName: String) -> DiskMode {
+    /// `live` is the firmware in use.
+    public static func diskMode(_ step: FirmwareDiskModeWait.Step, live: FirmwareInstall?, deviceName: String) -> DiskMode {
         /// The one of the three steps that the owner is at.
         let now: Int
         let line: String
         var ejectsAgain = false
+        /// On USB RockPod calls itself Rockbox. The owner knows it by its title.
+        let liveName = live.flatMap { $0.sourceID == nil ? nil : $0.title }
         switch step {
         case .ejecting:
             now = 0
@@ -349,12 +354,18 @@ public enum FirmwareSheetText {
             line = "Waiting for \(deviceName) to come back. If nothing happens for a minute, do step 2 again."
         case .stillFirmware(let name):
             now = 0
-            line = "\(deviceName) started \(name) again, so nothing was switched. Press Eject Again and go through the "
+            line = "\(deviceName) started \(liveName ?? name) again, so nothing was switched. Press Eject Again and go through the "
                 + "steps once more. Hold Select + Play as soon as the logo shows."
             ejectsAgain = true
         case .gaveUpEject(let problem):
             now = 0
             line = "\(deviceName) was not ejected. " + problem + (problem.hasSuffix(".") ? "" : ".")
+            ejectsAgain = true
+        case .unsure:
+            now = 2
+            line = "\(deviceName) is connected again, but CrateDigger cannot tell whether \(liveName ?? "its firmware") "
+                + "started: both show “Do not disconnect”. If you saw its logo or its menu, or if you are not sure, press "
+                + "Eject Again and go through the steps once more."
             ejectsAgain = true
         case .ready:
             now = 2
@@ -372,6 +383,7 @@ public enum FirmwareSheetText {
             },
             line: line, press: ejectsAgain ? .ejectAgain : .goOn, button: ejectsAgain ? "Eject Again" : "Continue",
             isOn: ejectsAgain || step == .ready,
+            didNotStart: step == .unsure ? "\(liveName ?? "It") Did Not Start" : nil,
             closing: "The firmware on \(deviceName) has not changed yet, so you can close this and switch another time. "
                 + "To use the iPod then, eject it if it is connected, and hold Menu + Select until the logo shows.")
     }

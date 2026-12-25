@@ -16,6 +16,7 @@ import DiskArbitration
 ///     untick themes | defaults
 ///     start | yes | no | again | close | eject | older
 ///     continue | ejectagain once the sheet of the restart lets one press it
+///     didnotstart           the owner's word on a firmware with Apple's name
 ///     back <usb name>       connect the ejected image again, as an iPod of that
 ///                           name: "iPod" is Apple's disk mode, "PodBox media
 ///                           player" is PodBox
@@ -152,10 +153,13 @@ final class FirmwareScenario {
             let choice: FirmwareTryList.Choice = isFile ? .zip : .source(detail)
             guard sheet.tryList?.canAdd(choice) == true else { return false }
             sheet.choice = choice
+        case "didnotstart":
+            guard sheet.wait?.step == .unsure else { return false }
+            sheet.press(FirmwareSheetText.DiskMode.Press.didNotStart)
         case "continue", "ejectagain":
             let press: FirmwareSheetText.DiskMode.Press = what == "continue" ? .goOn : .ejectAgain
             guard case .diskMode = sheet.flow.stage, let step = sheet.wait?.step else { return false }
-            let words = FirmwareSheetText.diskMode(step, deviceName: sheet.deviceName)
+            let words = FirmwareSheetText.diskMode(step, live: sheet.state.live, deviceName: sheet.deviceName)
             guard words.press == press, words.isOn else { return false }
             sheet.press(press)
         case "untick":

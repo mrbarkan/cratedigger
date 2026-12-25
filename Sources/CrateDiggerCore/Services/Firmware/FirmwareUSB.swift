@@ -25,6 +25,12 @@ public struct FirmwareUSBSighting: Equatable, Sendable {
         }
     }
 
+    /// Apple's own name: Apple's disk mode, Apple's firmware, or one that calls
+    /// itself so.
+    public var isNamedByApple: Bool {
+        product == "iPod" && vendor?.localizedCaseInsensitiveContains("Apple") == true
+    }
+
     public var isFirmware: Bool { firmwareName != nil }
 }
 

@@ -94,9 +94,69 @@ final class FirmwareDiskModeWaitTests: XCTestCase {
     func testAnIPodThatWasNotSightedBeforeTheEjectHasToLeaveOnceItIs() {
         var wait = ejected(nil)
         XCTAssertEqual(steps(&wait, [nil, disguised, nil, disguised]), [.restarting, .restarting, .restarting, .restarting])
-        XCTAssertEqual(steps(&wait, [nil, diskMode]), [.restarting, .ready])
+        XCTAssertEqual(steps(&wait, [nil, diskMode]), [.restarting, .unsure])
         wait = ejected(nil)
         XCTAssertEqual(steps(&wait, [nil, runningAgain]), [.restarting, .stillFirmware("PodBox")])
+    }
+
+    // MARK: A firmware that gives Apple's name
+
+    /// RockWheel says "iPod" by "Apple" and shows “Do not disconnect”, as Apple's
+    /// disk mode does. After a pull of the cable, or Select + Play too late, it
+    /// has the disk again and would save its settings into the other's folder.
+    func testARockWheelThatStartedAgainIsNotTakenForDiskMode() {
+        var wait = ejected(disguised)
+        XCTAssertEqual(steps(&wait, [nil, diskMode, diskMode]), [.restarting, .unsure, .unsure])
+    }
+
+    func testTheOwnerCanSayThatItDidNotStart() {
+        var wait = ejected(disguised)
+        wait.confirm()
+        XCTAssertEqual(wait.step, .restarting, "there is nothing to say yet")
+        XCTAssertEqual(steps(&wait, [nil, diskMode]), [.restarting, .unsure])
+        wait.confirm()
+        XCTAssertTrue(wait.canContinue)
+        XCTAssertEqual(steps(&wait, [diskMode]), [.ready])
+        // What they said was about that connection.
+        let next = FirmwareUSBSighting(device: 4, product: "iPod", vendor: "Apple")
+        XCTAssertEqual(steps(&wait, [nil, diskMode, nil, next]), [.restarting, .ready, .restarting, .unsure])
+    }
+
+    /// It gave its name once, so it would give it again.
+    func testAFirmwareThatGaveItsNameNeedsNoWordOfTheOwner() {
+        var wait = ejected(nil)
+        XCTAssertEqual(steps(&wait, [nil, runningAgain]), [.restarting, .stillFirmware("PodBox")])
+        wait.ejected()
+        XCTAssertEqual(steps(&wait, [nil, diskMode]), [.restarting, .ready])
+    }
+
+    /// Whatever comes in whatever order: ready only on another connection than
+    /// the one before, without a firmware's name, and never on an absent iPod.
+    func testNoOrderOfEventsMakesItReadyWrongly() {
+        var random = SystemRandomNumberGenerator()
+        var readyCount = 0
+        for _ in 0 ..< 5_000 {
+            var id: UInt64 = 1, isFirmware = true, isThere = true
+            func now() -> FirmwareUSBSighting? {
+                !isThere ? nil : FirmwareUSBSighting(device: id, product: isFirmware ? "PodBox media player" : "iPod",
+                                                     vendor: isFirmware ? "PodBox" : "Apple")
+            }
+            var wait = FirmwareDiskModeWait(before: Bool.random(using: &random) ? now() : nil)
+            for _ in 0 ..< 25 {
+                switch Int.random(in: 0 ..< 6, using: &random) {
+                case 0: isThere = false
+                case 1 where !isThere: (isThere, id, isFirmware) = (true, id + 1, .random(using: &random))
+                case 2: wait.ejected()
+                case 3 where !wait.canContinue: wait.ejectFailed("x")
+                default:
+                    wait.see(now())
+                    guard wait.canContinue else { continue }
+                    readyCount += 1
+                    XCTAssertTrue(isThere && !isFirmware && id > 1)
+                }
+            }
+        }
+        XCTAssertGreaterThan(readyCount, 100)
     }
 
     func testARefusedEjectIsSaidAndAnEjectByHandStillCounts() {
