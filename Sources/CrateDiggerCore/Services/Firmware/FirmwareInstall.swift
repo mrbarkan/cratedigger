@@ -169,6 +169,19 @@ public enum FirmwareInstallFinder {
         return String(FirmwareZip.crc32(Data(lines.joined(separator: "\n").utf8)), radix: 16)
     }
 
+    /// The iPod's model as its firmware names it, which every folder that goes
+    /// live has to match: from the live one, else from a copy made of this
+    /// iPod, else from a parked one. nil when none of them says.
+    public static func target(of installs: [FirmwareInstall], copies: [FirmwareCopy]) -> String? {
+        if let live = installs.first(where: \.isLive)?.firmware.build?.target { return live }
+        for copy in copies {
+            if let target = describe(folderNamed: ".rockbox", volumeRoot: copy.folder)?.firmware.build?.target {
+                return target
+            }
+        }
+        return installs.compactMap { $0.firmware.build?.target }.first
+    }
+
     /// How much the install holds, without the Mac's `._` files. nil when
     /// `isCancelled` said to let go of the iPod.
     public static func size(of install: FirmwareInstall, volumeRoot: URL,

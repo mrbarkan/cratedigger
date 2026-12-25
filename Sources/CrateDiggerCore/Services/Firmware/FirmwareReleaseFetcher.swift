@@ -35,6 +35,19 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
     }
 
     public func archiveCRCs(of release: FirmwareRelease) async throws -> [String: UInt32] {
+        FirmwareUpdateCheck.crcs(entries: try await archiveEntries(of: release))
+    }
+
+    /// The files a release lays into the firmware folder, by their paths in it,
+    /// without downloading it.
+    public func archiveFiles(of release: FirmwareRelease) async throws -> [String] {
+        let folder = ".rockbox/"
+        return try await archiveEntries(of: release).filter { !$0.isFolder && $0.path.hasPrefix(folder) }
+            .map { String($0.path.dropFirst(folder.count)) }
+    }
+
+    /// The zip's own list, read from its end.
+    private func archiveEntries(of release: FirmwareRelease) async throws -> [FirmwareZip.Entry] {
         let size = release.size
         guard size > 0, size <= FirmwareZip.maximumArchiveSize else { throw FirmwareFetchError.unreadable }
         var start = max(0, size - Self.tailLength)
@@ -42,9 +55,11 @@ public struct GitHubFirmwareFetcher: FirmwareReleaseFetching {
         while true {
             let tail = try await bytes(of: release, from: start)
             do {
-                let crcs = FirmwareUpdateCheck.crcs(entries: try FirmwareZip.entries(tail: tail, archiveSize: size))
-                guard crcs["rockbox.ipod"] != nil else { throw FirmwareFetchError.unreadable }
-                return crcs
+                let entries = try FirmwareZip.entries(tail: tail, archiveSize: size)
+                guard FirmwareUpdateCheck.crcs(entries: entries)["rockbox.ipod"] != nil else {
+                    throw FirmwareFetchError.unreadable
+                }
+                return entries
             } catch FirmwareZipError.directoryStartsAt(let earlier)
                         where earlier >= 0 && earlier < start && size - earlier <= Self.answerCap {
                 start = earlier

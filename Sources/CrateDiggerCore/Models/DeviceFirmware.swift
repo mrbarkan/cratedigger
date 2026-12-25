@@ -32,7 +32,7 @@ public struct RockboxBuildInfo: Equatable, Codable, Sendable {
     }
 
     /// "2026-11-13"; nil when the version carries no date.
-    var buildDay: String? {
+    public var buildDay: String? {
         guard let year = buildDate?.year, let month = buildDate?.month, let day = buildDate?.day else { return nil }
         return String(format: "%04d-%02d-%02d", year, month, day)
     }

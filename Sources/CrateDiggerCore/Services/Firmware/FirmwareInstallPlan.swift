@@ -297,11 +297,24 @@ public struct FirmwareInstallPlan: Sendable {
 public enum FirmwareUpdateNotes {
     /// The names of the themes the owner has that the package does not bring.
     public static func themes(in old: FirmwareTree, notIn package: FirmwarePackage?) -> [String] {
-        let brought = Set((package?.files ?? []).map { FirmwareTree.key($0.path) })
+        themes(in: old, notAmong: (package?.files ?? []).map(\.path))
+    }
+
+    /// The same with the package's files by name, before it is downloaded.
+    static func themes(in old: FirmwareTree, notAmong brings: [String]) -> [String] {
+        let brought = Set(brings.map(FirmwareTree.key))
         return old.files.map(\.path).filter {
             let key = FirmwareTree.key($0)
             return FirmwareInstallPlan.isThemeFile(key, ".cfg") && !brought.contains(key)
         }.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+    }
+
+    /// Which of the owner's `themes` a collection has, each with its zip.
+    public static func inCollection(_ assets: [FirmwareAsset],
+                                    of themes: [String]) -> [(name: String, asset: FirmwareAsset)] {
+        themes.compactMap { theme in
+            assets.first { FirmwareTree.key($0.name) == FirmwareTree.key(theme + ".zip") }.map { (theme, $0) }
+        }
     }
 
     /// What is kept and still will not work.
@@ -324,11 +337,15 @@ public enum FirmwareUpdateNotes {
     /// receipt that lists what the package brought.
     public static func editedFiles(old: FirmwareTree, receipt: FirmwareReceipt?,
                                    package: FirmwarePackage) -> [String]? {
+        editedFiles(old: old, receipt: receipt, brings: package.files.map(\.path))
+    }
+
+    static func editedFiles(old: FirmwareTree, receipt: FirmwareReceipt?, brings: [String]) -> [String]? {
         guard let receipt, receipt.packageSHA256 != nil else { return nil }
         let installed = Dictionary(receipt.files.map { (FirmwareTree.key($0.path), $0.sha256.lowercased()) }) {
             first, _ in first
         }
-        let brought = Set(package.files.map { FirmwareTree.key($0.path) })
+        let brought = Set(brings.map(FirmwareTree.key))
         return old.files.filter { file in
             let key = FirmwareTree.key(file.path)
             guard let hash = installed[key], file.sha256 != hash else { return false }

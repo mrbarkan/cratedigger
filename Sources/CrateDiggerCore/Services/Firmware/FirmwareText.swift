@@ -1,7 +1,53 @@
 import Foundation
 
 /// The words about a firmware, for the Firmware section and the DEVICES ticker.
+/// Those of the sheet are in `FirmwareSheetText`.
 public enum FirmwareText {
+    /// "PodBox of 13 Nov 2026", "PodBox 3.0.1", or only the title.
+    public static func name(of install: FirmwareInstall) -> String {
+        name(install.title, day: buildDay(install), version: install.firmware.build?.version)
+    }
+
+    public static func name(of copy: FirmwareCopy) -> String {
+        name(copy.info.title, day: copy.info.buildDay.flatMap(day(ofISO:)), version: copy.info.build)
+    }
+
+    /// From a report's words, "PodBox" and "build of 23 Dec 2026".
+    static func name(_ title: String, build: String) -> String {
+        let known = [("build of ", " of "), ("version ", " ")]
+        for (start, joined) in known where build.hasPrefix(start) { return title + joined + build.dropFirst(start.count) }
+        return build.isEmpty ? title : "\(title) of \(build)"
+    }
+
+    private static func name(_ title: String, day date: Date?, version: String?) -> String {
+        if let date { return "\(title) of \(day(date, "d MMM yyyy"))" }
+        return version.map { "\(title) \($0)" } ?? title
+    }
+
+    /// What tells this build from others of its maker: "13 Nov 2026" or "3.0.1".
+    public static func mark(of install: FirmwareInstall) -> String? {
+        buildDay(install).map { day($0, "d MMM yyyy") } ?? install.firmware.build?.version
+    }
+
+    public static func name(of release: FirmwareRelease) -> String {
+        let title = FirmwareCatalogue.source(id: release.sourceID)?.name ?? "The firmware"
+        let mark = mark(of: release)
+        return title + (mark.first?.isNumber == true && mark.contains(" ") ? " of " : " ") + mark
+    }
+
+    public static func mark(of release: FirmwareRelease) -> String { releaseName(release, dayFormat: "d MMM yyyy") }
+
+    /// Up to the switch this is what every end of a run has to say.
+    static func unchanged(_ deviceName: String) -> String { "The firmware on \(deviceName) has not changed." }
+
+    /// A `rockbox.ipod` in the iPod's root.
+    public static let rootImageNote = "There is also a rockbox.ipod outside the firmware folder. The iPod can start "
+        + "it when the folder's own does not, and then a fault does not show. Delete it in Finder if you no longer "
+        + "need it."
+
+    /// On DEVICES, before anything else.
+    public static let unfinishedTicker = "FIRMWARE NOT FINISHED"
+
     /// "PodBox · build of 13 Nov 2026", "Unknown Rockbox build · 11 Aug 2026",
     /// and "damaged" behind one the iPod cannot start.
     public static func installLine(_ install: FirmwareInstall) -> String {
@@ -17,7 +63,7 @@ public enum FirmwareText {
 
     /// Why a run of the installer ended, and in what state the firmware is.
     public static func failure(_ error: Error, deviceName: String) -> String {
-        let state = "The firmware on \(deviceName) has not changed."
+        let state = unchanged(deviceName)
         switch error {
         case is CancellationError: return "Stopped. " + state
         // These say themselves what is in place.
@@ -32,9 +78,7 @@ public enum FirmwareText {
     /// "build of 13 Nov 2026", else "version 3.0.1"; nil when the folder says
     /// neither. The bare day after a title that already says "build".
     public static func buildText(_ install: FirmwareInstall) -> String? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        if let date = install.firmware.build?.buildDate.flatMap(calendar.date(from:)) {
+        if let date = buildDay(install) {
             return (install.sourceID == nil ? "" : "build of ") + day(date, "d MMM yyyy")
         }
         return install.firmware.build?.version.map { "version \($0)" }
@@ -55,7 +99,7 @@ public enum FirmwareText {
             return "\(sourceName) is up to date."
         case .incomplete:
             return "Some of \(sourceName)'s audio decoders are not those of the newest release, so some music "
-                + "may not play. Copy the newest release onto the iPod again to put them right."
+                + "may not play. An update puts them right."
         case .newer:
             let name = release.map { ": " + releaseName($0, dayFormat: "d MMM yyyy") } ?? ""
             return "A newer \(sourceName) is available\(name)."
@@ -118,10 +162,22 @@ public enum FirmwareText {
         return release.tag.hasPrefix("v") ? String(release.tag.dropFirst()) : release.tag
     }
 
-    private static func day(_ date: Date, _ format: String) -> String {
+    /// A build's day is a day in UTC.
+    private static func buildDay(_ install: FirmwareInstall) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return install.firmware.build?.buildDate.flatMap(calendar.date(from:))
+    }
+
+    /// Of "2026-11-13".
+    private static func day(ofISO text: String) -> Date? {
+        ISO8601DateFormatter().date(from: text + "T00:00:00Z")
+    }
+
+    static func day(_ date: Date, _ format: String, timeZone: TimeZone? = TimeZone(identifier: "UTC")) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.timeZone = timeZone
         formatter.dateFormat = format
         return formatter.string(from: date)
     }

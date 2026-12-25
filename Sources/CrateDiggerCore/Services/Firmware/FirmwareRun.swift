@@ -197,8 +197,8 @@ public struct FirmwareRunReport: Equatable, Sendable {
     public let parkedAs: String?
     /// "PodBox", and "build of 23 Dec 2026" or "" when it does not say.
     public let liveTitle, liveBuild: String
-    /// Sentences for the owner.
-    public let notes: [String]
+    /// Sentences for the owner. The app adds what its downloads had to say.
+    public var notes: [String]
     /// There was no firmware that starts, so the iPod is in Apple's disk mode.
     public let wasWithoutLive: Bool
     /// Older installs of the same source that CrateDigger built, which the

@@ -415,6 +415,16 @@ final class FirmwareInstallPlanTests: XCTestCase {
         XCTAssertEqual(FirmwareUpdateNotes.themes(in: tree, notIn: nil), ["Jive", "scrim"])
     }
 
+    /// Under the name the owner's folder has.
+    func testTheThemesACollectionHas() {
+        func asset(_ name: String) -> FirmwareAsset {
+            FirmwareAsset(name: name, url: URL(string: "https://github.com/a")!, size: 1, sha256: nil, fileDate: Make.date)
+        }
+        let found = FirmwareUpdateNotes.inCollection([asset("jive.zip"), asset("Other.zip")], of: ["Jive", "Mine"])
+        XCTAssertEqual(found.map(\.name), ["Jive"])
+        XCTAssertEqual(found.map(\.asset.name), ["jive.zip"])
+    }
+
     func testASavedGameAndAVoiceFile() {
         XCTAssertEqual(FirmwareUpdateNotes.sentences(old: Make.tree(["games/scores/a.sco": Data()])), [])
         XCTAssertEqual(

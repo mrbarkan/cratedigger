@@ -144,6 +144,14 @@ final class FirmwareReleaseFetcherTests: XCTestCase {
         XCTAssertTrue(Stub.requests.isEmpty)
     }
 
+    func testTheFilesAReleaseBrings() async throws {
+        let archive = ZipMaker.zip([.init(".rockbox/"), .init(".rockbox/rockbox.ipod", "image"),
+                                    .init(".rockbox/themes/Scrim.cfg", "s"), .init("readme.txt", "x")])
+        serve(archive)
+        let files = try await fetcher.archiveFiles(of: FirmwareFixtures.release(size: archive.count))
+        XCTAssertEqual(files, ["rockbox.ipod", "themes/Scrim.cfg"])
+    }
+
     func testCRCsFromTheLast64KB() async throws {
         let archive = ZipMaker.zip([.init(".rockbox/pad", Data(count: 100_000)),
                                     .init(".rockbox/rockbox.ipod", "image")])

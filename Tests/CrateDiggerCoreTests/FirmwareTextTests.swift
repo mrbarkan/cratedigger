@@ -55,7 +55,7 @@ final class FirmwareTextTests: XCTestCase {
         XCTAssertEqual(answer(.upToDate), "PodBox is up to date.")
         XCTAssertEqual(answer(.incomplete),
                        "Some of PodBox's audio decoders are not those of the newest release, so some music may not play. "
-                       + "Copy the newest release onto the iPod again to put them right.")
+                       + "An update puts them right.")
         XCTAssertEqual(answer(.newer), "A newer PodBox is available: 23 Dec 2026.")
         XCTAssertEqual(answer(.cannotTell),
                        "There may be a newer build of PodBox. Its newest release is from 23 Dec 2026.")

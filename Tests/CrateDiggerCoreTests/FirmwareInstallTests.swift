@@ -127,6 +127,19 @@ final class FirmwareInstallTests: XCTestCase {
         XCTAssertEqual(try first(), "rockbox-ipodvideo-5g.zip")
     }
 
+    /// An iPod without a live folder still has to be told apart by model.
+    func testTheModelComesFromWhatIsThere() throws {
+        let rig = try FirmwareRig()
+        let live = FirmwareInstall.make(".rockbox", "-261223")
+        XCTAssertEqual(FirmwareInstallFinder.target(of: [live], copies: []), "ipodvideo")
+        XCTAssertEqual(FirmwareInstallFinder.target(of: [.make(".rockbox-cd-a", "-261113")], copies: []), "ipodvideo")
+        XCTAssertNil(FirmwareInstallFinder.target(of: [], copies: []))
+        _ = try rig.update() // makes a copy
+        let copies = rig.copies.copies(volumeUUID: rig.volume.uuid)
+        XCTAssertFalse(copies.isEmpty)
+        XCTAssertEqual(FirmwareInstallFinder.target(of: [], copies: copies), "ipodvideo")
+    }
+
     func testSizeLeavesMacTwinsOut() throws {
         let ipod = try FakeIPod(flavour: .noRockbox)
         try ipod.addFile(".rockbox/rockbox.ipod", Data(count: 10))
