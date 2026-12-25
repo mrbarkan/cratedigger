@@ -447,7 +447,8 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         }.putBack(copy, acceptsDamagedLive: false))
         let locked = rig.url(new + "/eqs")
         try setMode(0, locked)
-        defer { try? setMode(0o755, locked) }
+        // The run renames the folder it is in.
+        defer { try? setMode(0o755, rig.url(".rockbox-cd-trash/eqs")) }
         XCTAssertThrowsError(try rig.installer().putBack(copy, acceptsDamagedLive: false)) {
             XCTAssertNil(FirmwareJob.putBack(copy.info.folderName).question(in: $0), "\($0)")
         }

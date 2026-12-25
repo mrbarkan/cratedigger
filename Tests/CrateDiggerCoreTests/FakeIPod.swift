@@ -17,7 +17,7 @@ final class FakeIPod {
     }
 
     /// A fresh temp folder, symlinks resolved (so `/var` vs `/private/var`
-    /// never makes a path look as if it left the root). Removed in deinit.
+    /// never makes a path look as if it left the root). Removed in deinit, at the latest after the test.
     let root: URL
     let musicSubpath: String
 
@@ -47,6 +47,7 @@ final class FakeIPod {
         guard let real = realpath(base.path, nil) else { throw CocoaError(.fileNoSuchFile) }
         root = URL(fileURLWithPath: String(cString: real), isDirectory: true)
         free(real)
+        TestFolders.removeAfterTest(root)
         self.musicSubpath = musicSubpath
         if !musicSubpath.isEmpty {
             try FileManager.default.createDirectory(

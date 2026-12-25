@@ -120,6 +120,7 @@ final class FirmwareRig {
         volume = FakeFirmwareVolume(at: ipod.root, uuid: uuid)
         mac = FileManager.default.temporaryDirectory
             .appendingPathComponent("FirmwareRig-\(UUID().uuidString)", isDirectory: true)
+        TestFolders.removeAfterTest(mac)
         copies = FirmwareCopyStore(root: mac.appendingPathComponent("Copies", isDirectory: true))
         packages = FirmwarePackageStore(root: mac.appendingPathComponent("Packages", isDirectory: true))
         records = FirmwareRunRecordStore(folder: mac.appendingPathComponent("Runs", isDirectory: true))
