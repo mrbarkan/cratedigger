@@ -3,7 +3,7 @@ import Foundation
 
 /// How a device's space is used, by kind. Reading it opens no file and
 /// writes nothing.
-public struct DeviceSpaceUse: Equatable, Sendable {
+public struct DeviceSpaceUse: Codable, Equatable, Sendable {
     public let music: Int64
     public let spokenWord: Int64
     public let video: Int64

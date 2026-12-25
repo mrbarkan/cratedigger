@@ -2,8 +2,8 @@ import Foundation
 
 /// One piece of advice about what the player will make of the music on it,
 /// shown as a caption in Preferences ▸ Devices.
-public struct PodBoxNote: Identifiable, Hashable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable {
+public struct PodBoxNote: Identifiable, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
         case macFiles, artistArtOff, musicNotScanned, playLogOff, unnameableArtists,
              symbolNamesNeedUpdate, pathTooLong, compilationWithoutAlbumArtist, embeddedArtOnly, newerLayout, notBooted
     }
