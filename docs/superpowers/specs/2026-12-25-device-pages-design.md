@@ -2,7 +2,7 @@
 
 ## Status
 
-Written 2026-12-25. **Waiting for the owner's approval; nothing is built.** Second
+Written 2026-12-25. **Approved by the owner on 2026-12-25.** Second
 version, after three checks: could it be built, is it true of the code, does every
 setting and warning of today have a place. Branch `feat/device-pages`, from
 `feat/firmware`, which it needs. Pictures the owner chose from: `~/Desktop/iPod pages,
