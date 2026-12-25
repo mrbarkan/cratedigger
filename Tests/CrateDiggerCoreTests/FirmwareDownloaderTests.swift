@@ -202,6 +202,17 @@ final class FirmwareDownloaderTests: XCTestCase {
         XCTAssertEqual(files(), [])
     }
 
+    /// Not only once the Mac has taken it all: here the end never comes.
+    func testTooLargeStopsTheDownloadOnItsWay() async {
+        Stub.handler = { _ in Answer(body: Data(count: 100_001), stalls: true) }
+        let started = Date()
+        await assertFails(FirmwareZipError.tooLarge) {
+            _ = try await download(release(of: zip), with: downloader(maximumSize: 100_000))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10, "well before the line counts as dead")
+        XCTAssertEqual(files(), [])
+    }
+
     func testARedirectToGitHubsFileHostIsFollowed() async throws {
         Stub.handler = { [zip] request in
             request.url?.host == "github.com"

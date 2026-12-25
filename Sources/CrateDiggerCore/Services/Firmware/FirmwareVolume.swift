@@ -16,12 +16,17 @@ public enum FirmwareDiskVerdict: Equatable, Sendable {
         "^Found orphan cluster\\(s\\)$",
         "^Found [0-9]+ orphaned clusters?$",
         "^`\\.\\.' entry in .+ has incorrect start cluster$",
-        "^Free space in FSInfo block \\([0-9]+\\) not correct \\([0-9]+\\)$",
+        "^Free space in FSInfo block (is unset|\\(-?[0-9]+\\) not correct) \\(.+\\)$",
     ]
+
+    /// fsck's last line on a disk it went all the way through.
+    private static let closingCount = "^[0-9]+ files?, "
 
     /// Reads what `diskutil verifyVolume` said; `status` is its exit status.
     /// Only fsck's own lines count, and one that is not known here makes the
-    /// disk faulty. A volume that could not be unmounted was not checked.
+    /// disk faulty. So does a check that did not come to its closing count: the
+    /// rest of the disk was not read. A volume that could not be unmounted was
+    /// not checked at all.
     static func reading(_ output: String, status: Int32) throws -> FirmwareDiskVerdict {
         guard status != 0 else { return .clean }
         if output.contains("Volume could not be unmounted") || output.contains("Unable to unmount volume") {
@@ -32,26 +37,34 @@ public enum FirmwareDiskVerdict: Equatable, Sendable {
               let end = lines[start...].firstIndex(where: { $0.hasPrefix("File system check exit code is") })
         else { return .faulty(output.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
-        let findings = lines[(start + 1)..<end].compactMap(finding)
+        let report = lines[(start + 1)..<end].map(withoutWarning)
+        let findings = report.filter { !isNoise($0) }
         let others = findings.filter { line in
             !pulledCableFaults.contains { line.range(of: $0, options: .regularExpression) != nil }
         }
         guard others.isEmpty else { return .faulty(others.joined(separator: "\n")) }
+        let cameToItsEnd = report.contains { $0.range(of: closingCount, options: .regularExpression) != nil }
         // A failure that names no fault is one we do not understand.
-        return findings.isEmpty ? .faulty(output.trimmingCharacters(in: .whitespacesAndNewlines)) : .harmless(findings)
+        guard cameToItsEnd, !findings.isEmpty else {
+            return .faulty(output.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return .harmless(findings)
     }
 
-    /// One line of fsck's report, or nil when it names nothing: a phase, the
-    /// closing count, or a question and the "no" that `-n` answers it with.
-    private static func finding(in line: String) -> String? {
-        var text = line.trimmingCharacters(in: .whitespaces)
-        if text.hasPrefix("Warning:") {
-            text = String(text.dropFirst("Warning:".count)).trimmingCharacters(in: .whitespaces)
-        }
-        let isNoise = text.isEmpty || text.hasPrefix("**") || text == ": no"
-            || ["Fix?", "Correct?", "MARK FILE SYSTEM CLEAN?"].contains(text)
-            || text.range(of: "^[0-9]+ files?, ", options: .regularExpression) != nil
-        return isNoise ? nil : text
+    /// macOS 13 writes the same lines without the "Warning:".
+    private static func withoutWarning(_ line: String) -> String {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        guard text.hasPrefix("Warning:") else { return text }
+        return String(text.dropFirst("Warning:".count)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// A line that names no fault: a phase, the closing count, or a question and
+    /// the "no" that `-n` answers it with. macOS 27 puts that answer on a line
+    /// of its own, older systems behind the question.
+    private static func isNoise(_ text: String) -> Bool {
+        text.isEmpty || text.hasPrefix("**") || text == ": no"
+            || text.range(of: "^(Fix|Correct|MARK FILE SYSTEM CLEAN)\\?( no)?$", options: .regularExpression) != nil
+            || text.range(of: closingCount, options: .regularExpression) != nil
     }
 }
 
@@ -119,7 +132,7 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     private var lastSeen: Mounted
 
     private static let patience: TimeInterval = 20
-    /// How long an unmount that is refused is tried again.
+    /// How long an unmount or a mount that is refused is tried again.
     private static let refusalPatience: TimeInterval = 5
     private static let checkPatience: TimeInterval = 600
     private static let callbacks = DispatchQueue(label: "com.cratedigger.firmware-volume")
@@ -168,8 +181,8 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
 
     public func remount() throws {
         let before = try now()
-        try unmount()
-        try mount(at: before.mountPoint, hidden: before.isHidden)
+        try unmount(before.device)
+        try mount(before.device, at: before.mountPoint, hidden: before.isHidden)
     }
 
     public func checkDisk() throws -> FirmwareDiskVerdict {
@@ -182,9 +195,9 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
         } catch {
             throw FirmwareVolumeError.checkFailed(error.localizedDescription)
         }
-        // The check unmounts and mounts again by itself. If it did not, one try.
-        if try Self.answer(within: Self.patience, { self.mounted() }) == nil {
-            try mount(at: before.mountPoint, hidden: before.isHidden)
+        // The check unmounts and mounts again by itself, most of the time.
+        if try !isMounted() {
+            try mount(before.device, at: before.mountPoint, hidden: before.isHidden)
         }
         // A check that was killed for taking too long says nothing about the disk.
         if said.terminationStatus != 0, Date().timeIntervalSince(started) >= checkLimit {
@@ -197,26 +210,16 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
     // MARK: Unmount and mount
 
     /// No force and no eject: whoever has a file open keeps the volume mounted.
-    func unmount() throws {
-        let device = try now().device
-        let deadline = Date().addingTimeInterval(Self.refusalPatience)
-        while try ask(device, { disk, reply in
+    func unmount(_ device: String) throws {
+        try insist(on: device, mounted: false, else: .inUse) { disk, reply in
             DADiskUnmount(disk, DADiskUnmountOptions(kDADiskUnmountOptionDefault), Self.answered, reply)
-        }) != nil {
-            guard isThisVolume(device) else { throw FirmwareVolumeError.gone }
-            guard Date() < deadline else { throw FirmwareVolumeError.inUse }
-            Thread.sleep(forTimeInterval: 0.5)
         }
     }
 
     /// Mounts the unmounted volume. `place` is where it was.
-    func mount(at place: String, hidden: Bool) throws {
-        let device = lock.withLock { lastSeen.device }
-        guard isThisVolume(device) else { throw FirmwareVolumeError.gone }
+    func mount(_ device: String, at place: String, hidden: Bool) throws {
         let path = Self.mountPath(for: place).map { $0 as CFURL }
-        // A refusal needs no handling of its own: the look below finds the
-        // volume mounted after all, or says that it is not.
-        _ = try ask(device) { disk, reply in
+        try insist(on: device, mounted: true, else: .notMounted) { disk, reply in
             let noBrowse = "nobrowse" as CFString
             var arguments: [Unmanaged<CFString>?] = hidden ? [.passUnretained(noBrowse), nil] : [nil]
             withExtendedLifetime(noBrowse) {
@@ -226,7 +229,23 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
                 }
             }
         }
-        _ = try now()
+    }
+
+    /// Asks until the volume is mounted, or is not, as wanted. Another program
+    /// may refuse for a moment, so it is asked again for 5 s, then `refused` is
+    /// thrown. What counts is the look afterwards, not the answer. `device` is
+    /// only a name, which another disk may have by now: it is compared with the
+    /// UUID each time, so that never another disk is asked.
+    private func insist(on device: String, mounted wanted: Bool, else refused: FirmwareVolumeError,
+                        _ request: (DADisk, UnsafeMutableRawPointer) -> Void) throws {
+        let deadline = Date().addingTimeInterval(Self.refusalPatience)
+        while true {
+            guard isThisVolume(device) else { throw FirmwareVolumeError.gone }
+            try ask(device, request)
+            if try isMounted() == wanted { return }
+            guard Date() < deadline else { throw refused }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
     }
 
     /// Under /Volumes macOS picks the place itself (it removed the folder on
@@ -235,29 +254,31 @@ public final class MountedFirmwareVolume: FirmwareVolume, @unchecked Sendable {
         oldPlace.hasPrefix("/Volumes/") ? nil : URL(fileURLWithPath: oldPlace, isDirectory: true)
     }
 
-    private static let answered: DADiskUnmountCallback = { _, dissenter, context in
+    private static let answered: DADiskUnmountCallback = { _, _, context in
         guard let context else { return }
-        Unmanaged<Reply<DAReturn?>>.fromOpaque(context).takeRetainedValue()
-            .send(dissenter.map { DADissenterGetStatus($0) })
+        Unmanaged<Reply<Void>>.fromOpaque(context).takeRetainedValue().send(())
     }
 
-    /// Makes one DiskArbitration request and waits for its answer. nil: done.
-    /// Otherwise the reason it was refused.
-    private func ask(_ device: String, _ request: (DADisk, UnsafeMutableRawPointer) -> Void) throws -> DAReturn? {
+    /// Makes one DiskArbitration request and waits until it was granted or refused.
+    private func ask(_ device: String, _ request: (DADisk, UnsafeMutableRawPointer) -> Void) throws {
         guard let session = DASessionCreate(nil),
               let disk = DADiskCreateFromBSDName(nil, session, device) else { throw FirmwareVolumeError.gone }
         DASessionSetDispatchQueue(session, Self.callbacks)
         defer { DASessionSetDispatchQueue(session, nil) }
-        let reply = Reply<DAReturn?>()
+        let reply = Reply<Void>()
         // The callback releases it. One that never comes leaks this small box.
         request(disk, Unmanaged.passRetained(reply).toOpaque())
-        return try reply.wait(Self.patience)
+        try reply.wait(Self.patience)
     }
 
     // MARK: Finding the volume
 
     private func now() throws -> Mounted {
         try Self.answer(within: Self.patience) { try self.current() }
+    }
+
+    private func isMounted() throws -> Bool {
+        try Self.answer(within: Self.patience) { self.mounted() != nil }
     }
 
     private func sizes() throws -> (cluster: Int, free: Int64) {

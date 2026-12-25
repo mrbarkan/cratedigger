@@ -43,12 +43,49 @@ final class FirmwareVolumeTests: XCTestCase {
                                   "Free space in FSInfo block (128841) not correct (128941)"]))
     }
 
-    /// The report without the "Warning: " in front of each line, as fsck wrote
-    /// it before it was part of FSKit.
-    func testTheSameFaultsWithoutTheWarningPrefix() throws {
-        let plain = try report("pulled").replacingOccurrences(of: "Warning: ", with: "")
-        guard case .harmless = try FirmwareDiskVerdict.reading(plain, status: 1) else {
-            return XCTFail("a pulled cable's report must stay harmless")
+    /// The reports as older versions of fsck_msdos write them, made from ours by
+    /// Apple's published source: the answer stands on the line of its question
+    /// up to macOS 26, and macOS 13 writes no "Warning: " either.
+    func testTheReportsOfOlderSystemsReadTheSame() throws {
+        for name in ["lost", "dotdot", "pulled", "crosslink", "mixed"] {
+            let macOS26 = try report(name).replacingOccurrences(of: "?\n: no", with: "? no")
+            XCTAssertTrue(macOS26.contains("? no\n"), name)
+            let macOS13 = macOS26.replacingOccurrences(of: "Warning: ", with: "")
+            for older in [macOS26, macOS13] {
+                let read = try FirmwareDiskVerdict.reading(older, status: 1)
+                if case .faulty = try verdict(name) {
+                    guard case .faulty(let text) = read, text.contains("cross-linked") else {
+                        XCTFail("\(name) must stay faulty: \(read)")
+                        continue
+                    }
+                } else {
+                    XCTAssertEqual(read, try verdict(name), name)
+                }
+            }
+        }
+    }
+
+    /// FAT32 allows a free count that says "unknown". What fsck printed about
+    /// lost clusters beside one, on an image of ours.
+    func testAFreeCountThatIsNotSetIsOnlyANote() throws {
+        XCTAssertEqual(try verdict("unset"),
+                       .harmless(["Found orphan cluster(s)", "Found 3 orphaned clusters",
+                                  "Free space in FSInfo block is unset (should be 128941)"]))
+    }
+
+    /// fsck closes with its count of files. Without it the rest of the disk was
+    /// not looked at, whatever was found before.
+    func testACheckThatDiedPartWayProvesNothing() throws {
+        let whole = try report("dotdot")
+        let cut = try XCTUnwrap(whole.range(of: "** Phase 3")?.lowerBound)
+        guard case .faulty = try FirmwareDiskVerdict.reading(
+            whole[..<cut] + "File system check exit code is 11\n", status: 1) else {
+            return XCTFail("the orphan phase never ran")
+        }
+        let uncounted = try report("lost").components(separatedBy: "\n")
+            .filter { !$0.contains(" files, ") }.joined(separator: "\n")
+        guard case .faulty = try FirmwareDiskVerdict.reading(uncounted, status: 1) else {
+            return XCTFail("the check did not come to its end")
         }
     }
 
