@@ -164,18 +164,21 @@ final class ConversionOptionsSheetController: ThemedSheetHostingController {
     private let outputFormats: [OutputFormat]
     private let bitrateOptions: [Int]
     private let sampleRateOptions: [Int]
+    private let isForDevice: Bool
     private let initialSelection: ConversionOptionsSelection
 
     init(
         initialSelection: ConversionOptionsSelection,
         outputFormats: [OutputFormat],
         bitrateOptions: [Int],
-        sampleRateOptions: [Int]
+        sampleRateOptions: [Int],
+        isForDevice: Bool
     ) {
         self.initialSelection = initialSelection
         self.outputFormats = outputFormats
         self.bitrateOptions = bitrateOptions
         self.sampleRateOptions = sampleRateOptions
+        self.isForDevice = isForDevice
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -189,7 +192,8 @@ final class ConversionOptionsSheetController: ThemedSheetHostingController {
             initialSelection: initialSelection,
             outputFormats: outputFormats,
             bitrateOptions: bitrateOptions,
-            sampleRateOptions: sampleRateOptions
+            sampleRateOptions: sampleRateOptions,
+            isForDevice: isForDevice
         ) { [weak self] selection in
             self?.onDecision?(selection)
         }

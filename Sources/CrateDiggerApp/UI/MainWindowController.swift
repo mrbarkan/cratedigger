@@ -193,13 +193,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             // The Patch Bay's own lists, so a value picked there (96 kbps)
             // isn't a blank picker here. -1 is the sheet's "Source" tag.
             bitrateOptions: OutputFormat.bitrateOptions,
-            sampleRateOptions: [-1, 44_100, 48_000, 88_200, 96_000]
+            sampleRateOptions: [-1, 44_100, 48_000, 88_200, 96_000],
+            isForDevice: openedSettings != nil
         )
         controller.onDecision = { [weak controller, weak model] selection in
             controller?.dismiss(nil)
             guard let selection, let model else { return }
             guard let host = NSApp.keyWindow?.contentViewController else { return }
-            model.runConversion(selection: selection, openedSettings: openedSettings, presentingFrom: host)
+            model.runConversion(selection: model.takeSheetSelection(selection, openedAs: openedSettings),
+                                presentingFrom: host)
         }
         hostingController.presentAsSheet(controller)
     }

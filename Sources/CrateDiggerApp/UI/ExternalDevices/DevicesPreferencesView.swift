@@ -706,8 +706,7 @@ struct DevicesPreferencesView: View {
                     change(id) { $0.bind(bookmark: bookmark, path: url.path, volumeUUID: uuid) }
                 }
             }
-            guard profile.forgetsTries(ifVolume: uuid) else { return bind() }
-            let ask = LibraryViewModel.newDiskQuestion(deviceName: profile.name)
+            guard let ask = LibraryViewModel.newDiskQuestion(for: profile, volumeUUID: uuid) else { return bind() }
             question = Question(title: ask.title, message: ask.message, key: ask.key, answer: bind)
         } catch {
             AppLog.prefs.warning("Could not bookmark device root: \(String(describing: error), privacy: .public)")

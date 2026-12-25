@@ -496,9 +496,7 @@ final class LibraryViewModel: ObservableObject {
     /// device* (the panel says those rows belong to it), drop the route, and
     /// restore their own conversion selection.
     func clearPendingDeviceConversion() {
-        if let pending = pendingDeviceConversion {
-            persistSelectionToDevice(conversionSelection, for: pending)
-        }
+        persistSelectionToDevice()
         pendingDeviceConversion = nil
         if let restore = conversionSelectionBeforeDevice {
             conversionSelectionBeforeDevice = nil

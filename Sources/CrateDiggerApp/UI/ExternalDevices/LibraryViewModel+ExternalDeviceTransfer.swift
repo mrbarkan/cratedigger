@@ -7,13 +7,29 @@ import Foundation
 /// overriding the normal saved-output-destination + batch-scope for this one run.
 struct PendingDeviceConversion {
     let profileID: UUID
-    let deviceName: String
-    let destinationRoot: URL
+    var deviceName: String
+    var destinationRoot: URL
     var tracks: [LoadedTrack]
     /// The device's settings that the cockpit's rows started from, moved on
     /// with every change of the device: what differs from them was picked in
     /// the cockpit.
     var openedSettings: ExternalDeviceTransferSettings
+}
+
+extension PendingDeviceConversion {
+    /// A send of `tracks` to `profile`. One that waits for the same device
+    /// takes them on, also when its music folder is another by now: starting
+    /// over would throw away what was sent to it before without a word.
+    init(to profile: ExternalDeviceProfile, mountedAt root: URL, tracks: [LoadedTrack],
+         joining waiting: PendingDeviceConversion?) {
+        let destination = ExternalDeviceTransferPlanner().destinationRoot(for: profile, mountedAt: root)
+        let same = waiting.flatMap { $0.profileID == profile.id ? $0 : nil }
+        let queued = same?.tracks ?? []
+        let known = Set(queued.map(\.track.fileURL.path))
+        self.init(profileID: profile.id, deviceName: profile.name, destinationRoot: destination,
+                  tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) },
+                  openedSettings: same?.openedSettings ?? profile.transferSettings)
+    }
 }
 
 extension LibraryViewModel {
@@ -69,16 +85,11 @@ extension LibraryViewModel {
                     AppLog.conversion.notice("User cancelled device root selection")
                     return
                 }
-                // Leaving one device's route for another's, or for another
-                // folder of the same: what was picked for it is kept on it.
-                let destinationRoot = ExternalDeviceTransferPlanner().destinationRoot(for: resolved, mountedAt: mountedRoot)
-                if let previous = pendingDeviceConversion,
-                   previous.profileID != resolved.id || previous.destinationRoot != destinationRoot {
-                    persistSelectionToDevice(conversionSelection, for: previous)
-                }
-                // As saved now: the question above can be open for long.
-                guard let settings = prefs.savedExternalDeviceProfiles
-                    .first(where: { $0.id == resolved.id })?.transferSettings else { return }
+                // Another disk chosen by mistake is told here, not at SEND.
+                guard mountedDevice(for: resolved, at: mountedRoot) != nil else { return }
+                let isRoutedHere = pendingDeviceConversion?.profileID == resolved.id
+                // Leaving another device's route: what was picked for it is kept on it.
+                if !isRoutedHere { persistSelectionToDevice() }
 
                 // Hand off to the CNVRT cockpit: the device folder becomes this
                 // run's destination and the selected tracks its queue. Seed the
@@ -86,31 +97,18 @@ extension LibraryViewModel {
                 // land in the device's folder pattern (e.g. AlbumArtist/Album)
                 // rather than dumped flat into the music folder. The user can tweak
                 // inline before hitting Go; the pre-device selection is restored
-                // after the run.
-                let routedBefore = pendingDeviceConversion
-                let alreadyQueued = routedBefore.flatMap {
-                    $0.profileID == resolved.id && $0.destinationRoot == destinationRoot ? $0.tracks : nil
-                }
-                // Sending a second selection to the same device adds to the queue.
-                // Replacing it silently threw away everything picked so far, which
-                // is the whole point of filling the cockpit before pressing Go.
-                let queued = alreadyQueued ?? []
-                let known = Set(queued.map(\.track.fileURL.path))
+                // when the route is cancelled.
+                //
                 // Route *before* seeding: `conversionSelection` only saves itself
                 // as the user's own last selection while no device is routed, so
                 // seeding first would persist the iPod's format as theirs.
                 pendingDeviceConversion = PendingDeviceConversion(
-                    profileID: resolved.id,
-                    deviceName: resolved.name,
-                    destinationRoot: destinationRoot,
-                    tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) },
-                    openedSettings: alreadyQueued == nil ? settings : routedBefore?.openedSettings ?? settings
-                )
+                    to: resolved, mountedAt: mountedRoot, tracks: tracks, joining: pendingDeviceConversion)
 
                 // Seed the cockpit only on the first hand-off — a second one would
                 // save the already-device-seeded selection as "before device" and
                 // lose the user's own settings when the run restores them.
-                if alreadyQueued == nil {
+                if !isRoutedHere {
                     // Re-routing straight from one device to another: "before
                     // device" must still mean the user's own settings, not the
                     // previous device's.
@@ -119,7 +117,7 @@ extension LibraryViewModel {
                     }
                     // The art mode comes from the device too: a Rockbox
                     // profile stores Strip (it gets a cover.jpg instead).
-                    conversionSelection = conversionSelection.seeded(from: settings)
+                    conversionSelection = conversionSelection.seeded(from: resolved.transferSettings)
                 }
                 oledView = .conversion
             }
@@ -457,8 +455,8 @@ extension LibraryViewModel {
         // saved, and the caller says so and writes nothing.
         if let uuid, let known = profile.volumeUUID, uuid != known { return chosen }
         guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else { return chosen }
-        if profile.forgetsTries(ifVolume: uuid) {
-            guard await confirmNewDisk(deviceName: profile.name, presentingFrom: host) else { return nil }
+        if let question = Self.newDiskQuestion(for: profile, volumeUUID: uuid) {
+            guard await confirmNewDisk(question, presentingFrom: host) else { return nil }
         }
         guard let saved = prefs.changeExternalDeviceProfile(profile.id, {
             $0.bind(bookmark: bookmark, path: chosen.path, volumeUUID: uuid)
@@ -467,15 +465,24 @@ extension LibraryViewModel {
         return chosen
     }
 
-    /// Asked before a place is taken that forgets what was tried
-    /// (`ExternalDeviceProfile.forgetsTries`), here and in Preferences ▸ Devices.
-    static func newDiskQuestion(deviceName: String) -> (title: String, message: String, key: String) {
-        ("Use this disk for \(deviceName)?", "What you tried on the last one has to be tried again.", "Use This Disk")
+    /// Asked before a place is taken that forgets what was tried or the disk's
+    /// ID, here and in Preferences ▸ Devices. nil when neither is lost.
+    static func newDiskQuestion(for profile: ExternalDeviceProfile, volumeUUID: String?)
+        -> (title: String, message: String, key: String)? {
+        var losses: [String] = []
+        if profile.losesDiskID(ifVolume: volumeUUID) {
+            losses.append("This disk gives no ID, so CrateDigger will know \(profile.name) only by its name and can do less with it.")
+        }
+        if profile.forgetsTries(ifVolume: volumeUUID) {
+            losses.append("What you tried on the last one has to be tried again.")
+        }
+        guard !losses.isEmpty else { return nil }
+        return ("Use this disk for \(profile.name)?", losses.joined(separator: " "), "Use This Disk")
     }
 
     @MainActor
-    private func confirmNewDisk(deviceName: String, presentingFrom host: NSViewController) async -> Bool {
-        let question = Self.newDiskQuestion(deviceName: deviceName)
+    private func confirmNewDisk(_ question: (title: String, message: String, key: String),
+                                presentingFrom host: NSViewController) async -> Bool {
         let alert = NSAlert()
         alert.messageText = question.title
         alert.informativeText = question.message

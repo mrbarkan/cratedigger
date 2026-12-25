@@ -166,6 +166,14 @@ final class DeviceProfileEditsTests: XCTestCase {
         XCTAssertNil(untried.podBox)
     }
 
+    func testOnlyADiskWithoutAnIDLosesTheID() {
+        let known = ExternalDeviceProfile(name: "IPOD", volumeUUID: "1111")
+        XCTAssertTrue(known.losesDiskID(ifVolume: nil))
+        XCTAssertFalse(known.losesDiskID(ifVolume: "1111"))
+        XCTAssertFalse(known.losesDiskID(ifVolume: "2222"))
+        XCTAssertFalse(ExternalDeviceProfile(name: "IPOD").losesDiskID(ifVolume: nil))
+    }
+
     // MARK: Settings changed in two places
 
     func testApplyingWritesBackOnlyWhatChanged() throws {

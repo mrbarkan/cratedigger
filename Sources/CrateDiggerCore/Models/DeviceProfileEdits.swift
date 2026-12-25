@@ -54,6 +54,12 @@ extension ExternalDeviceProfile {
     public func forgetsTries(ifVolume uuid: String?) -> Bool {
         !podBoxPreferences.passedChecks.isEmpty && (uuid == nil || uuid != volumeUUID)
     }
+
+    /// Whether `bind` to this disk would leave the device known only by its
+    /// name and path, when its disk had an ID.
+    public func losesDiskID(ifVolume uuid: String?) -> Bool {
+        volumeUUID != nil && uuid == nil
+    }
 }
 
 extension ExternalDeviceTransferSettings {
