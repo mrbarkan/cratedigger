@@ -32,7 +32,7 @@ public struct FirmwareCheckRecord: Codable, Equatable, Sendable {
 public struct FirmwareUnreadableError: LocalizedError {
     public init() {}
     public var errorDescription: String? {
-        "CrateDigger could not read the firmware on the iPod. Reconnect it, then press Check for Updates."
+        "CrateDigger could not read the firmware on the iPod. Reconnect it, then look again."
     }
 }
 

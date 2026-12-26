@@ -100,6 +100,7 @@ extension LibraryViewModel {
             for (target, look) in zip(targets, looks) where stillMounted.contains(target.device.id) {
                 next[target.profileID] = firmwareState(profileID: target.profileID, look: look)
                 outcomes[target.profileID] = FirmwareLookOutcome(situation: look.situation)
+                noticeFirmwareTry(look.situation, on: target.device, profileID: target.profileID)
             }
             if next != firmwareStates { firmwareStates = next }
             if outcomes != firmwareLooks { firmwareLooks = outcomes }
@@ -192,7 +193,9 @@ extension LibraryViewModel {
         guard firmwareStates[profileID]?.isChecking == false,
               let device = mountedDevice(forProfileID: profileID) else { return }
         firmwareStates[profileID]?.isChecking = true
-        defer { firmwareStates[profileID]?.isChecking = false }
+        // Another check may have begun while this one waited.
+        var isMine = true
+        defer { if isMine { firmwareStates[profileID]?.isChecking = false } }
         let stops = quietDeviceReadStops
         func canGoOn() -> Bool { stops == quietDeviceReadStops && Self.isStillThere(device) }
 
@@ -200,6 +203,7 @@ extension LibraryViewModel {
         let volume = device.volumeURL
         let look = await quietDeviceRead { FirmwareLook.at(device) }
         guard canGoOn() else { return }
+        noticeFirmwareTry(look.situation, on: device, profileID: profileID)
         firmwareStates[profileID] = firmwareState(profileID: profileID, look: look)
         firmwareLooks[profileID] = FirmwareLookOutcome(situation: look.situation)
         let live = look.installs.first(where: \.isLive)
@@ -213,9 +217,15 @@ extension LibraryViewModel {
             let release = try await Self.firmwareFetcher.release(for: source, target: target)
             let archive = try await Self.firmwareFetcher.archiveCRCs(of: release)
             // Something may have started on the device during the requests.
-            while isDeviceBusy {
+            if isDeviceBusy {
                 if byHand { return showDeviceBusyAlert("Check for updates") }
-                try await Task.sleep(for: .seconds(2))
+                // That can take an hour, and nothing is looked at meanwhile.
+                isMine = false
+                firmwareStates[profileID]?.isChecking = false
+                while isDeviceBusy { try await Task.sleep(for: .seconds(2)) }
+                guard firmwareStates[profileID]?.isChecking == false else { return }
+                isMine = true
+                firmwareStates[profileID]?.isChecking = true
             }
             guard canGoOn() else { return }
             let folder = volume.appendingPathComponent(live.folderName, isDirectory: true)

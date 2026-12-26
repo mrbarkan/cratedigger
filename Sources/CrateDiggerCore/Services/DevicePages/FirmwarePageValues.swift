@@ -23,40 +23,34 @@ public struct FirmwarePageValues: Equatable, Sendable {
 
     public struct Key: Equatable, Sendable {
         public let title: String
-        /// `.firmware` or `.chooseRoot`.
+        /// `.firmware`, `.chooseRoot` or `.showFirmwareTry`.
         public let action: DeviceCard.Action
         public let isOn: Bool
     }
 
-    /// One line on top of the page, with the key that sees to it.
-    public struct Message: Equatable, Sendable {
+    /// Why a key is off, and what leads on, when a key does.
+    public struct WhyNot: Equatable, Sendable {
         public let text: String
         public let key: Key?
     }
 
-    public struct InUse: Equatable, Sendable {
-        /// "PodBox".
-        public let name: String
-        /// "of 13 Nov 2026" or "3.0.1".
-        public let mark: String?
-        public let isDamaged: Bool
-        /// The newest there is, or why that is not known. nil while it is away.
-        public let line: String?
-        /// "Looked today".
-        public let lookedLine: String?
-        /// nil when there is nowhere to look.
-        public let look: Look?
-        /// Update, or a switch to that very release when it is on it already.
-        public let main: Key?
-        /// "Go Back to 13 Nov 2026…".
-        public let goBack: Key?
-        public let whatsNew: WhatsNew?
-        /// What an update does and leaves alone. Empty without one.
-        public let promises: [String]
-        /// "24.8 MB to download."
-        public let downloadLine: String?
-        /// Of its maker, from the catalogue.
-        public let homepage: URL?
+    /// One line on top of the page, with the key that sees to it.
+    public struct Message: Equatable, Sendable {
+        public enum Lead: Equatable, Sendable {
+            case key(Key)
+            /// To the guide further down.
+            case getToKnow
+            case look(Look)
+            case eject(isOn: Bool)
+        }
+
+        public let text: String
+        public let lead: Lead?
+
+        public var key: Key? {
+            if case .key(let key)? = lead { return key }
+            return nil
+        }
     }
 
     /// Look Again, which is `checkFirmware`.
@@ -65,100 +59,20 @@ public struct FirmwarePageValues: Equatable, Sendable {
         public let isOn: Bool
     }
 
-    public struct WhatsNew: Equatable, Sendable {
-        /// Other people's words: show them verbatim, or a link in them works.
-        public let notes: String
-        public let caption: String
-    }
-
-    /// Another firmware on the device.
-    public struct Other: Identifiable, Equatable, Sendable {
-        /// Its folder's name; while it is away, its place in the list.
-        public let id: String
-        public let line: String
-        /// What tells it from another of the same name.
-        public let mark: String?
-        /// nil until it was counted.
-        public let size: String?
-        public let isDamaged: Bool
-        public let keys: [Key]
-    }
-
-    /// What the guide says of one firmware for this device; its words are in
-    /// `FirmwareGuide`.
-    public struct GuideRow: Identifiable, Equatable, Sendable {
-        /// `FirmwareGuide.Entry.id`.
-        public let id: String
-        public let isInUse: Bool
-        /// nil until its newest release was read once.
-        public let version: Version?
-        /// Whether CrateDigger has seen it start on this model. nil when the
-        /// model is not known.
-        public let triedHere: String?
-        /// Try…, Switch To… or Choose a Zip….
-        public let key: Key?
-        /// Why there is no key, or why it is off.
-        public let whyNot: String?
-    }
-
-    public struct Version: Equatable, Sendable {
-        /// "5.5", or "Newest build" of a project without numbers.
-        public let name: String
-        /// "1 Aug 2026".
-        public let released: String
-        /// Of the file for this model.
-        public let size: String?
-        /// "Looked up today", or the day it was read by hand.
-        public let readLine: String
-    }
-
-    /// The first try before CrateDigger changes the firmware.
-    public struct Try: Equatable, Sendable {
-        /// What Show Me How shows. Empty while it is not connected.
-        public let steps: [String]
-        public let isPassed: Bool
-        /// It has a place on the page: there is a folder to try it with, or it
-        /// is under way.
-        public let isShown: Bool
-        /// The steps are on the page.
-        public let isOpen: Bool
-        /// Try Again is on.
-        public let canTakeBack: Bool
-        /// It Came Back is on, once the steps were opened: ask `question`, and pass it only on a yes.
-        public let canPass: Bool
-        /// Show Me How is on.
-        public let canShow: Bool
-        /// Why it is not.
-        public let whyNot: String?
-
-        public static let title = "Try it once first"
-        public static let text = "Before CrateDigger changes the firmware, check that this iPod still connects to your "
-            + "Mac without its firmware folder."
-        public static let showKey = "Show Me How"
-        public static let passKey = "It Came Back"
-        public static let againKey = "Try Again"
-        public static let question = "Did the iPod start again and show up here without its firmware folder?"
-    }
-
-    /// The copies on this Mac.
-    public struct Copies: Equatable, Sendable {
-        public struct Row: Identifiable, Equatable, Sendable {
-            /// For Show in Finder, which never needs the iPod.
-            public let id: URL
-            public let name, line: String
-        }
-
-        public let line: String
-        public let rows: [Row]
-        public let putBack: Key?
-    }
-
     public let state: State
+    public let isIPod: Bool
     /// Firmware work has the device to itself.
     public let isHeld: Bool
+    /// CrateDigger adds and switches firmwares on this model.
+    public let canChange: Bool
     /// The hold line first, then what is the matter.
     public let messages: [Message]
     public let inUse: InUse?
+    /// "In use", or what is true of the firmware in its place instead.
+    public let inUseWord: String
+    /// It can be said to run.
+    public let isRunning: Bool
+    public let othersTitle: String
     public let others: [Other]
     /// In the order of `FirmwareGuide.entries`.
     public let guide: [GuideRow]
@@ -166,21 +80,29 @@ public struct FirmwarePageValues: Equatable, Sendable {
     public let firstTry: Try?
     /// nil without any.
     public let copies: Copies?
+    /// What Kept safe says while there is no copy.
+    public let noCopiesLine: String
 
     public init(_ facts: FirmwarePageFacts, now: Date = Date(), timeZone: TimeZone = .current) {
         let days = FirmwarePageDays(now: now, timeZone: timeZone)
         state = Self.state(facts)
+        isIPod = facts.isIPod
         isHeld = facts.holdLine != nil
+        canChange = Self.canChange(facts, state)
         messages = Self.messages(facts, state, days)
-        inUse = Self.inUse(facts, days)
+        inUse = Self.inUse(facts, state, days)
+        inUseWord = Self.inUseWord(state)
+        isRunning = state == .ready
+        othersTitle = state == .inFirstTry ? "On this \(facts.noun), put away for now" : "Also on this \(facts.noun)"
         others = Self.others(facts, timeZone)
         guide = Self.guide(facts, state, days)
         firstTry = Self.firstTry(facts, state)
         copies = Self.copies(facts, timeZone)
+        noCopiesLine = Self.noCopiesLine(facts, state, canChange: canChange)
     }
 
     /// Off while firmware work holds the iPod, whatever else is decided.
-    private static func key(_ button: FirmwareActions.Button?, _ facts: FirmwarePageFacts, title: String? = nil) -> Key? {
+    static func key(_ button: FirmwareActions.Button?, _ facts: FirmwarePageFacts, title: String? = nil) -> Key? {
         guard facts.isConnected, let button else { return nil }
         return Key(title: title ?? button.title, action: .firmware(button.action),
                    isOn: button.isOn && facts.holdLine == nil)
@@ -193,17 +115,47 @@ public struct FirmwarePageValues: Equatable, Sendable {
         guard let actions = facts.actions else { return .looking }
         if !actions.wasLookedAt { return .couldNotLook }
         if actions.finish != nil { return .cutOff }
-        if facts.situation?.isInFirstTry == true { return .inFirstTry }
+        if actions.isInFirstTry { return .inFirstTry }
         if facts.live == nil { return .none }
         return facts.notes.contains { $0.kind == .notBooted } ? .notStarted : .ready
     }
 
+    /// Nothing is promised for a model CrateDigger does nothing for.
+    private static func canChange(_ facts: FirmwarePageFacts, _ state: State) -> Bool {
+        switch state {
+        case .cutOff, .inFirstTry: return true
+        case .looking, .couldNotLook, .none, .neverSeen: return false
+        case .notStarted, .ready:
+            return facts.actions.map { $0.tryAnother != nil || $0.goBack != nil || !$0.parked.isEmpty } ?? false
+        case .unplugged:
+            let seen = facts.lastSeen.connected?.value
+            let models = FirmwareCatalogue.sources.flatMap(\.assetNames.keys)
+                .map { RockboxBuildInfo(target: $0, version: nil).modelName }
+            return seen?.firmwareName != nil && seen?.model.map(models.contains) == true
+        }
+    }
+
+    // MARK: On top of the page
+
+    /// While firmware work has the iPod: why everything is off, and until when.
+    public static func holdLine(isSilent: Bool, isRestarting: Bool) -> String {
+        if isRestarting {
+            return "CrateDigger is working on the firmware. Go on with the steps in the firmware window."
+        }
+        return isSilent
+            ? "The iPod stopped answering. Unplug it, hold Menu + Select until the logo shows, then connect it again."
+            : "CrateDigger is working on the firmware. Keep the iPod plugged in until it is done."
+    }
+
     private static func messages(_ facts: FirmwarePageFacts, _ state: State, _ days: FirmwarePageDays) -> [Message] {
-        func plain(_ text: String) -> Message { Message(text: text, key: nil) }
-        var messages = [facts.holdLine].compactMap { $0 }.map(plain)
+        func plain(_ text: String) -> Message { Message(text: text, lead: nil) }
+        let hold = facts.holdLine.map(plain)
+        let isFree = hold == nil
+        var messages: [Message] = []
         switch state {
         case .neverSeen:
-            messages.append(plain("Your \(facts.noun) is not connected. Connect it to see this."))
+            messages.append(plain("Your \(facts.noun) is not connected. Connect it to see which firmware it runs and "
+                                  + "whether there is a newer one."))
         case .unplugged:
             let seen = facts.lastSeen.connected
             messages.append(plain("Your \(facts.noun) is not connected."
@@ -213,254 +165,89 @@ public struct FirmwarePageValues: Equatable, Sendable {
             }
         case .looking:
             // Firmware work has the iPod to itself, so nobody is looking.
-            if facts.holdLine == nil { messages.append(plain("CrateDigger is still looking at your \(facts.noun).")) }
-        case .couldNotLook, .none, .notStarted, .cutOff, .inFirstTry, .ready:
-            if let empty = facts.actions?.emptyLine { messages.append(plain(empty)) }
-            // The card of the try says it as well.
-            if let reason = reason(facts), !isTryShown(facts, state) || state == .inFirstTry { messages.append(reason) }
+            if isFree { messages.append(plain("CrateDigger is still looking at your \(facts.noun).")) }
+        case .couldNotLook:
+            messages += [facts.actions?.caption].compactMap { $0 }.map(plain)
+        case .none:
+            messages.append(Message(text: noFirmwareText(facts), lead: .getToKnow))
+            if !facts.isMatchedByUUID, facts.actions?.putBackACopy != nil { messages.append(byName(facts)) }
+        case .cutOff:
+            messages.append(cutOff(facts))
+        case .inFirstTry:
+            // On an iPod the card of the try says it all.
+            if !facts.isIPod {
+                messages.append(Message(text: [facts.actions?.emptyLine, facts.actions?.caption].compactMap { $0 }
+                                            .joined(separator: " "), lead: .look(lookAgain(facts))))
+            }
+        case .notStarted, .ready:
+            if state == .notStarted {
+                messages.append(Message(text: "PodBox has not started on this \(facts.noun) yet. Eject the \(facts.noun) and "
+                                            + "let it start once, so that PodBox can set itself up.", lead: .eject(isOn: isFree)))
+            }
+            if !facts.isMatchedByUUID, facts.actions?.caption != nil { messages.append(byName(facts)) }
         }
         let notes = facts.isConnected ? facts.notes : facts.lastSeen.connected?.value.notes ?? []
-        messages += notes.filter { DeviceNotePlaces.pages($0.kind).contains(.firmware) }.map { plain($0.text) }
+        messages += notes.filter {
+            DeviceNotePlaces.pages($0.kind).contains(.firmware) && !(state == .notStarted && $0.kind == .notBooted)
+        }.map { plain($0.text) }
         if facts.isConnected, facts.situation?.hasRootImage == true { messages.append(plain(FirmwareText.rootImageNote)) }
-        return messages
+        return [hold].compactMap { $0 } + messages
     }
 
-    /// `FirmwareActions.caption`, with what can be done about it.
-    private static func reason(_ facts: FirmwarePageFacts) -> Message? {
-        guard let actions = facts.actions, let caption = actions.caption else { return nil }
-        if !actions.wasLookedAt { return Message(text: caption, key: nil) }
-        let isFree = facts.holdLine == nil
-        guard facts.isMatchedByUUID else {
-            // Its own words name a place in Preferences.
-            return Message(text: (actions.finish == nil ? "" : "The firmware on this \(facts.noun) is not finished. ")
-                               + "CrateDigger knows this \(facts.noun) only by its name, so it does not change its "
-                               + "firmware. Choose where it is again.",
-                           key: Key(title: "Choose…", action: .chooseRoot, isOn: isFree))
+    private static func noFirmwareText(_ facts: FirmwarePageFacts) -> String {
+        guard facts.isIPod else {
+            return "There is no Rockbox or PodBox on this device. The page of each project says which players it runs on "
+                + "and how to put it on."
         }
-        return Message(text: caption, key: key(actions.finish, facts))
+        return "This iPod runs Apple's own software. To try another one, put the first one on by hand, together with the "
+            + "small starter program that starts it. Its project's page shows how."
     }
 
-    // MARK: In use
-
-    private static func inUse(_ facts: FirmwarePageFacts, _ days: FirmwarePageDays) -> InUse? {
-        guard facts.isConnected else { return lastInUse(facts) }
-        guard let live = facts.live else {
-            // The iPod cannot start it, so it is no install.
-            guard facts.situation?.hasDamagedLive == true, let firmware = facts.firmware else { return nil }
-            return named(firmware.flavour == .podBox ? "PodBox" : "Rockbox", mark: nil, isDamaged: true)
-        }
-        let actions = facts.actions, record = facts.record, source = live.updateSource
-        let hasNotes = record?.answer == .newer || record?.answer == .cannotTell
-        let notes = hasNotes ? FirmwareText.readableNotes(record?.release?.notes ?? "", sourceID: live.sourceID ?? "") : ""
-        let isUpdate = actions?.main?.action == .update
-        let isSilent = isSilentFailure(facts)
-        let line: String?
-        if facts.isChecking {
-            line = "Looking for a newer one…"
-        } else if let source {
-            line = isSilent ? "CrateDigger does not know yet whether there is a newer one."
-                : record.map { FirmwareText.answerLine($0.answer, sourceName: source.name, release: $0.release) }
-                ?? "CrateDigger has not looked for a newer one yet."
+    private static func cutOff(_ facts: FirmwarePageFacts) -> Message {
+        let what: String
+        if facts.live != nil {
+            what = "A change of the firmware stopped halfway. This \(facts.noun) still starts the one it had."
+        } else if facts.situation?.hasDamagedLive == true {
+            what = "The firmware on this \(facts.noun) is not complete, so it may not start."
         } else {
-            line = FirmwareText.notCheckedLine(live, isIPod: facts.isIPod)
+            what = "A change of the firmware stopped halfway, so this \(facts.noun) may not start."
         }
-        return InUse(
-            name: live.title, mark: mark(of: live), isDamaged: !live.hasImage, line: line,
-            lookedLine: source == nil || facts.isChecking || isSilent ? nil : record.map { days.lookedLine($0) },
-            look: source.map { _ in
-                Look(title: record == nil || isSilent ? "Look Now" : "Look Again",
-                     isOn: actions?.wasLookedAt == true && !facts.isChecking && facts.holdLine == nil)
-            },
-            main: key(actions?.main, facts), goBack: goBack(facts),
-            whatsNew: notes.isEmpty ? nil : WhatsNew(notes: notes, caption: FirmwareSheetText.onlyTheNewestNotes),
-            promises: isUpdate ? ["Your music, settings, plays and themes come along", "A copy is kept on this Mac first",
-                                  "You can go back to the one you have now"] : [],
-            downloadLine: isUpdate ? record?.release.map { "\(size(Int64($0.size))) to download." } : nil,
-            homepage: live.sourceID.flatMap(FirmwareCatalogue.source(id:))?.homepage)
-    }
-
-    /// CrateDigger looked by itself and it failed: nobody waited for that.
-    private static func isSilentFailure(_ facts: FirmwarePageFacts) -> Bool {
-        guard case .failed? = facts.record?.answer else { return false }
-        return !facts.wasLookAskedFor
-    }
-
-    private static func lastInUse(_ facts: FirmwarePageFacts) -> InUse? {
-        guard let seen = facts.lastSeen.connected?.value, let name = seen.firmwareName else { return nil }
-        let day = seen.firmwareBuildDay.flatMap(FirmwareText.day(ofISO:))
-        return named(name, mark: day.map { "of " + FirmwareText.day($0, "d MMM yyyy") }, isDamaged: false)
-    }
-
-    private static func named(_ name: String, mark: String?, isDamaged: Bool) -> InUse {
-        InUse(name: name, mark: mark, isDamaged: isDamaged, line: nil, lookedLine: nil, look: nil, main: nil, goBack: nil,
-              whatsNew: nil, promises: [], downloadLine: nil, homepage: nil)
-    }
-
-    private static func mark(of install: FirmwareInstall) -> String? {
-        FirmwareText.mark(of: install).map { hasDay(install) ? "of \($0)" : $0 }
-    }
-
-    private static func hasDay(_ install: FirmwareInstall) -> Bool { install.firmware.build?.buildDate != nil }
-
-    private static func goBack(_ facts: FirmwarePageFacts) -> Key? {
-        guard let button = facts.actions?.goBack, case .goBack(let folder) = button.action else { return nil }
-        let previous = facts.installs.first { $0.folderName == folder && hasDay($0) }
-        return key(button, facts, title: previous.flatMap(FirmwareText.mark(of:)).map { "Go Back to \($0)…" })
-    }
-
-    // MARK: The others and the copies
-
-    private static func others(_ facts: FirmwarePageFacts, _ timeZone: TimeZone) -> [Other] {
-        guard facts.isConnected else {
-            return (facts.lastSeen.connected?.value.otherFirmwares ?? []).enumerated().map { index, name in
-                Other(id: "\(index)", line: name, mark: nil, size: nil, isDamaged: false, keys: [])
-            }
+        let text = what + " Putting that right does not touch your music."
+        guard facts.isMatchedByUUID, let key = key(facts.actions?.finish, facts) else {
+            return Message(text: text + " CrateDigger knows this \(facts.noun) only by its name. Choose where it is to see "
+                               + "what is left to do.",
+                           lead: .key(chooseRoot(facts)))
         }
-        let marks = FirmwareText.marks(facts.installs, copies: facts.copies, timeZone: timeZone)
-        return facts.installs.filter { !$0.isLive }.map { install in
-            Other(id: install.folderName, line: FirmwareText.installLine(install), mark: marks[install.folderName],
-                  size: facts.sizes[install.folderName].map(size), isDamaged: !install.hasImage,
-                  keys: (facts.actions?.parked[install.folderName] ?? []).compactMap { key($0, facts) })
-        }
+        return Message(text: text, lead: .key(key))
     }
 
-    private static func copies(_ facts: FirmwarePageFacts, _ timeZone: TimeZone) -> Copies? {
-        guard !facts.copies.isEmpty else { return nil }
-        return Copies(line: FirmwareSheetText.copiesLine(facts.copies),
-                      rows: facts.copies.map {
-                          .init(id: $0.folder, name: FirmwareText.name(of: $0),
-                                line: FirmwareSheetText.copyLine($0, timeZone: timeZone))
-                      },
-                      putBack: key(facts.actions?.putBackACopy, facts))
+    static func byName(_ facts: FirmwarePageFacts) -> Message {
+        // The words of `FirmwareActions` name a place in Preferences.
+        Message(text: "CrateDigger knows this \(facts.noun) only by its name, so it does not change its firmware. Choose "
+                    + "where it is again.", lead: .key(chooseRoot(facts)))
     }
 
-    // MARK: The guide
-
-    private static func guide(_ facts: FirmwarePageFacts, _ state: State, _ days: FirmwarePageDays) -> [GuideRow] {
-        let tryAnother = key(facts.actions?.tryAnother, facts)
-        let list = facts.live.map {
-            FirmwareTryList(live: $0, installs: facts.installs, copies: facts.copies,
-                            answers: facts.releases.read.mapValues { .read($0.release) })
-        }
-        return FirmwareGuide.entries.map { entry in
-            let isInUse = isInUse(entry, facts)
-            var key: Key?
-            if let tryAnother, !isInUse {
-                if entry.handWritten != nil {
-                    key = Key(title: "Choose a Zip…", action: tryAnother.action, isOn: tryAnother.isOn)
-                } else if let row = list?.rows.first(where: { $0.choice == .source(entry.id) }) {
-                    if case .switchTo(let folder)? = row.press {
-                        key = Self.key(facts.actions?.parked[folder]?.first { $0.action == .switchTo(folder) }, facts)
-                    } else {
-                        // The window reads its release again, and says what is wrong with it.
-                        key = Key(title: "Try \(entry.name)…", action: tryAnother.action, isOn: tryAnother.isOn)
-                    }
-                }
-            }
-            return GuideRow(id: entry.id, isInUse: isInUse, version: version(of: entry, facts, days),
-                            triedHere: triedHere(entry, facts), key: key,
-                            whyNot: isInUse || key?.isOn == true ? nil : whyNot(facts, state))
-        }
+    static func chooseRoot(_ facts: FirmwarePageFacts) -> Key {
+        Key(title: "Choose…", action: .chooseRoot, isOn: facts.holdLine == nil)
     }
 
-    private static func isInUse(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> Bool {
-        if facts.isConnected { return facts.live?.sourceID == entry.id }
-        // All that was noted is its name, with a version behind it when there was no day.
-        guard let name = facts.lastSeen.connected?.value.firmwareName else { return false }
-        return name == entry.name || name.hasPrefix(entry.name + " ")
+    static func lookAgain(_ facts: FirmwarePageFacts) -> Look {
+        Look(title: "Look Again", isOn: !facts.isChecking && facts.holdLine == nil)
     }
 
-    private static func version(of entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts,
-                                _ days: FirmwarePageDays) -> Version? {
-        if let release = entry.handWritten {
-            return Version(name: release.version, released: day(release.day), size: release.size,
-                           readLine: "Read on \(day(FirmwareGuide.readOn))")
-        }
-        guard let read = facts.releases.read[entry.id] else { return nil }
-        let isForThisModel = facts.target.map {
-            FirmwareCatalogue.source(id: entry.id)?.assetNames[$0] != nil
-        } ?? false
-        return Version(name: FirmwareText.version(of: read.release) ?? "Newest build",
-                       released: FirmwareText.day(read.release.fileDate, "d MMM yyyy"),
-                       size: isForThisModel ? size(Int64(read.release.size)) : nil,
-                       readLine: "Looked up \(days.when(read.at))")
-    }
+    // MARK: Small words
 
-    private static func triedHere(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> String? {
-        guard let target = facts.target else { return nil }
-        let hasStarted = FirmwareCatalogue.source(id: entry.id)?.startsOn.contains(target) == true
-        return hasStarted ? "CrateDigger has seen \(entry.name) start on this \(facts.noun) model."
-            : FirmwareTryList.notSeen(entry.name, noun: facts.noun)
-    }
-
-    private static func whyNot(_ facts: FirmwarePageFacts, _ state: State) -> String? {
-        if let held = facts.holdLine { return held }
-        switch state {
-        case .unplugged, .neverSeen: return "Connect your \(facts.noun) to try it."
-        case .looking: return "CrateDigger is still looking at your \(facts.noun)."
-        case .couldNotLook: return facts.actions?.caption
-        case .cutOff: return "The firmware on this \(facts.noun) is not finished. See to that first."
-        case .inFirstTry: return "Finish the check of this \(facts.noun) first."
-        case .none:
-            return "CrateDigger adds a firmware beside one that is in place. Its page says how to put the first one on."
-        case .notStarted, .ready:
-            return facts.actions?.tryAnother == nil
-                ? "CrateDigger cannot add another firmware to this \(facts.noun) model yet." : reason(facts)?.text
-        }
-    }
-
-    // MARK: The try
-
-    private static func firstTry(_ facts: FirmwarePageFacts, _ state: State) -> Try? {
-        guard facts.isIPod, state != .neverSeen else { return nil }
-        let isPassed = isTryPassed(facts)
-        let isUnderWay = state == .inFirstTry
-        let whyNot: String?
-        if let held = facts.holdLine {
-            whyNot = held
-        } else if !facts.isConnected {
-            whyNot = "Connect your iPod to try it."
-        } else if !facts.isMatchedByUUID {
-            whyNot = "CrateDigger knows this iPod only by its name. Choose where it is again first."
-        } else {
-            whyNot = nil
-        }
-        return Try(steps: facts.isConnected ? facts.volume.map {
-                       FirmwareSheetText.checkSteps(volume: $0, deviceName: facts.deviceName, passKey: Try.passKey)
-                   } ?? [] : [],
-                   isPassed: isPassed, isShown: isTryShown(facts, state), isOpen: facts.hasOpenedTry || isUnderWay,
-                   canTakeBack: isPassed && facts.holdLine == nil && !isUnderWay,
-                   canPass: whyNot == nil && (facts.hasOpenedTry || isUnderWay) && !isPassed,
-                   canShow: whyNot == nil, whyNot: whyNot)
-    }
-
-    /// Known by name alone, it may not be the one it was passed on.
-    private static func isTryPassed(_ facts: FirmwarePageFacts) -> Bool {
-        facts.passed.contains(FirmwareActions.m16aCheck) && (!facts.isConnected || facts.isMatchedByUUID)
-    }
-
-    /// Only while it holds a key back. When its folder is away the steps stay,
-    /// also once it is passed: they say how to put the folder back.
-    private static func isTryShown(_ facts: FirmwarePageFacts, _ state: State) -> Bool {
-        guard facts.isIPod, facts.isConnected, facts.isMatchedByUUID else { return false }
-        if state == .inFirstTry { return true }
-        return !isTryPassed(facts) && facts.live != nil && facts.actions?.finish == nil && facts.actions?.caption != nil
-    }
-
-    /// The day the guide's pages were read, "26 Dec 2026".
-    public static let guideReadOn = day(FirmwareGuide.readOn)
-
-    private static func day(_ iso: String) -> String {
+    static func day(_ iso: String) -> String {
         FirmwareText.day(ofISO: iso).map { FirmwareText.day($0, "d MMM yyyy") } ?? iso
     }
 
-    private static func size(_ bytes: Int64) -> String {
+    static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
 /// Days as the owner counts them, seen from now.
-private struct FirmwarePageDays {
+struct FirmwarePageDays {
     let now: Date
     let timeZone: TimeZone
 
@@ -473,10 +260,5 @@ private struct FirmwarePageDays {
         if calendar.isDate(date, inSameDayAs: now) { return "today" }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)
         return yesterday.map { calendar.isDate(date, inSameDayAs: $0) } == true ? "yesterday" : "on \(day(date))"
-    }
-
-    func lookedLine(_ record: FirmwareCheckRecord) -> String {
-        if case .failed = record.answer { return "Tried \(when(record.checkedAt))" }
-        return "Looked \(when(record.checkedAt))"
     }
 }

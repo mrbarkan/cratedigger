@@ -54,12 +54,12 @@ public enum FirmwareText {
 
     private static func name(_ title: String, day date: Date?, version: String?) -> String {
         if let date { return "\(title) of \(day(date, "d MMM yyyy"))" }
-        return version.map { "\(title) \($0)" } ?? title
+        return version.map { "\(title) \(number($0))" } ?? title
     }
 
     /// What tells this build from others of its maker: "13 Nov 2026" or "3.0.1".
     public static func mark(of install: FirmwareInstall) -> String? {
-        buildDay(install).map { day($0, "d MMM yyyy") } ?? install.firmware.build?.version
+        buildDay(install).map { day($0, "d MMM yyyy") } ?? install.firmware.build?.version.map(number)
     }
 
     public static func name(of release: FirmwareRelease) -> String {
@@ -76,6 +76,9 @@ public enum FirmwareText {
         "CrateDigger could not look at the firmware folders on this \(isIPod ? "iPod" : "device"). "
             + "Disconnect it and connect it again."
     }
+
+    /// Why its keys stay off on a player that cannot make the first try.
+    static let neverChanged = "CrateDigger does not change the firmware on this device."
 
     /// Up to the switch this is what every end of a run has to say.
     static func unchanged(_ deviceName: String) -> String { "The firmware on \(deviceName) has not changed." }
@@ -185,10 +188,21 @@ public enum FirmwareText {
         return "\(source.name) \(releaseName(release, dayFormat: "d MMM")) available".uppercased()
     }
 
+    /// A paragraph of a release's notes; an empty one is a gap.
+    public struct NoteLine: Equatable, Sendable {
+        public internal(set) var text: String
+        public let isHeading: Bool
+    }
+
     /// A release's notes as plain text to read: no Markdown signs, link
     /// addresses or tables (they list files to download), and one line per
     /// paragraph, so that the text wraps to the window.
     public static func readableNotes(_ notes: String, sourceID: String) -> String {
+        noteLines(notes, sourceID: sourceID).map(\.text).joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func noteLines(_ notes: String, sourceID: String) -> [NoteLine] {
         var text = notes.replacingOccurrences(of: "\r\n", with: "\n")
         if let start = FirmwareCatalogue.source(id: sourceID)?.notesStart, let range = text.range(of: start) {
             text = String(text[range.lowerBound...])
@@ -196,25 +210,26 @@ public enum FirmwareText {
         text = text.replacingOccurrences(of: #"\[([^\]\n]*)\]\([^)\n]*\)"#, with: "$1", options: .regularExpression)
         for sign in ["**", "`"] { text = text.replacingOccurrences(of: sign, with: "") }
 
-        var paragraphs: [String] = [], joinsNext = false
+        var paragraphs: [NoteLine] = [], joinsNext = false
+        func add(_ text: String, isHeading: Bool = false) { paragraphs.append(NoteLine(text: text, isHeading: isHeading)) }
         for line in text.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
             if line.isEmpty || line.hasPrefix("|") {
-                if let last = paragraphs.last, !last.isEmpty { paragraphs.append("") }
+                if paragraphs.last?.text.isEmpty == false { add("") }
                 joinsNext = false
             } else if line.hasPrefix("#") {
-                paragraphs.append(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
+                add(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces), isHeading: true)
                 joinsNext = false
             } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
-                paragraphs.append("• " + line.dropFirst(2))
+                add("• " + line.dropFirst(2))
                 joinsNext = true
             } else if joinsNext {
-                paragraphs[paragraphs.count - 1] += " " + line
+                paragraphs[paragraphs.count - 1].text += " " + line
             } else {
-                paragraphs.append(line)
+                add(line)
                 joinsNext = true
             }
         }
-        return paragraphs.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return paragraphs
     }
 
     /// The first paragraphs of readable notes, each of them whole; nil when
@@ -248,6 +263,7 @@ public enum FirmwareText {
         return number(release.tag)
     }
 
+    /// A project writes "v5.5" as its tag and in its builds, or not.
     private static func number(_ tag: String) -> String { tag.hasPrefix("v") ? String(tag.dropFirst()) : tag }
 
     /// A build's day is a day in UTC.

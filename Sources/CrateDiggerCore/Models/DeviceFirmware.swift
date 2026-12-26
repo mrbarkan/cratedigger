@@ -37,6 +37,8 @@ public struct RockboxBuildInfo: Equatable, Codable, Sendable {
         return String(format: "%04d-%02d-%02d", year, month, day)
     }
 
+    public var isForIPod: Bool { target?.hasPrefix("ipod") == true }
+
     public var modelName: String {
         switch target {
         case nil: return "iPod"

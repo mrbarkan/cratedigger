@@ -186,6 +186,7 @@ extension LibraryViewModel {
             return (profile?.id, profile?.name ?? $0.name,
                     FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
         }
+        known.firmwareHoldLine = FirmwarePageValues.holdLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil)
         return known
     }
 
@@ -293,9 +294,7 @@ extension LibraryViewModel {
         case .lookUpReleases: lookUpFirmwareReleases(profileID: profileID)
         case .countFirmwareSizes: loadFirmwareSizes(profileID: profileID)
         case .passFirmwareTry: askWhetherItCameBack(profileID: profileID)
-        case .takeBackFirmwareTry:
-            prefs.changeExternalDeviceProfile(profileID) { $0.takeBackFirmwareTry() }
-            devicePages.isShowingFirmwareTry = true
+        case .takeBackFirmwareTry: takeBackFirmwareTry(profileID: profileID)
         case .showFirmwareCopies: showFirmwareCopies()
         case .openAddress(let address): NSWorkspace.shared.open(address)
         case .sendVideos: device.map(sendVideos(to:))

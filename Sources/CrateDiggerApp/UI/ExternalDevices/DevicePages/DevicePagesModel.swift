@@ -72,7 +72,7 @@ enum DevicePagePress: Equatable {
     case lookUpReleases
     /// The other firmwares are on screen, without their sizes.
     case countFirmwareSizes
-    /// It Came Back and Try Again.
+    /// It Came Back and Check Again.
     case passFirmwareTry, takeBackFirmwareTry
     case showFirmwareCopies
     /// Only an address from Core's catalogue or its guide.
@@ -106,9 +106,10 @@ final class DevicePagesModel: ObservableObject {
     /// Devices whose space is being looked at, and whether to look again after.
     var spaceLooks: [UUID: Bool] = [:]
 
-    /// Bound for the try of the Firmware page, until that has scrolled there.
-    @Published var isShowingFirmwareTry = false
-    /// For which iPods Show Me How was opened.
+    /// The device whose Firmware page is bound for its try, until that has
+    /// scrolled there.
+    @Published private(set) var boundForFirmwareTry: UUID?
+    /// How far the first try of the firmware is on each iPod.
     var openedTries = FirmwareTryOpened()
     /// By saved device: when the owner last asked for a look at new firmware.
     var askedLooks: [UUID: Date] = [:]
@@ -143,7 +144,18 @@ final class DevicePagesModel: ObservableObject {
     }
 
     func show(_ values: DeviceOverviewValues?) {
+        // The try goes with the plug: it is not to scroll by itself later.
+        if let values, !values.isConnected, values.profile.id == boundForFirmwareTry { boundForFirmwareTry = nil }
         if values != overview { overview = values }
+    }
+
+    /// Nothing for a device that is away: its try is not on the page.
+    func bringUpFirmwareTry(isConnected: Bool, profileID: UUID) {
+        if isConnected { boundForFirmwareTry = profileID }
+    }
+
+    func firmwareTryIsUp(profileID: UUID) {
+        if boundForFirmwareTry == profileID { boundForFirmwareTry = nil }
     }
 
     /// About the device on screen; with none, nothing changes.
@@ -190,6 +202,8 @@ final class DevicePagesModel: ObservableObject {
         state.forget(profileID: profileID)
         lastSeenStore.remove(profileID: profileID)
         lastSeen = nil
+        openedTries.startOver(profileID: profileID)
+        firmwareTryIsUp(profileID: profileID)
         space[profileID] = nil
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil

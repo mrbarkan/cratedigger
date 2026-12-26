@@ -32,8 +32,9 @@ struct FirmwarePage: View {
     var body: some View {
         if let values = pages.overview, let firmware = values.firmware {
             GeometryReader { room in
-                FirmwarePageContent(firmware: firmware, noun: values.profile.kind == .rockboxIPod ? "iPod" : "device",
-                                    room: room.size, isBoundForTry: $pages.isShowingFirmwareTry, press: pages.press)
+                FirmwarePageContent(firmware: firmware, room: room.size,
+                                    isBoundForTry: pages.boundForFirmwareTry == values.profile.id,
+                                    tryIsUp: { pages.firmwareTryIsUp(profileID: values.profile.id) }, press: pages.press)
             }
             // What is opened and chosen belongs to one device.
             .id(values.profile.id)
@@ -44,10 +45,9 @@ struct FirmwarePage: View {
 private struct FirmwarePageContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let firmware: FirmwarePageValues
-    /// "iPod" or "device".
-    let noun: String
     let room: CGSize
-    @Binding var isBoundForTry: Bool
+    let isBoundForTry: Bool
+    let tryIsUp: () -> Void
     let press: (DevicePagePress) -> Void
 
     @State private var part = FirmwarePart.inUse
@@ -56,7 +56,7 @@ private struct FirmwarePageContent: View {
 
     private static let linksHeight: CGFloat = 38, tryID = "try"
     private var height: CGFloat { max(0, room.height - Self.linksHeight) }
-    private var isAway: Bool { firmware.state == .unplugged }
+    private var noun: String { firmware.isIPod ? "iPod" : "device" }
     private var isTryShown: Bool { firmware.firstTry?.isShown == true }
     /// Two columns fit beside each other with room to spare.
     private var isWide: Bool { room.width >= 880 }
@@ -64,13 +64,18 @@ private struct FirmwarePageContent: View {
     var body: some View {
         ScrollViewReader { scroller in
             VStack(spacing: 0) {
-                FirmwareLinks(part: part, inUse: firmware.inUse, press: press) { show($0, in: scroller) }
+                FirmwareLinks(part: part) { show($0, in: scroller) }
                     .frame(height: Self.linksHeight)
-                DevicePageScroll(height: height) {
+                // The four cards fit in the smallest window, so the last one stays clear.
+                DevicePageScroll(height: height, fadesFrom: part == .getToKnow ? FirmwareGuideView.cardsEnd : 0) {
                     VStack(alignment: .leading, spacing: 16) {
                         inUse { show(.getToKnow, in: scroller) }.firmwarePart(.inUse)
-                        FirmwareGuideView(firmware: firmware, noun: noun, press: press).firmwarePart(.getToKnow)
-                        FirmwareCompareView(inUse: firmware.guide.first(where: \.isInUse)?.id, isAway: isAway).firmwarePart(.compare)
+                        // A lower card was reached by scrolling, past the name and the key of what it shows.
+                        FirmwareGuideView(firmware: firmware, noun: noun, press: press) { show(.getToKnow, in: scroller) }
+                            .firmwarePart(.getToKnow)
+                        FirmwareCompareView(inUse: firmware.guide.first(where: \.isInUse)?.id, isRunning: firmware.isRunning,
+                                            word: firmware.inUseWord)
+                            .firmwarePart(.compare)
                         FirmwareCopiesView(firmware: firmware, noun: noun, press: press).firmwarePart(.keptSafe)
                     }
                     .padding(.horizontal, DevicePageMetrics.inset)
@@ -78,26 +83,26 @@ private struct FirmwarePageContent: View {
             }
             .onPreferenceChange(FirmwarePartFrames.self) { follow($0) }
             .onChange(of: part) { if $0 == .getToKnow { press(.lookUpReleases) } }
-            // After Try Again the card is there a moment later.
+            // After Check Again the card is there a moment later.
             .onChange(of: isBoundForTry && isTryShown) { if $0 { showTry(in: scroller) } }
             .onAppear { if isBoundForTry && isTryShown { showTry(in: scroller) } }
-            .onDisappear { isBoundForTry = false }
+            .onDisappear { tryIsUp() }
         }
         .task(id: uncounted) { if !uncounted.isEmpty { press(.countFirmwareSizes) } }
     }
 
     private func inUse(getToKnow: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !firmware.messages.isEmpty { FirmwareMessages(messages: firmware.messages, press: press) }
+            if !firmware.messages.isEmpty { FirmwareMessages(messages: firmware.messages, press: press, getToKnow: getToKnow) }
             if let inUse = firmware.inUse {
                 FirmwareInUseView(inUse: inUse, sketch: firmware.guide.first(where: \.isInUse)?.id,
-                                  isConnected: !isAway, noun: noun, isWide: isWide, press: press)
+                                  isRunning: firmware.isRunning, isWide: isWide, press: press)
             }
             if let first = firmware.firstTry, first.isShown {
                 FirmwareTryCard(first: first, press: press).id(Self.tryID)
             }
-            if !firmware.others.isEmpty { FirmwareOthers(others: firmware.others, noun: noun, press: press) }
-            FirmwareExplained(firmware: firmware, isIPod: noun == "iPod", isWide: isWide, press: press, getToKnow: getToKnow)
+            if !firmware.others.isEmpty { FirmwareOthers(title: firmware.othersTitle, others: firmware.others, press: press) }
+            FirmwareExplained(firmware: firmware, isWide: isWide, getToKnow: getToKnow)
         }
     }
 
@@ -113,7 +118,7 @@ private struct FirmwarePageContent: View {
         // Once the steps are in place.
         DispatchQueue.main.async {
             scroll(to: Self.tryID, in: scroller)
-            isBoundForTry = false
+            tryIsUp()
         }
     }
 
@@ -129,7 +134,7 @@ private struct FirmwarePageContent: View {
 
     /// The others whose size is not known yet.
     private var uncounted: [String] {
-        isAway || firmware.isHeld ? [] : firmware.others.filter { $0.size == nil }.map(\.id)
+        firmware.state == .unplugged || firmware.isHeld ? [] : firmware.others.filter { $0.size == nil }.map(\.id)
     }
 }
 
@@ -159,21 +164,12 @@ private extension View {
 private struct FirmwareLinks: View {
     @Environment(\.carbon) private var theme
     let part: FirmwarePart
-    let inUse: FirmwarePageValues.InUse?
-    let press: (DevicePagePress) -> Void
     let show: (FirmwarePart) -> Void
 
     var body: some View {
         HStack(spacing: 22) {
             ForEach(FirmwarePart.allCases, id: \.self, content: link)
             Spacer(minLength: 0)
-            if let look = inUse?.look {
-                HStack(spacing: 10) {
-                    if let looked = inUse?.lookedLine { DeviceNote(looked) }
-                    DeviceLinkKey(title: look.title, isOn: look.isOn) { press(.lookForFirmware) }
-                        .accessibilityHint("Looks for a newer firmware")
-                }
-            }
         }
         .padding(.horizontal, DevicePageMetrics.inset)
         .frame(maxHeight: .infinity)
@@ -213,7 +209,8 @@ private struct FirmwareCopiesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FirmwarePartTitle("Kept safe", note: "Before CrateDigger changes the firmware, it copies the one you have to this Mac.")
+            FirmwarePartTitle("Kept safe", note: !firmware.canChange ? nil
+                : "Before CrateDigger changes the firmware, it copies the one you have to this Mac.")
             if let copies = firmware.copies {
                 DeviceBoard {
                     ForEach(copies.rows) { row in
@@ -241,13 +238,16 @@ private struct FirmwareCopiesView: View {
                     .padding(.vertical, 8)
                 }
             } else {
-                DeviceNote("There is no copy of this \(noun)'s firmware on this Mac yet.", size: 12)
+                DeviceNote(firmware.noCopiesLine, size: 12)
             }
-            if let first = firmware.firstTry, first.isPassed {
+            // Not while a change is unfinished: that is seen to first.
+            if let first = firmware.firstTry, first.isPassed, firmware.canChange, firmware.state != .cutOff {
                 HStack(spacing: 10) {
                     DeviceNote("You have seen this \(noun) come back without its firmware folder, so CrateDigger may change "
                                + "its firmware.")
                     DeviceLinkKey(title: FirmwarePageValues.Try.againKey, isOn: first.canTakeBack) { press(.takeBackFirmwareTry) }
+                        .accessibilityHint(FirmwarePageValues.Try.againHint)
+                        .carbonTip(FirmwarePageValues.Try.againHint)
                 }
             }
         }
@@ -259,9 +259,9 @@ private struct FirmwareCopiesView: View {
 struct FirmwarePartTitle: View {
     @Environment(\.carbon) private var theme
     let title: String
-    let note: String
+    let note: String?
 
-    init(_ title: String, note: String) {
+    init(_ title: String, note: String?) {
         self.title = title
         self.note = note
     }
@@ -271,11 +271,11 @@ struct FirmwarePartTitle: View {
             HStack(alignment: .firstTextBaseline, spacing: 20) {
                 heading
                 Spacer(minLength: 0)
-                DeviceNote(note).fixedSize()
+                if let note { DeviceNote(note).fixedSize() }
             }
             VStack(alignment: .leading, spacing: 4) {
                 heading
-                DeviceNote(note)
+                if let note { DeviceNote(note) }
             }
         }
     }

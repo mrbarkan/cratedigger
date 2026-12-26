@@ -8,12 +8,8 @@ import SwiftUI
 struct FirmwareExplained: View {
     @Environment(\.carbon) private var theme
     let firmware: FirmwarePageValues
-    let isIPod: Bool
     let isWide: Bool
-    let press: (DevicePagePress) -> Void
     let getToKnow: () -> Void
-
-    private var isAway: Bool { firmware.state == .unplugged }
 
     var body: some View {
         // Nothing to draw without a firmware.
@@ -22,48 +18,58 @@ struct FirmwareExplained: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
         layout {
             VStack(alignment: .leading, spacing: 8) {
-                Text("What is a firmware?")
-                    .font(CarbonFont.sans(16, weight: .bold))
-                    .foregroundStyle(theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(FirmwareGuide.whatIsAFirmware, id: \.self) { DeviceNote($0, size: 12) }
-                DeviceLinkKey(title: "Which one is for me?", icon: "chevron.down", action: getToKnow)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) { heading; whichOne }
+                    VStack(alignment: .leading, spacing: 0) { heading; whichOne }
+                }
+                ForEach(FirmwareGuide.whatIsAFirmware(canChange: firmware.canChange), id: \.self) { DeviceNote($0, size: 12) }
             }
             .frame(maxWidth: isWide ? 320 : 640, alignment: .leading)
-            VStack(alignment: .leading, spacing: 12) {
-                if let inUse = firmware.inUse { drawing(inUse) }
-                if isIPod { FirmwareClaim(said: FirmwareGuide.applesSoftware, isQuiet: true) }
+            if let inUse = firmware.inUse {
+                VStack(alignment: .leading, spacing: 12) {
+                    drawing(inUse)
+                    if firmware.isIPod { FirmwareClaim(said: FirmwareGuide.applesSoftware, isQuiet: true) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 6)
     }
 
-    /// Two beside the one in use fit; the list above has them all.
+    private var heading: some View {
+        Text("What is a firmware?")
+            .font(CarbonFont.sans(16, weight: .bold))
+            .foregroundStyle(theme.ink)
+            .fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var whichOne: some View { DeviceLinkKey(title: "Which one is for me?", icon: "chevron.down", action: getToKnow) }
+
     private func drawing(_ inUse: FirmwarePageValues.InUse) -> some View {
+        HStack(alignment: .bottom, spacing: 14) {
+            onTheMusic(inUse)
+            if firmware.isIPod { applesSoftware.frame(width: 132) }
+        }
+    }
+
+    /// Two beside the one in use fit; the list above has them all, with their keys.
+    private func onTheMusic(_ inUse: FirmwarePageValues.InUse) -> some View {
         let others = firmware.others.prefix(2)
         return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 10) {
-                FirmwareCartridge(name: inUse.name, mark: inUse.mark, isInUse: true, isLit: !isAway) {
-                    Text(isAway ? "Last in use" : "In use")
-                        .font(CarbonFont.sans(11.5, weight: .semibold))
-                        .foregroundStyle(theme.ink)
-                }
-                ForEach(others) { other in
-                    FirmwareCartridge(name: other.line, mark: other.mark, isInUse: false) {
-                        if let key = other.keys.first(where: \.isSwitch) {
-                            DeviceLinkKey(title: key.title, isOn: key.isOn) { press(.card(key.action)) }
-                                .accessibilityHint(other.line)
-                        }
-                    }
-                }
+                FirmwareCartridge(name: inUse.name, mark: inUse.mark, word: firmware.inUseWord, isInUse: true,
+                                  isLit: firmware.isRunning)
+                ForEach(others) { FirmwareCartridge(name: $0.name, mark: $0.mark, isInUse: false) }
             }
             .padding(.horizontal, 12)
             HStack(spacing: 10) {
                 Image(systemName: "music.note").font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
                 Text("Your music").font(CarbonFont.sans(13, weight: .semibold))
                 Spacer(minLength: 0)
-                Text(others.isEmpty ? "Stays when you add another" : "The same for all").font(CarbonFont.sans(11.5))
+                if firmware.canChange {
+                    Text(others.isEmpty ? "Stays when you add another" : "The same for all").font(CarbonFont.sans(11.5))
+                }
             }
             .foregroundStyle(oledFG)
             .padding(.horizontal, 16)
@@ -72,23 +78,34 @@ struct FirmwareExplained: View {
             .accessibilityElement(children: .combine)
         }
     }
-}
 
-private extension FirmwarePageValues.Key {
-    var isSwitch: Bool {
-        if case .firmware(.switchTo) = action { return true }
-        return false
+    /// It stands by itself: what is on the iPod for the others is not in its lists.
+    private var applesSoftware: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Apple's own software")
+                .font(CarbonFont.sans(12.5, weight: .bold))
+                .foregroundStyle(theme.ink)
+            DeviceRowLine().padding(.vertical, 3)
+            DeviceNote(FirmwareGuide.applesSoftwareShort.text, size: 11)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(shape.strokeBorder(theme.hair, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .accessibilityElement(children: .combine)
     }
 }
 
 /// A firmware standing on the music, with what is its own.
-private struct FirmwareCartridge<Foot: View>: View {
+private struct FirmwareCartridge: View {
     @Environment(\.carbon) private var theme
     let name: String
     let mark: String?
+    var word: String?
     let isInUse: Bool
     var isLit = false
-    @ViewBuilder let foot: () -> Foot
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8, style: .continuous)
@@ -107,15 +124,18 @@ private struct FirmwareCartridge<Foot: View>: View {
                 .font(CarbonFont.sans(11))
                 .foregroundStyle(theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            foot().frame(height: 22)
+            if let word {
+                Text(word)
+                    .font(CarbonFont.sans(11.5, weight: .semibold))
+                    .foregroundStyle(theme.ink)
+            }
         }
         .padding(.horizontal, 13)
-        .padding(.top, 11)
-        .padding(.bottom, 7)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(isInUse ? theme.pageInks.inUse : theme.well.opacity(theme.isDark ? 0.55 : 0.45)))
         .overlay(shape.strokeBorder(isInUse ? theme.cyan.opacity(0.8) : theme.hair, lineWidth: 1))
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -159,26 +179,32 @@ struct FirmwareGuideView: View {
     /// "iPod" or "device".
     let noun: String
     let press: (DevicePagePress) -> Void
+    /// Brings the name and the keys of the one that was chosen into view.
+    let didChoose: () -> Void
     @AppStorage("cratedigger.ui.showHoverTips") private var showsTips = true
     /// nil until the owner chose: the first one that is not in use.
     @State private var chosen: String?
 
-    private var isAway: Bool { firmware.state == .unplugged }
+    private static let cardsWidth: CGFloat = 262
+    /// From the left of the page.
+    static let cardsEnd = DevicePageMetrics.inset + cardsWidth
+
     private var shown: String { chosen ?? firmware.guide.first { !$0.isInUse }?.id ?? "podbox" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             FirmwarePartTitle("What would you like your \(noun) to be?",
-                              note: "Your music stays where it is, and you can switch back.")
+                              note: firmware.canChange ? "Your music stays where it is, and you can switch back." : nil)
             HStack(alignment: .top, spacing: 14) {
-                VStack(spacing: 8) { ForEach(firmware.guide, content: chooser) }
-                    .frame(width: 262)
+                VStack(spacing: 7) { ForEach(firmware.guide, content: chooser) }
+                    .frame(width: Self.cardsWidth)
                 // As tall as the longest of the four, so that nothing under it
                 // moves when another is chosen.
                 ZStack(alignment: .topLeading) {
                     ForEach(firmware.guide) { row in
                         if let entry = FirmwareGuide.entry(id: row.id) {
-                            FirmwareDetail(entry: entry, row: row, isAway: isAway, noun: noun, press: press)
+                            FirmwareDetail(entry: entry, row: row, isRunning: firmware.isRunning, word: firmware.inUseWord,
+                                           noun: noun, press: press)
                                 .opacity(row.id == shown ? 1 : 0)
                                 .allowsHitTesting(row.id == shown)
                                 .disabled(row.id != shown)
@@ -204,9 +230,10 @@ struct FirmwareGuideView: View {
             Button {
                 ClickPlayer.shared.play(.key)
                 chosen = row.id
+                didChoose()
             } label: {
-                HStack(spacing: 12) {
-                    FirmwareSketch(id: row.id, width: 70)
+                HStack(spacing: 11) {
+                    FirmwareSketch(id: row.id, width: 58)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entry.wish)
                             .font(CarbonFont.sans(12.5, weight: .semibold))
@@ -214,25 +241,31 @@ struct FirmwareGuideView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 6) {
                             Text(entry.name).font(CarbonFont.sans(11.5)).foregroundStyle(theme.pageInks.quiet)
-                            if row.isInUse {
-                                DeviceLamp(isLit: !isAway, size: 6)
-                                DeviceNote(isAway ? "Last in use" : "In use", size: 11)
-                            }
+                            if row.isInUse { DeviceLamp(isLit: firmware.isRunning, size: 6) }
+                            if let word = word(row) { DeviceNote(word, size: 11).fixedSize() }
                         }
                     }
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(isOn ? theme.pageInks.accent : theme.pageInks.quiet)
+                        .accessibilityHidden(true)
                 }
-                .padding(10)
-                .frame(maxHeight: .infinity)
+                .padding(.horizontal, 10)
+                .frame(height: 63)
                 .background(shape.fill(theme.well.opacity(isOn ? 0 : theme.isDark ? 0.55 : 0.45)))
                 .overlay(shape.strokeBorder(isOn ? theme.orange : theme.hair, lineWidth: isOn ? 1.5 : 1))
                 .contentShape(shape)
             }
             .buttonStyle(.carbonHover)
             .accessibilityLabel("\(entry.name). \(entry.wish)")
-            .accessibilityValue(!row.isInUse ? "" : isAway ? "Last in use" : "In use")
+            .accessibilityValue(word(row) ?? "")
             .accessibilityAddTraits(isOn ? .isSelected : [])
         }
+    }
+
+    private func word(_ row: FirmwarePageValues.GuideRow) -> String? {
+        row.isInUse ? firmware.inUseWord : row.isOnIt ? "On this \(noun)" : nil
     }
 }
 
@@ -240,7 +273,8 @@ private struct FirmwareDetail: View {
     @Environment(\.carbon) private var theme
     let entry: FirmwareGuide.Entry
     let row: FirmwarePageValues.GuideRow
-    let isAway: Bool
+    let isRunning: Bool
+    let word: String
     let noun: String
     let press: (DevicePagePress) -> Void
 
@@ -255,7 +289,7 @@ private struct FirmwareDetail: View {
                         .accessibilityAddTraits(.isHeader)
                     FirmwareClaim(said: entry.what)
                     keys.padding(.top, 3)
-                    if let whyNot = row.whyNot { DeviceNote(whyNot) }
+                    if let whyNot = row.whyNot { FirmwareWhyNot(whyNot: whyNot, press: press) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -268,7 +302,6 @@ private struct FirmwareDetail: View {
                 FirmwareClaim(said: entry.models, isQuiet: true)
                 if let tried = row.triedHere { DeviceNote(tried) }
             }
-            Spacer(minLength: 0)
             DeviceRowLine()
             facts
         }
@@ -279,20 +312,21 @@ private struct FirmwareDetail: View {
     private var keys: some View {
         HStack(spacing: 8) {
             if row.isInUse {
-                DeviceLamp(isLit: !isAway)
-                Text("\(isAway ? "Last in use" : "In use") on this \(noun)").font(CarbonFont.sans(12.5, weight: .semibold)).foregroundStyle(theme.ink)
+                DeviceLamp(isLit: isRunning)
+                Text(word).font(CarbonFont.sans(12.5, weight: .semibold)).foregroundStyle(theme.ink)
             }
-            // The one CrateDigger cannot fetch: its page comes first.
-            if entry.handWritten != nil {
-                DeviceTextKey(title: "Open \(entry.homepage.shownHost)", lit: row.key != nil) {
-                    press(.openAddress(entry.homepage))
-                }
+            let page = entry.handWritten == nil ? "Open Its Page" : "Open \(entry.homepage.shownHost)"
+            // CrateDigger cannot fetch this one, or put the first one on.
+            let isPageKey = row.isPageNext || entry.handWritten != nil
+            if isPageKey {
+                DeviceTextKey(title: page, lit: row.isPageNext) { press(.openAddress(entry.homepage)) }
+                    .accessibilityHint(entry.name)
             }
             if let key = row.key {
-                DeviceTextKey(title: key.title, isOn: key.isOn, lit: entry.handWritten == nil) { press(.card(key.action)) }
+                DeviceTextKey(title: key.title, isOn: key.isOn, lit: !row.isPageNext) { press(.card(key.action)) }
             }
-            if entry.handWritten == nil {
-                DeviceLinkKey(title: "Its Page", icon: "arrow.up.right") { press(.openAddress(entry.homepage)) }
+            if !isPageKey {
+                DeviceLinkKey(title: page, icon: "arrow.up.right") { press(.openAddress(entry.homepage)) }
                     .accessibilityHint(entry.name)
                     .padding(.leading, row.key != nil || row.isInUse ? 4 : 0)
             }
@@ -338,9 +372,11 @@ struct FirmwareCompareView: View {
     @Environment(\.carbon) private var theme
     /// `FirmwareGuide.Entry.id`.
     let inUse: String?
-    let isAway: Bool
+    let isRunning: Bool
+    /// "In use".
+    let word: String
 
-    private static let titleWidth: CGFloat = 112, namesHeight: CGFloat = 46
+    private static let titleWidth: CGFloat = 112, namesHeight: CGFloat = 40
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -353,6 +389,7 @@ struct FirmwareCompareView: View {
                     cells(row)
                 }
             }
+            .accessibilityElement(children: .contain)
             .background(shape.fill(theme.well.opacity(theme.isDark ? 0.55 : 0.45)))
             .overlay {
                 GeometryReader { table in
@@ -373,7 +410,7 @@ struct FirmwareCompareView: View {
                 HStack(spacing: 8) {
                     FirmwareSketch(id: entry.id, width: 34)
                     Text(entry.name).font(CarbonFont.sans(13, weight: .bold)).foregroundStyle(theme.ink)
-                    if entry.id == inUse { DeviceLamp(isLit: !isAway, size: 6) }
+                    if entry.id == inUse { DeviceLamp(isLit: isRunning, size: 6) }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -381,7 +418,7 @@ struct FirmwareCompareView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(entry.id == inUse ? theme.pageInks.inUse : .clear)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(entry.name + (entry.id != inUse ? "" : isAway ? ", last in use" : ", in use"))
+                .accessibilityLabel(entry.name + (entry.id == inUse ? ", " + word.lowercased() : ""))
                 .accessibilityAddTraits(.isHeader)
             }
         }
@@ -406,7 +443,7 @@ struct FirmwareCompareView: View {
                     .foregroundStyle(said == nil ? theme.pageInks.quiet : theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 4.5)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .background(entry.id == inUse ? theme.pageInks.inUse : .clear)
                     .accessibilityLabel("\(entry.name), \(row.title): \(row.text(for: entry.id))")

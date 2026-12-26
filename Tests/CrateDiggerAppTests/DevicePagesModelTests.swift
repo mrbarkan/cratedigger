@@ -315,11 +315,27 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertEqual(second.inUse?.mark, "of 23 Dec 2026")
         XCTAssertNil(second.copies)
         XCTAssertEqual(second.messages.first?.text, "Keep it plugged in")
+        known.firmwareHoldLine = "Keep it plugged in until it is done."
+        XCTAssertEqual(try firmware(two, known).messages.first?.text, "Keep it plugged in until it is done.")
         XCTAssertEqual(second.messages.last?.key?.isOn, false)
     }
 
     func testAnotherPlayerWithoutRockboxHasNoFirmwarePage() {
         XCTAssertNil(KnownDevices().values(of: ExternalDeviceProfile(name: "CARD", kind: .sdCard), lastSeen: DeviceLastSeen()).firmware)
+    }
+
+    /// Its build says what it is, whatever it was saved as.
+    func testAnIPodThatWasSavedAsAnotherKindIsAnIPod() throws {
+        var (one, _, known) = twoIPods()
+        one = ExternalDeviceProfile(id: one.id, name: "CARD", kind: .sdCard)
+        one.volumeUUID = "A"
+        let page = try firmware(one, known)
+        XCTAssertEqual(page.firstTry?.canShow, true)
+        XCTAssertTrue(page.guide.first?.triedHere?.contains("iPod") == true)
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.connectionNote(of: one, at: Date()))(&seen)
+        known.mounted = [:]
+        XCTAssertEqual(try firmware(one, known, lastSeen: seen).messages.first?.text.hasPrefix("Your iPod is not connected."), true)
     }
 
     func testAnUnpluggedIPodShowsItsFirmwareAndTheCopiesOnTheMac() throws {
@@ -384,6 +400,18 @@ final class DevicePagesModelTests: XCTestCase {
         pages.forget(profileID: saved.id)
         XCTAssertNil(pages.askedLooks[saved.id])
         XCTAssertNil(pages.copiesOfThoseAway[saved.id])
+    }
+
+    // MARK: Its try
+
+    func testTheWayToTheTryBelongsToOneConnectedDevice() {
+        pages.bringUpFirmwareTry(isConnected: false, profileID: iPod.id)
+        XCTAssertNil(pages.boundForFirmwareTry)
+        pages.bringUpFirmwareTry(isConnected: true, profileID: iPod.id)
+        pages.show(values(other, connected: false))
+        XCTAssertEqual(pages.boundForFirmwareTry, iPod.id)
+        pages.show(values(iPod, connected: false))
+        XCTAssertNil(pages.boundForFirmwareTry, "it is not to scroll there when it is plugged in again")
     }
 
     // MARK: Its links

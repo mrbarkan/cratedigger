@@ -182,15 +182,49 @@ final class DeviceOverviewTests: XCTestCase {
     }
 
     /// Its folder is away because the steps of the try say so.
-    func testInTheMiddleOfTheFirmwareTryNothingWasCutOff() {
-        var facts = facts()
+    private func inFirmwareTry(isIPod: Bool = true) -> DeviceOverviewFacts {
+        var facts = facts(kind: isIPod ? .rockboxIPod : .sdCard)
         let install = FirmwareInstall.make(".rockbox-away")
+        let situation = FirmwareSituation.decide(.init(parked: [install.folderName]), record: nil)
         facts.firmwareActions = .available(
-            installs: [install], record: nil, previous: [], copies: [],
-            situation: .decide(.init(parked: [install.folderName]), record: nil), passed: [], isMatchedByUUID: true, isIPod: true)
-        let overview = DeviceOverview(facts)
-        XCTAssertEqual(overview.cards, [])
-        XCTAssertEqual(overview.line, "You are checking this iPod, so its firmware folder is away. Nothing is waiting.")
+            installs: [install], record: nil, previous: [], copies: [], situation: situation, passed: [],
+            isMatchedByUUID: true, isIPod: isIPod)
+        facts.found = .init(installs: [install], firmware: nil, hasFirmwareCopy: false, situation: situation, notes: [])
+        return facts
+    }
+
+    /// The iPod has no firmware to start until the steps are done.
+    func testInTheMiddleOfTheFirmwareTryTheCardLeadsToItsSteps() throws {
+        let facts = inFirmwareTry()
+        let card = try onlyCard(facts)
+        XCTAssertEqual(card.level, .cutOffFirmware)
+        XCTAssertEqual(card.title, "Its firmware folder is away")
+        XCTAssertEqual(card.key, "Show the Steps")
+        XCTAssertEqual(card.action, .showFirmwareTry)
+        XCTAssertTrue(card.needsDevice)
+        XCTAssertEqual(DeviceOverview(facts).waitingPages, [.overview, .firmware])
+        XCTAssertFalse(DeviceOverview(facts).line.contains("Nothing is waiting"))
+    }
+
+    /// It runs PodBox as before, once the folder is back.
+    func testInTheMiddleOfTheFirmwareTryItStillRunsPodBox() {
+        let glance = DeviceGlance(inFirmwareTry())
+        XCTAssertEqual(glance.rows.first { $0.id == .firmware }?.value, "PodBox, 13 Nov 2026")
+        XCTAssertNotEqual(glance.model, "Rockbox iPod")
+        XCTAssertNil(glance.videoLimit)
+    }
+
+    /// There are no steps for it.
+    func testAnotherPlayerIsNeverShownTheStepsOfTheFirmwareTry() throws {
+        let away = try onlyCard(inFirmwareTry(isIPod: false))
+        XCTAssertEqual(away.action, .openPage(.firmware))
+        XCTAssertTrue(away.text.contains(".rockbox-away"), away.text)
+
+        var update = facts(kind: .sdCard)
+        firmware(&update, passed: [])
+        let card = try onlyCard(update)
+        XCTAssertNil(card.action)
+        XCTAssertTrue(card.text.hasSuffix("CrateDigger does not change the firmware on this device."), card.text)
     }
 
     func testBeforeTheFirmwareTryTheKeyShowsHow() throws {

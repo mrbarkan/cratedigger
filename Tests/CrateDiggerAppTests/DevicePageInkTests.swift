@@ -27,7 +27,8 @@ final class DevicePageInkTests: XCTestCase {
             }
             let inks = theme.pageInks
             let inUse = Color(palette: inks.inUse.paletteColor.composited(over: theme.paper.paletteColor))
-            for (what, ratio) in [("quiet", contrast(inks.quiet, theme.paper)), ("accent", contrast(inks.accent, theme.paper)),
+            for (what, ratio) in [("quiet", contrast(inks.quiet, theme.paper)), ("second", contrast(inks.second, theme.paper)),
+                                  ("accent", contrast(inks.accent, theme.paper)),
                                   ("quiet, in use", contrast(inks.quiet, inUse)), ("ink, in use", contrast(theme.ink, inUse)),
                                   ("page key", contrast(inks.pageKey, theme.metal)),
                                   ("on the accent", contrast(inks.onAccent, theme.orange))] {

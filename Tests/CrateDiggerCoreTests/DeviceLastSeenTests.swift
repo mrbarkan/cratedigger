@@ -51,6 +51,25 @@ final class DeviceLastSeenTests: XCTestCase {
         XCTAssertEqual(DeviceLastSeenStore(directory: directory).load(profileID: id, volumeUUID: "DISK-A"), noted)
     }
 
+    /// Noted by builds that did not know which of the others are damaged.
+    func testARecordWithoutTheDamagedOnesCanStillBeRead() throws {
+        var damaged = connection
+        damaged.damagedFirmwares = [0]
+        let data = try JSONEncoder().encode(damaged)
+        XCTAssertEqual(try JSONDecoder().decode(DeviceLastSeen.Connection.self, from: data), damaged)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old["damagedFirmwares"] = nil
+        let read = try JSONDecoder().decode(DeviceLastSeen.Connection.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(read, connection)
+    }
+
+    func testADamagedOtherIsNoted() {
+        let noted = DeviceLastSeen.Connection(
+            installs: [.make(), .make(".rockbox-cd-podbox-20261001", "-261001", hasImage: false)], firmware: nil,
+            hasFirmwareCopy: false, situation: .calm, notes: [])
+        XCTAssertEqual(noted.damagedFirmwares, [0])
+    }
+
     func testEachPartKeepsItsOwnDate() {
         store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
         store.update(profileID: id, volumeUUID: "DISK-A") {

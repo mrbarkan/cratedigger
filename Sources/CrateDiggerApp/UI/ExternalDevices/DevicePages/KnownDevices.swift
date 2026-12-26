@@ -31,6 +31,8 @@ struct KnownDevices {
     /// The iPod firmware work has, and what to do meanwhile. By saved device: a
     /// restart can bring it back under another path. No ID when it was removed.
     var held: (profileID: UUID?, name: String, line: String)?
+    /// The same for the Firmware page, with why and until when.
+    var firmwareHoldLine: String?
     /// Kept by `DevicePagesModel`.
     var openedTries = FirmwareTryOpened()
     /// When the owner last asked for a look at new firmware (`checkedAt`).
@@ -50,11 +52,12 @@ struct KnownDevices {
         let lastSeen = isAnotherDisk ? DeviceLastSeen() : lastSeen
         var facts = DeviceOverviewFacts(kind: profile.kind, deviceName: profile.name, isConnected: device != nil,
                                         isMatchedByUUID: device.map(profile.isMatchedByUUID) ?? false)
+        facts.hasBuildForIPod = hasBuildForIPod(profile, lastSeen: lastSeen)
         facts.hasPlace = profile.volumeUUID != nil || profile.rootDisplayPath != nil
         facts.lastSeen = lastSeen
         facts.found = connection(of: profile)
         facts.songs = device.flatMap { songs[$0.id] }
-        facts.firmwareActions = device.flatMap { firmwareActions(for: profile, on: $0) }
+        facts.firmwareActions = device.flatMap { firmwareActions(for: profile, on: $0, isIPod: facts.isIPod) }
         facts.firmwareRecord = state?.currentRecord
         facts.notes = device.flatMap { notes[$0.id] } ?? []
         facts.work = work[profile.id] ?? DeviceSyncWork()
@@ -96,20 +99,21 @@ struct KnownDevices {
 
     private func firmwarePage(of profile: ExternalDeviceProfile, on device: MountedDevice?,
                               lastSeen: DeviceLastSeen) -> FirmwarePageFacts {
-        var facts = FirmwarePageFacts(deviceName: profile.name, isIPod: profile.kind == .rockboxIPod,
+        let isIPod = profile.kind == .rockboxIPod || hasBuildForIPod(profile, lastSeen: lastSeen)
+        var facts = FirmwarePageFacts(deviceName: profile.name, isIPod: isIPod,
                                       isConnected: device != nil,
                                       isMatchedByUUID: device.map(profile.isMatchedByUUID) ?? false)
         facts.lastSeen = lastSeen
         facts.passed = profile.podBoxPreferences.passedChecks
         facts.releases = releases
-        if let held, held.profileID == profile.id { facts.holdLine = held.line }
+        if let held, held.profileID == profile.id { facts.holdLine = firmwareHoldLine ?? held.line }
         guard let device else {
             facts.copies = copiesOfThoseAway[profile.id] ?? []
             return facts
         }
         let state = firmwareStates[profile.id]
         facts.volume = device.volumeURL
-        facts.actions = firmwareActions(for: profile, on: device)
+        facts.actions = firmwareActions(for: profile, on: device, isIPod: isIPod)
         facts.installs = state?.installs ?? []
         facts.firmware = firmware[device.id]
         facts.situation = state?.situation ?? firmwareLooks[profile.id]?.situation
@@ -120,15 +124,24 @@ struct KnownDevices {
         facts.copies = state?.copies ?? []
         facts.notes = notes[device.id] ?? []
         facts.hasOpenedTry = openedTries.contains(profileID: profile.id, volumeUUID: device.volumeUUID)
+        facts.hasSeenAway = openedTries.hasSeenAway(profileID: profile.id, volumeUUID: device.volumeUUID)
         return facts
     }
 
     /// nil only until the firmware of a connected device was looked at.
-    private func firmwareActions(for profile: ExternalDeviceProfile, on device: MountedDevice) -> FirmwareActions? {
+    private func firmwareActions(for profile: ExternalDeviceProfile, on device: MountedDevice,
+                                 isIPod: Bool) -> FirmwareActions? {
         guard let look = firmwareLooks[profile.id] else { return nil }
         return (firmwareStates[profile.id] ?? FirmwareState(installs: [], situation: look.situation))
             .actions(passed: profile.podBoxPreferences.passedChecks, isMatchedByUUID: profile.isMatchedByUUID(device),
-                     isIPod: profile.kind == .rockboxIPod)
+                     isIPod: isIPod)
+    }
+
+    private func hasBuildForIPod(_ profile: ExternalDeviceProfile, lastSeen: DeviceLastSeen) -> Bool {
+        if lastSeen.connected?.value.isIPod == true { return true }
+        guard let device = mounted[profile.id] else { return false }
+        return firmware[device.id]?.build?.isForIPod == true
+            || firmwareStates[profile.id]?.installs.contains { $0.firmware.build?.isForIPod == true } == true
     }
 
     /// nil while it is away, and until its folders could be listed.

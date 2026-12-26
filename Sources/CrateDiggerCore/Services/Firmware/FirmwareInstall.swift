@@ -38,6 +38,8 @@ public struct FirmwareInstall: Identifiable, Equatable, Sendable {
 
     public var id: String { folderName }
     public var isLive: Bool { DeviceWritePolicy.key(forRelativePath: folderName) == ".rockbox" }
+    /// Under the name the steps of the first try give the live one.
+    var isAwayForTheTry: Bool { FirmwareFolderName(folderName) == .away }
     public var title: String {
         sourceID.flatMap(FirmwareCatalogue.source(id:))?.name ?? "Unknown Rockbox build"
     }
