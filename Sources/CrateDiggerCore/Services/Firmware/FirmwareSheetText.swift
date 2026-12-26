@@ -193,9 +193,10 @@ public enum FirmwareSheetText {
                 + "version in use now."
     }
 
-    /// How the owner finds out what that switch asks (M16a in
-    /// `docs/PODBOX_CHECKS.md`). `volume` is where the iPod is mounted now.
-    public static func checkSteps(volume: URL, deviceName: String) -> [String] {
+    /// How the owner finds out whether the iPod comes back without a firmware
+    /// (M16a in `docs/PODBOX_CHECKS.md`). `volume` is where it is mounted now,
+    /// `passKey` the key to press then; nil for the switch in Preferences.
+    public static func checkSteps(volume: URL, deviceName: String, passKey: String? = nil) -> [String] {
         func quoted(_ name: String) -> String {
             "'" + volume.appendingPathComponent(name).path.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
@@ -210,8 +211,9 @@ public enum FirmwareSheetText {
             "4. Connect it. It must appear on the Mac. If it does not: hold Menu + Select until the logo shows, then "
                 + "hold Select + Play until it says that it can be disconnected.",
             "5. In Terminal:\nmv \(away) \(live)",
-            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, turn the switch on. If "
-                + "it did not appear, leave the switch off.",
+            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, "
+                + (passKey.map { "press \($0). If it did not appear, do not press it." }
+                    ?? "turn the switch on. If it did not appear, leave the switch off."),
         ]
     }
 

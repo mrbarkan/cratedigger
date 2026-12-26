@@ -89,6 +89,10 @@ public struct FirmwareTryList: Equatable, Sendable {
 
     // MARK: The rows
 
+    static func notSeen(_ name: String, noun: String = "iPod") -> String {
+        "CrateDigger has not seen \(name) start on this \(noun) model."
+    }
+
     private static let isThere = "It is on the iPod already."
 
     private static func row(of source: FirmwareSource, _ answer: Answer, target: String, installs: [FirmwareInstall],
@@ -115,9 +119,7 @@ public struct FirmwareTryList: Equatable, Sendable {
                 notes.append("Another \(source.name) is on the iPod already. To keep its settings and plays, switch to that "
                              + "one and update it.")
             }
-            if !source.startsOn.contains(target) {
-                notes.append("CrateDigger has not seen \(source.name) start on this iPod model.")
-            }
+            if !source.startsOn.contains(target) { notes.append(notSeen(source.name)) }
             return row((build + ["\(size(release.size)) to download"]).joined(separator: " · "), notes, .add)
         }
     }
@@ -147,7 +149,7 @@ public struct FirmwareTryList: Equatable, Sendable {
     /// Nobody published a checksum of this one, so its maker is only what it says.
     private static func notes(on zip: FirmwarePickedZip, live: FirmwareInstall) -> [String] {
         guard let source = zip.package.sourceID.flatMap(FirmwareCatalogue.source(id:)) else {
-            return ["CrateDigger does not know who made this firmware.", "CrateDigger has not seen it start on this iPod model."]
+            return ["CrateDigger does not know who made this firmware.", notSeen("it")]
         }
         if source.id == live.sourceID {
             return ["The zip says it is \(source.name), as the one in use is. CrateDigger cannot prove that.",
@@ -155,7 +157,7 @@ public struct FirmwareTryList: Equatable, Sendable {
         }
         return ["The zip says it is \(source.name). CrateDigger cannot prove that."]
             + (source.startsOn.contains(zip.package.build.target ?? "") ? []
-                : ["CrateDigger has not seen \(source.name) start on this iPod model."])
+                : [notSeen(source.name)])
     }
 
     private static func size(_ bytes: Int) -> String {

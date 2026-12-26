@@ -149,11 +149,11 @@ public enum FirmwareText {
     }
 
     /// Why there is no looking for a newer build of this install; nil when there is.
-    public static func notCheckedLine(_ install: FirmwareInstall) -> String? {
+    public static func notCheckedLine(_ install: FirmwareInstall, isIPod: Bool = true) -> String? {
         guard install.updateSource == nil else { return nil }
         return install.sourceID == nil
             ? "CrateDigger does not know who made this build, so it cannot look for a newer one."
-            : "CrateDigger cannot look for new firmware for this iPod model yet."
+            : "CrateDigger cannot look for new firmware for this \(isIPod ? "iPod" : "device") model yet."
     }
 
     public static func answerLine(_ answer: FirmwareUpdateAnswer, sourceName: String,
