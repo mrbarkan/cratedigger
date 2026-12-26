@@ -13,6 +13,8 @@ public struct FirmwarePageValues: Equatable, Sendable {
         case notStarted
         /// A change of firmware was cut off.
         case cutOff
+        /// The owner took its folder away, as the steps of the try say.
+        case inFirstTry
         case ready
         case unplugged
         /// Away, and nothing was ever noted of it.
@@ -21,7 +23,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
 
     public struct Key: Equatable, Sendable {
         public let title: String
-        /// `.firmware`, `.chooseRoot` or `.showFirmwareTry`.
+        /// `.firmware` or `.chooseRoot`.
         public let action: DeviceCard.Action
         public let isOn: Bool
     }
@@ -115,7 +117,14 @@ public struct FirmwarePageValues: Equatable, Sendable {
         /// What Show Me How shows. Empty while it is not connected.
         public let steps: [String]
         public let isPassed: Bool
-        /// It Came Back is on: ask `question`, and pass it only on a yes.
+        /// It has a place on the page: there is a folder to try it with, or it
+        /// is under way.
+        public let isShown: Bool
+        /// The steps are on the page.
+        public let isOpen: Bool
+        /// Try Again is on.
+        public let canTakeBack: Bool
+        /// It Came Back is on, once the steps were opened: ask `question`, and pass it only on a yes.
         public let canPass: Bool
         /// Show Me How is on.
         public let canShow: Bool
@@ -181,6 +190,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
         guard let actions = facts.actions else { return .looking }
         if !actions.wasLookedAt { return .couldNotLook }
         if actions.finish != nil { return .cutOff }
+        if facts.situation?.isInFirstTry == true { return .inFirstTry }
         if facts.live == nil { return .none }
         return facts.notes.contains { $0.kind == .notBooted } ? .notStarted : .ready
     }
@@ -201,9 +211,10 @@ public struct FirmwarePageValues: Equatable, Sendable {
         case .looking:
             // Firmware work has the iPod to itself, so nobody is looking.
             if facts.holdLine == nil { messages.append(plain("CrateDigger is still looking at your \(facts.noun).")) }
-        case .couldNotLook, .none, .notStarted, .cutOff, .ready:
+        case .couldNotLook, .none, .notStarted, .cutOff, .inFirstTry, .ready:
             if let empty = facts.actions?.emptyLine { messages.append(plain(empty)) }
-            if let reason = reason(facts) { messages.append(reason) }
+            // The card of the try says it as well.
+            if let reason = reason(facts), !isTryShown(facts, state) || state == .inFirstTry { messages.append(reason) }
         }
         let notes = facts.isConnected ? facts.notes : facts.lastSeen.connected?.value.notes ?? []
         messages += notes.filter { DeviceNotePlaces.pages($0.kind).contains(.firmware) }.map { plain($0.text) }
@@ -223,9 +234,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
                                + "firmware. Choose where it is again.",
                            key: Key(title: "Choose…", action: .chooseRoot, isOn: isFree))
         }
-        if let finish = actions.finish { return Message(text: caption, key: key(finish, facts)) }
-        return Message(text: caption, key: facts.isIPod
-            ? Key(title: Try.showKey, action: .showFirmwareTry, isOn: isFree) : nil)
+        return Message(text: caption, key: key(actions.finish, facts))
     }
 
     // MARK: In use
@@ -241,20 +250,22 @@ public struct FirmwarePageValues: Equatable, Sendable {
         let hasNotes = record?.answer == .newer || record?.answer == .cannotTell
         let notes = hasNotes ? FirmwareText.readableNotes(record?.release?.notes ?? "", sourceID: live.sourceID ?? "") : ""
         let isUpdate = actions?.main?.action == .update
+        let isSilent = isSilentFailure(facts)
         let line: String?
         if facts.isChecking {
             line = "Looking for a newer one…"
         } else if let source {
-            line = record.map { FirmwareText.answerLine($0.answer, sourceName: source.name, release: $0.release) }
+            line = isSilent ? "CrateDigger does not know yet whether there is a newer one."
+                : record.map { FirmwareText.answerLine($0.answer, sourceName: source.name, release: $0.release) }
                 ?? "CrateDigger has not looked for a newer one yet."
         } else {
             line = FirmwareText.notCheckedLine(live, isIPod: facts.isIPod)
         }
         return InUse(
             name: live.title, mark: mark(of: live), isDamaged: !live.hasImage, line: line,
-            lookedLine: source == nil || facts.isChecking ? nil : record.map { days.lookedLine($0) },
+            lookedLine: source == nil || facts.isChecking || isSilent ? nil : record.map { days.lookedLine($0) },
             look: source.map { _ in
-                Look(title: record == nil ? "Look Now" : "Look Again",
+                Look(title: record == nil || isSilent ? "Look Now" : "Look Again",
                      isOn: actions?.wasLookedAt == true && !facts.isChecking && facts.holdLine == nil)
             },
             main: key(actions?.main, facts), goBack: goBack(facts),
@@ -263,6 +274,12 @@ public struct FirmwarePageValues: Equatable, Sendable {
                                   "You can go back to the one you have now"] : [],
             downloadLine: isUpdate ? record?.release.map { "\(size(Int64($0.size))) to download." } : nil,
             homepage: live.sourceID.flatMap(FirmwareCatalogue.source(id:))?.homepage)
+    }
+
+    /// CrateDigger looked by itself and it failed: nobody waited for that.
+    private static func isSilentFailure(_ facts: FirmwarePageFacts) -> Bool {
+        guard case .failed? = facts.record?.answer else { return false }
+        return !facts.wasLookAskedFor
     }
 
     private static func lastInUse(_ facts: FirmwarePageFacts) -> InUse? {
@@ -380,6 +397,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
         case .looking: return "CrateDigger is still looking at your \(facts.noun)."
         case .couldNotLook: return facts.actions?.caption
         case .cutOff: return "The firmware on this \(facts.noun) is not finished. See to that first."
+        case .inFirstTry: return "Finish the check of this \(facts.noun) first."
         case .none:
             return "CrateDigger adds a firmware beside one that is in place. Its page says how to put the first one on."
         case .notStarted, .ready:
@@ -392,9 +410,8 @@ public struct FirmwarePageValues: Equatable, Sendable {
 
     private static func firstTry(_ facts: FirmwarePageFacts, _ state: State) -> Try? {
         guard facts.isIPod, state != .neverSeen else { return nil }
-        // Known by name alone, it may not be the one it was passed on.
-        let isPassed = facts.passed.contains(FirmwareActions.m16aCheck)
-            && (!facts.isConnected || facts.isMatchedByUUID)
+        let isPassed = isTryPassed(facts)
+        let isUnderWay = state == .inFirstTry
         let whyNot: String?
         if let held = facts.holdLine {
             whyNot = held
@@ -408,8 +425,23 @@ public struct FirmwarePageValues: Equatable, Sendable {
         return Try(steps: facts.isConnected ? facts.volume.map {
                        FirmwareSheetText.checkSteps(volume: $0, deviceName: facts.deviceName, passKey: Try.passKey)
                    } ?? [] : [],
-                   isPassed: isPassed, canPass: whyNot == nil && facts.hasOpenedTry && !isPassed,
+                   isPassed: isPassed, isShown: isTryShown(facts, state), isOpen: facts.hasOpenedTry || isUnderWay,
+                   canTakeBack: isPassed && facts.holdLine == nil && !isUnderWay,
+                   canPass: whyNot == nil && (facts.hasOpenedTry || isUnderWay) && !isPassed,
                    canShow: whyNot == nil, whyNot: whyNot)
+    }
+
+    /// Known by name alone, it may not be the one it was passed on.
+    private static func isTryPassed(_ facts: FirmwarePageFacts) -> Bool {
+        facts.passed.contains(FirmwareActions.m16aCheck) && (!facts.isConnected || facts.isMatchedByUUID)
+    }
+
+    /// Only while it holds a key back. When its folder is away the steps stay,
+    /// also once it is passed: they say how to put the folder back.
+    private static func isTryShown(_ facts: FirmwarePageFacts, _ state: State) -> Bool {
+        guard facts.isIPod, facts.isConnected, facts.isMatchedByUUID else { return false }
+        if state == .inFirstTry { return true }
+        return !isTryPassed(facts) && facts.live != nil && facts.actions?.finish == nil && facts.actions?.caption != nil
     }
 
     private static func day(_ iso: String) -> String {

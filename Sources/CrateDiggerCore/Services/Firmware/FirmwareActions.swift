@@ -41,7 +41,8 @@ public struct FirmwareActions: Equatable, Sendable {
     public private(set) var finish: Button?
     /// Those of each parked folder.
     public private(set) var parked: [String: [Button]] = [:]
-    /// In place of the firmware in use, when there is none.
+    /// In place of the firmware in use, when there is none. In the middle of
+    /// the first try there is no button beside it.
     public private(set) var emptyLine: String?
     /// false when the device could not be looked at, and `caption` says so.
     public private(set) var wasLookedAt = true
@@ -65,6 +66,13 @@ public struct FirmwareActions: Equatable, Sendable {
         let noun = isIPod ? "iPod" : "device"
         let unknown = "CrateDigger knows this \(noun) only by its name, so it does not change its firmware. "
             + "Choose its mounted root again under Device."
+        guard !situation.isInFirstTry else {
+            actions.emptyLine = isIPod ? "You are checking this iPod, so its firmware folder is away."
+                : "The firmware folder on this device has another name."
+            actions.caption = isIPod ? "Go on with the steps of the check. Step 5 puts the folder back."
+                : "Name the folder \(FirmwareFolderName.away.name) \(FirmwareFolderName.live.name) again to start it."
+            return actions
+        }
         guard !situation.isUnfinished else {
             // Whatever the check says: this is how the iPod gets a firmware back.
             actions.finish = Button(action: .finish, title: "See What Is Left to Do…", isOn: isMatchedByUUID)

@@ -181,6 +181,18 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.text, "It is newer than the one on this iPod, and it is on it already.")
     }
 
+    /// Its folder is away because the steps of the try say so.
+    func testInTheMiddleOfTheFirmwareTryNothingWasCutOff() {
+        var facts = facts()
+        let install = FirmwareInstall.make(".rockbox-away")
+        facts.firmwareActions = .available(
+            installs: [install], record: nil, previous: [], copies: [],
+            situation: .decide(.init(parked: [install.folderName]), record: nil), passed: [], isMatchedByUUID: true, isIPod: true)
+        let overview = DeviceOverview(facts)
+        XCTAssertEqual(overview.cards, [])
+        XCTAssertEqual(overview.line, "You are checking this iPod, so its firmware folder is away. Nothing is waiting.")
+    }
+
     func testBeforeTheFirmwareTryTheKeyShowsHow() throws {
         var facts = facts()
         firmware(&facts, passed: [])

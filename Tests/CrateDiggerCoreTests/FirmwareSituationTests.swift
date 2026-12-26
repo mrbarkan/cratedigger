@@ -133,6 +133,37 @@ final class FirmwareSituationTests: XCTestCase {
         assert(Found(), offers: [])
     }
 
+    // MARK: The first try
+
+    /// The owner gave the folder the name of `FirmwareSheetText.checkSteps`.
+    func testInTheMiddleOfTheFirstTryNothingWasCutOff() throws {
+        let ipod = try FakeIPod(flavour: .noRockbox)
+        try ipod.addFirmware(FirmwareFolderName.away.name)
+        for others in [[], [nov]] {
+            for other in others { try ipod.addFirmware(other) }
+            let situation = FirmwareSituation.decide(try FirmwareSituation.look(volumeRoot: ipod.root), record: nil)
+            XCTAssertTrue(situation.isInFirstTry, "\(others)")
+            XCTAssertFalse(situation.isUnfinished)
+            XCTAssertEqual(situation.offers, [])
+        }
+        try ipod.addFirmware()
+        XCTAssertFalse(FirmwareSituation.decide(try FirmwareSituation.look(volumeRoot: ipod.root), record: nil).isInFirstTry, "it is back")
+    }
+
+    func testARunThatWasCutOffIsNoFirstTry() {
+        let away = FirmwareFolderName.away.name
+        let cutOff: [(Found, FirmwareRunRecord?)] = [
+            (Found(parked: [nov]), nil), (Found(parked: [away]), record(goesLive: ready, livesOnAs: away)),
+            (Found(hasReady: true, parked: [away]), nil), (Found(hasNew: true, parked: [away]), nil),
+            (Found(hasTrash: true, parked: [away]), nil), (Found(hasDamagedLive: true, parked: [away]), nil),
+        ]
+        for (found, record) in cutOff {
+            let situation = FirmwareSituation.decide(found, record: record)
+            XCTAssertFalse(situation.isInFirstTry, "\(found)")
+            XCTAssertTrue(situation.isUnfinished, "\(found)")
+        }
+    }
+
     // MARK: Looking
 
     func testWhichCopyWasBegunIsRead() throws {

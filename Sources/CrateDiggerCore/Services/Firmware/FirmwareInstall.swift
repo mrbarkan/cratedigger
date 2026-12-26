@@ -85,6 +85,8 @@ public struct FirmwareFolderName: Hashable, Sendable {
     public static let ready = FirmwareFolderName(known: ".rockbox-cd-ready")
     /// Being removed. Never an install.
     public static let trash = FirmwareFolderName(known: ".rockbox-cd-trash")
+    /// `.rockbox` while the owner does the first try (`FirmwareSheetText.checkSteps`).
+    public static let away = FirmwareFolderName(known: ".rockbox-away")
 
     public let name: String
     private let key: String

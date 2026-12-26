@@ -200,7 +200,7 @@ public enum FirmwareSheetText {
         func quoted(_ name: String) -> String {
             "'" + volume.appendingPathComponent(name).path.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
-        let live = quoted(".rockbox"), away = quoted(".rockbox-away")
+        let live = quoted(FirmwareFolderName.live.name), away = quoted(FirmwareFolderName.away.name)
         return [
             "Copy these steps first: they are not shown while the iPod is away.",
             "1. In Disk Utility press Unmount for \(deviceName), then Mount. Do not eject. The iPod must stay on its USB "

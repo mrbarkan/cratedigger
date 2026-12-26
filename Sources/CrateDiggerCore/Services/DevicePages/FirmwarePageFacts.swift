@@ -22,6 +22,8 @@ public struct FirmwarePageFacts: Equatable, Sendable {
     /// The check of the firmware that is in use now.
     public var record: FirmwareCheckRecord?
     public var isChecking = false
+    /// The owner asked for the look in `record`, since the app was opened.
+    public var wasLookAskedFor = false
     /// Bytes by folder name, as far as they were counted.
     public var sizes: [String: Int64] = [:]
     /// Those of this iPod on this Mac, also while it is away.

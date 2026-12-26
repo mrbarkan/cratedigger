@@ -59,6 +59,9 @@ public struct FirmwareSituation: Equatable, Sendable {
     public let hasSwitched: Bool
     /// There is a `.rockbox`, and the iPod cannot start it.
     public let hasDamagedLive: Bool
+    /// The owner is in the middle of the first try: the firmware folder has the
+    /// name its steps give it, and no run of the installer left anything.
+    public let isInFirstTry: Bool
 
     /// Reads names and one small note, so it may be done whenever an iPod is
     /// connected. Throws when the iPod cannot be listed: one that has just gone
@@ -86,6 +89,10 @@ public struct FirmwareSituation: Equatable, Sendable {
     }
 
     public static func decide(_ found: Found, record: FirmwareRunRecord?) -> FirmwareSituation {
+        guard !isFirstTry(found, record: record) else {
+            return FirmwareSituation(isUnfinished: false, offers: [], hasRootImage: found.hasRootImage,
+                                     closesRecord: false, hasSwitched: false, hasDamagedLive: false, isInFirstTry: true)
+        }
         // The disk first; the Mac may know of a run that did not get that far.
         let begun = found.newIsOfCopy ?? (record?.kind == .putBack ? record?.copy : nil)
         let offers = found.hasLive ? offersBesideALiveOne(found, begun: begun, wasAdding: record?.kind == .add)
@@ -97,7 +104,14 @@ public struct FirmwareSituation: Equatable, Sendable {
             && record?.livesOnAs.map(found.parked.contains) ?? true
         return FirmwareSituation(isUnfinished: !offers.isEmpty, offers: offers, hasRootImage: found.hasRootImage,
                                  closesRecord: closesRecord, hasSwitched: hasSwitched,
-                                 hasDamagedLive: found.hasDamagedLive)
+                                 hasDamagedLive: found.hasDamagedLive, isInFirstTry: false)
+    }
+
+    /// Only the steps of the try use that name, and a run leaves a record on
+    /// this Mac or a folder of its own.
+    private static func isFirstTry(_ found: Found, record: FirmwareRunRecord?) -> Bool {
+        record == nil && !found.hasLive && !found.hasDamagedLive && !found.hasNew && !found.hasReady && !found.hasTrash
+            && found.parked.contains { FirmwareFolderName($0) == .away }
     }
 
     /// Never Finish: the iPod may have been used since.
