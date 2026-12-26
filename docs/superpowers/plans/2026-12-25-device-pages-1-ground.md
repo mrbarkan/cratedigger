@@ -248,3 +248,29 @@ extension LibraryViewModel {
 - [ ] Browsing timed on a 14,000-track scratch library before (`33f3fc09`) and after: choosing All Records, typing a search, arrowing down 200 rows.
 - [ ] Adversarial review of the whole step's diff; fixes with a test seen failing first.
 - [ ] `.claude/rules` are only in the main checkout, which has the owner's own uncommitted changes: write the rule text for this area into the plan's end for the merge, do not edit them there.
+
+---
+
+## What the proof showed (2026-12-26)
+
+- Whole suites on `62336407`: Core 4210 tests, App 495, no failures.
+- Run through on a FAT image in the app: choosing, the keys of the row and the cards, the name with Return, Esc and another device chosen, Type and Folder layout with Cancel, Import, SYNC and a cancelled SYNC, detach and attach at another path, Go to Current Song, Space, mini and compact, an Eject refused by an open file, + beside DEVICES, removing. `.rockbox` was unchanged by the SYNC. What it found is fixed in `62336407`.
+- 14,000 made-up tracks, longest pause, before (`33f3fc09`) and after: All Records 0.79 to 0.88 s in both, a search 0.42 to 0.50 s in both, 200 rows arrowed in 18 to 20 s in both. Saved devices in the list make no difference.
+- Not tried: a disk that hangs, VoiceOver by ear, a drag in the list of devices with the mouse.
+
+## For `.claude/rules` at the merge
+
+The rule files live only in the main checkout, so these go in when the branch is merged.
+
+`device-transfers.md`:
+- A saved device changes only through `changeExternalDeviceProfile(_:_:)` (one field at a time, saved at once) and is added only by `addExternalDeviceProfile`. There is no Save key and no whole profile written back: a copy held during a long job would undo what the owner changed meanwhile.
+- CNVRT's picks for a device are kept when a send starts and when the route is left, never at the end of a run.
+- Say a device's name with `LibraryViewModel.name(of:)`, not `MountedDevice.name`, which is its volume's.
+
+New `device-pages.md` (paths: `**/DevicePages/**`, `**/DevicePages.swift`, `DeviceProfileEdits.swift`):
+- Core decides what a page shows (`DevicePages`, `DeviceOverview`, `DeviceGlance`, `DeviceBar`); views draw it. No page reads the device: values are gathered off the views by `refreshDevicePages`.
+- `DevicePagesModel` is apart from `LibraryViewModel` so that playback does not draw the pages again. Pages ask for work through `press`.
+- `DevicePages.built` lists the pages that exist. A key to one that does not opens the old tab.
+- `DeviceLastSeen` is kept on the Mac for a device that is away. It is written through `note`, one after another, and removed with the device.
+- A key that needs the device is off while it is away, held by firmware work, or known only by its name.
+- `CRATEDIGGER_DEVICE_PAGE=<page>[:<state>]` (DEBUG) shows a page with made-up data.
