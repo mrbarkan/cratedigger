@@ -41,7 +41,8 @@ public enum ArtistPictureSession {
     public static let notPodBox = "This device is not PodBox."
     public static let needsVolumeID = "Artist pictures need a device matched by its volume ID. "
         + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
-    public static let waitsForM5 = "Artist pictures wait for the M5 check on this iPod."
+    public static let waitsForM5 = "Artist pictures wait until you have tried one on this iPod. "
+        + "The steps are on its Artwork page."
     public static let notAtMount = "Nothing is written to a device when it is plugged in."
 
     /// The DEVICES ticker's reminder after covers or pictures changed on PodBox.
@@ -258,8 +259,8 @@ public enum ArtistPictureSession {
     // MARK: - Apply in the Artist Pictures sheet
 
     /// The footer while check M5 has not been marked passed on this iPod.
-    public static let oneFirstFooter = "Writing one picture first. Check it on the iPod, then mark the check as "
-        + "passed in Preferences ▸ Devices to write the rest."
+    public static let oneFirstFooter = "Writing one picture first. Look at it on the iPod, "
+        + "then press It Shows Up on its Artwork page to write the rest."
 
     /// What Apply writes of a plan. Until the owner has marked M5 passed
     /// (`passedM5`), at most one artist's picture: the first ready one the
@@ -282,6 +283,14 @@ public enum ArtistPictureSession {
             return ([], plan.operations.count)
         }
         return ([chosen], plan.operations.count - 1)
+    }
+
+    /// The write of one artist's picture. nil when it is not ready.
+    public static func operation(for name: String, in plan: ArtistPicturePlan) -> DeviceFileOperation? {
+        let keys = [PodBoxArtName.key(name), PodBoxArtName.altKey(name)].filter { $0 != 0 }.map(String.init)
+        return keys.lazy.compactMap { key in
+            plan.operations.first { if case .write(_, _, _, _, key?, _) = $0 { true } else { false } }
+        }.first
     }
 
     /// Whose picture goes first while only one may: `applySelection` for an

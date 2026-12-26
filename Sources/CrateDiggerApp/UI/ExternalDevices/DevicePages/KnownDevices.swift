@@ -42,6 +42,8 @@ struct KnownDevices {
     var lastImports: [UUID: MusicPageFacts.LastImport] = [:]
     var done: [UUID: DeviceDoneNow] = [:]
     var foundRight = DeviceTriesFoundRight()
+    /// Kept by `DevicePagesModel`.
+    var pictureArtists: [UUID: DevicePictureArtist] = [:]
 
     // MARK: - For the pages
 
@@ -94,6 +96,7 @@ struct KnownDevices {
             pageFacts: found.adding(lastSeen, isLookedAt: facts.firmwareActions?.wasLookedAt == true))
         values.device = device
         values.music = MusicPageValues(musicPage(of: profile, facts: facts))
+        values.artwork = ArtworkPageValues(artworkPage(of: profile, facts: facts))
         if values.pages.contains(.firmware) {
             values.firmware = FirmwarePageValues(firmwarePage(of: profile, on: device, lastSeen: lastSeen))
         }

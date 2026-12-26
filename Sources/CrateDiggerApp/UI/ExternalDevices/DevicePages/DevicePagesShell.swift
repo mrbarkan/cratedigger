@@ -11,9 +11,10 @@ struct DevicePageContent: View {
         switch page {
         case .overview: OverviewPage()
         case .music: MusicPage()
+        case .artwork: DeviceArtworkPage()
         case .firmware: FirmwarePage()
         // Browse is the browser itself; the others are not built yet.
-        case .browse, .artwork, .settings, .setup: EmptyView()
+        case .browse, .settings, .setup: EmptyView()
         }
     }
 }

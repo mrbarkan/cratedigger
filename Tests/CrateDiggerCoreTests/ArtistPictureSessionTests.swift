@@ -54,7 +54,7 @@ final class ArtistPictureSessionTests: XCTestCase {
                        "Artist pictures need a device matched by its volume ID. "
                        + "Open Preferences ▸ Devices. Choose its mounted root again under Device.")
         XCTAssertEqual(session.mayWrite(inputs(passedM5: false), trigger: .userAction).reason,
-                       "Artist pictures wait for the M5 check on this iPod.")
+                       "Artist pictures wait until you have tried one on this iPod. The steps are on its Artwork page.")
         let allowed = session.mayWrite(inputs(), trigger: .userAction)
         XCTAssertTrue(allowed.allowed)
         XCTAssertNil(allowed.reason)

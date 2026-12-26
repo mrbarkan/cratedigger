@@ -76,7 +76,7 @@ private struct MusicPageContent: View {
             if let playlists = music.playlists {
                 MusicPlaylistsBoard(playlists: playlists, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
             }
-            if !music.notes.isEmpty { MusicNotes(notes: music.notes) }
+            if !music.notes.isEmpty { DeviceNotesBoard(notes: music.notes) }
             ForEach(music.tries.filter(\.isPassed)) { card in
                 DeviceTryCardView(card: card, main: nil, isReasonSaid: isReasonSaid, press: pressPage)
             }

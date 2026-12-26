@@ -71,7 +71,7 @@ extension ArtworkExampleRow {
         switch facts.modeInEffect {
         case .preserve: return "cover as it was"
         case .compatReembed:
-            return "cover inside, " + (facts.settings.artworkMaxDimension.map { "\($0) pixels at most" } ?? "as large as it was")
+            return "cover " + (facts.settings.artworkMaxDimension.map { "up to \($0) pixels" } ?? "as large as it was")
         case .none: return "no cover inside"
         }
     }

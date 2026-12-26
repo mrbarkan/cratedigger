@@ -52,8 +52,9 @@ final class ArtworkPageValuesTests: XCTestCase {
     func testCopiedAsTheyAreThereIsNothingToChoose() {
         let copying = facts { $0.mode = .copyOriginals; $0.artworkMode = ArtworkMode.none }
         let covers = values(copying).covers
-        XCTAssertEqual(covers.offLine, "Songs are copied as they are, with the covers they have. "
+        XCTAssertEqual(covers.offLine?.text, "Songs are copied as they are, with the covers they have. "
             + "To change that, let CrateDigger convert them: that is in Setup.")
+        XCTAssertEqual(covers.offLine?.key, DevicePageKey(title: "Open Setup", action: .openSetup, isOn: true))
         XCTAssertEqual(covers.chosen, .preserve, "that is what happens")
         XCTAssertTrue(covers.coverFile.canChange)
         XCTAssertTrue(example(copying).contains { $0.hasSuffix(" 01 Be My Husband.flac (cover as it was)") })
@@ -61,7 +62,9 @@ final class ArtworkPageValuesTests: XCTestCase {
 
     func testAFormatWithoutRoomForACover() {
         let covers = values(facts { $0.outputFormat = .opus }).covers
-        XCTAssertEqual(covers.offLine, "Songs are converted to OPUS, which has no room for a cover.")
+        XCTAssertEqual(covers.offLine?.text, "Songs are converted to OPUS, which has no room for a cover. "
+            + "Another format is in Setup.")
+        XCTAssertEqual(covers.offLine?.key?.action, .openSetup)
         XCTAssertEqual(covers.chosen, ArtworkMode.none)
     }
 
@@ -87,6 +90,28 @@ final class ArtworkPageValuesTests: XCTestCase {
                        "New music then shows no covers.")
     }
 
+    /// The iPod uses the cover.jpg: said once, wherever it matters.
+    func testWhichCoverIsShownIsSaidOnce() {
+        for mode in [ArtworkMode.preserve, .compatReembed, .none] {
+            let words = PageWords.of(values(facts { $0.artworkMode = mode }).covers).filter {
+                $0.contains("shows first") || $0.contains("uses the cover.jpg")
+            }
+            XCTAssertEqual(words.count, 1, "\(mode): \(words)")
+        }
+    }
+
+    func testAnIPodSetToCoversInsideSongs() {
+        func covers(_ mode: ArtworkMode) -> Values.Covers {
+            var facts = facts { $0.artworkMode = mode }
+            facts.device.notes = [PodBoxNote(kind: .embeddedArtOnly, text: "Embedded only.")]
+            return values(facts).covers
+        }
+        XCTAssertEqual(covers(.none).note, "New music then shows no covers.")
+        XCTAssertEqual(covers(.preserve).warning,
+                       "Large covers inside songs can come out grey on the iPod. Make them smaller to avoid that.")
+        XCTAssertFalse(covers(.compatReembed).coverFile.caption.contains("shows first"))
+    }
+
     // MARK: The example
 
     func testWhatLandsWithTheSavedLayout() {
@@ -94,7 +119,7 @@ final class ArtworkPageValuesTests: XCTestCase {
             "Music",
             "  Nina Simone",
             "    Pastel Blues",
-            "      01 Be My Husband.mp3 (cover inside, 600 pixels at most)",
+            "      01 Be My Husband.mp3 (cover up to 600 pixels)",
             "      cover.jpg (400 pixels)",
             "Artwork",
             "  People",
@@ -120,16 +145,16 @@ final class ArtworkPageValuesTests: XCTestCase {
         XCTAssertTrue(example(facts(pictures: .artistFolders)).contains("  People"))
         let flat = example(facts(pictures: .artistFolders) { $0.folderStructureMode = .flat })
         XCTAssertEqual(flat.suffix(3), ["Artwork", "  People", "    Nina Simone.jpg (one for each artist)"])
-        XCTAssertEqual(flat.prefix(2), ["Music", "  01 Be My Husband.mp3 (cover inside, 600 pixels at most)"])
+        XCTAssertEqual(flat.prefix(2), ["Music", "  01 Be My Husband.mp3 (cover up to 600 pixels)"])
     }
 
     func testTheExampleWithoutPictures() {
         XCTAssertFalse(example(facts(pictures: .off)).contains("Artwork"))
         XCTAssertFalse(example(facts(kind: .sdCard)).contains("Artwork"))
-        XCTAssertTrue(example(facts { $0.artworkMaxDimension = nil }).contains { $0.hasSuffix("(cover inside, as large as it was)") })
+        XCTAssertTrue(example(facts { $0.artworkMaxDimension = nil }).contains { $0.hasSuffix("(cover as large as it was)") })
         var root = facts(pictures: .off) { $0.folderStructureMode = .flat }
         root.musicFolder = ""
-        XCTAssertEqual(example(root).first, "01 Be My Husband.mp3 (cover inside, 600 pixels at most)")
+        XCTAssertEqual(example(root).first, "01 Be My Husband.mp3 (cover up to 600 pixels)")
     }
 
     func testMirroredFoldersStayAsInTheLibrary() {
@@ -143,9 +168,6 @@ final class ArtworkPageValuesTests: XCTestCase {
         let pictures = try XCTUnwrap(values(facts()).pictures)
         XCTAssertEqual(pictures.choices.map(\.title), ["Off", "One folder", "By artist"])
         XCTAssertEqual(pictures.choices.map(\.value), [.off, .artworkFolder, .artistFolders])
-        XCTAssertEqual(pictures.when, "One picture goes first. The others wait until you say it shows up.")
-        XCTAssertEqual(values(facts(passed: ["M5"])).pictures?.when, "New ones go with each transfer and Sync.")
-        XCTAssertNil(values(facts(pictures: .off)).pictures?.when)
         XCTAssertFalse(pictures.finds.isOn)
         XCTAssertTrue(pictures.finds.canChange)
         XCTAssertTrue(pictures.finds.caption.contains("only the artist's name"), pictures.finds.caption)
@@ -182,6 +204,34 @@ final class ArtworkPageValuesTests: XCTestCase {
         XCTAssertEqual(values.pictures?.remove.isOn, false)
     }
 
+    func testNothingElseIsStartedWhileAJobRuns() {
+        for job in [DeviceJob.sync(of: nil, .starting), .sync(of: "OTHER", .starting), .writingExtras, .rip] {
+            var facts = facts()
+            facts.device.job = job
+            facts.tried = [.picture]
+            let values = values(facts)
+            XCTAssertEqual(values.pictures?.remove.isOn, false)
+            XCTAssertEqual(values.pictures?.whyNot, facts.device.whyBusy)
+            XCTAssertEqual(values.firstTry?.first?.isOn, false)
+            XCTAssertEqual(values.firstTry?.passed.isOn, true, "that is only the owner's word")
+            XCTAssertEqual(values.pictures?.open.isOn, true)
+            XCTAssertNil(values.message)
+        }
+    }
+
+    func testOnlyOneKeyIsTheMainOne() {
+        var facts = facts()
+        XCTAssertEqual(values(facts).mainKey, .startTry(.picture))
+        facts.tried = [.picture]
+        XCTAssertEqual(values(facts).mainKey, .passTry(.picture))
+        facts.device.isMatchedByUUID = false
+        XCTAssertEqual(values(facts).mainKey, .chooseRoot)
+        XCTAssertNil(values(self.facts(passed: ["M5"])).mainKey)
+        XCTAssertNil(values(self.facts(pictures: .off)).mainKey, "where they go is chosen first")
+        XCTAssertNil(values(self.facts(kind: .sdCard)).mainKey)
+        XCTAssertNil(values(self.facts(connected: false)).mainKey)
+    }
+
     func testTheTryNamesTheArtist() {
         var facts = facts()
         facts.firstArtist = "Nina Simone"
@@ -197,13 +247,26 @@ final class ArtworkPageValuesTests: XCTestCase {
         facts.device.notes = [log, off]
         facts.device.nextStep = PodBoxNextSteps.artCacheMenuPath
         XCTAssertEqual(values(facts).notes, [off])
+        XCTAssertNil(values(facts).stepOnIPod, "the steps of the try say it")
+        facts.device.preferences.passedChecks = ["M5"]
         XCTAssertEqual(values(facts).stepOnIPod, PodBoxNextSteps.artCacheMenuPath)
+        facts.device.preferences = PodBoxPreferences()
+        XCTAssertEqual(values(facts).stepOnIPod, PodBoxNextSteps.artCacheMenuPath, "covers were sent")
+    }
+
+    func testTheOldTextsLeadToThisPage() {
+        for text in [ArtistPictureSession.waitsForM5, ArtistPictureSession.oneFirstFooter] {
+            XCTAssertTrue(text.contains("Artwork page"), text)
+            XCTAssertFalse(text.contains("Preferences"), text)
+            XCTAssertNil(text.range(of: #"\bM\d+\b"#, options: .regularExpression), text)
+        }
     }
 
     func testTheWordsArePlain() {
         for facts in [facts(), facts(matched: false), facts(connected: false), facts(pictures: .artistFolders),
                       facts(kind: .sdCard), facts(kind: .sdCard) { $0.artworkMode = .preserve },
-                      facts(kind: .sdCard) { $0.artworkMode = ArtworkMode.none }, facts(kind: .sdCard) { $0.mode = .copyOriginals }] {
+                      facts(kind: .sdCard) { $0.artworkMode = ArtworkMode.none }, facts(kind: .sdCard) { $0.mode = .copyOriginals }]
+            + ArtworkPageSample.allCases.map(\.facts) {
             for text in PageWords.of(values(facts)) {
                 XCTAssertFalse(text.contains("Preferences"), text)
                 XCTAssertFalse(text.contains("/Artwork"), text)

@@ -378,6 +378,48 @@ extension LibraryViewModel {
         return .success((profile, device))
     }
 
+    /// What one press wrote.
+    struct PressedPictures {
+        /// nil, with the reason, when nothing could be planned.
+        var plan: ArtistPicturePlan?
+        var reason: String?
+        var written = 0, failed = 0
+        /// What to do on the iPod now.
+        var nextSteps: [String] = []
+    }
+
+    /// Plans from the device as it is now and writes what `select` takes of
+    /// that. The device is held busy, and the reminders on it follow.
+    @MainActor
+    func writePressedPictures(device: MountedDevice, profile: ExternalDeviceProfile,
+                              select: (PlannedArtistPictures) -> [DeviceFileOperation]) async -> PressedPictures {
+        isWritingDeviceExtras = true
+        let job = beginBusyJob(.transfer, on: .devices)
+        defer {
+            isWritingDeviceExtras = false
+            // Shorter than what the pages notice of a job.
+            lookAtWhatWasDone()
+        }
+        let planning = await planArtistPictures(device: device, profile: profile, findMissing: false, automatic: false)
+        guard let planned = planning.planned else {
+            endBusyJob(job, .completed)
+            return PressedPictures(reason: planning.reason)
+        }
+        let operations = select(planned)
+        let result = await writePlannedPictures(planned, operations: operations)
+        endBusyJob(job, result.written == 0 && result.failed > 0 ? .failed : .completed)
+        AppLog.conversion.notice("Artist pictures, pressed, for \(profile.name, privacy: .private): wrote \(result.written) of \(operations.count), \(result.failed) failed, \(planned.plan.operations.count - operations.count) left out")
+
+        let firmware = firmware(for: device)
+        let changes: DeviceWriteChanges = result.written > 0 ? .pictures : []
+        // The sheet can send another artist's than the page asked about.
+        if result.written > 0 { devicePages.pictureArtists[profile.id] = nil }
+        noteArtCacheStep(profileID: profile.id, device: device, firmware: firmware, changes: changes)
+        refreshDeviceNotes(for: device)
+        return PressedPictures(plan: planned.plan, written: result.written, failed: result.failed,
+                               nextSteps: PodBoxNextSteps.after(changes, firmware: firmware))
+    }
+
     /// Plans again from the device as it is now and writes: every ready
     /// picture once check M5 is marked passed, else at most one
     /// (`ArtistPictureSession.applySelection`). Returns the footer line.
@@ -389,34 +431,20 @@ extension LibraryViewModel {
         case .success(let target): (profile, device) = target
         }
         let passedM5 = profile.podBoxPreferences.passedChecks.contains(ArtistPictureSession.m5Check)
-        isWritingDeviceExtras = true
-        let job = beginBusyJob(.transfer, on: .devices)
-        let planning = await planArtistPictures(device: device, profile: profile, findMissing: false, automatic: false)
-        guard let planned = planning.planned else {
-            endBusyJob(job, .completed)
-            isWritingDeviceExtras = false
-            return saved(planning.reason)
+        let result = await writePressedPictures(device: device, profile: profile) {
+            ArtistPictureSession.applySelection($0.plan, artists: $0.artists, changedNames: changedNames,
+                                                passedM5: passedM5).operations
         }
-        let selection = ArtistPictureSession.applySelection(planned.plan, artists: planned.artists,
-                                                            changedNames: changedNames, passedM5: passedM5)
-        let result = await writePlannedPictures(planned, operations: selection.operations)
-        endBusyJob(job, result.written == 0 && result.failed > 0 ? .failed : .completed)
-        isWritingDeviceExtras = false
-        AppLog.conversion.notice("Artist pictures from the sheet for \(profile.name, privacy: .private): wrote \(result.written) of \(selection.operations.count), \(result.failed) failed, \(selection.heldBack) held until M5")
-
-        let firmware = firmware(for: device)
-        let changes: DeviceWriteChanges = result.written > 0 ? .pictures : []
-        noteArtCacheStep(profileID: profileID, device: device, firmware: firmware, changes: changes)
-        refreshDeviceNotes(for: device)
-        var lines = [ArtistPictureSession.summaryLine(written: result.written, plan: planned.plan)
+        guard let plan = result.plan else { return saved(result.reason) }
+        var lines = [ArtistPictureSession.summaryLine(written: result.written, plan: plan)
             ?? "Nothing new to write to \(self.name(of: device))."]
         if result.failed > 0 {
             lines.append("\(result.failed) could not be written; the log says why.")
         }
-        if !passedM5, !planned.plan.operations.isEmpty {
+        if !passedM5, !plan.operations.isEmpty {
             lines.append(ArtistPictureSession.oneFirstFooter)
         }
-        return (lines + PodBoxNextSteps.after(changes, firmware: firmware)).joined(separator: " ")
+        return (lines + result.nextSteps).joined(separator: " ")
     }
 
     /// Remove from iPod, on a DEVICE row: the one picture CrateDigger wrote
