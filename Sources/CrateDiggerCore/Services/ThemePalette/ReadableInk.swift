@@ -17,8 +17,9 @@ public enum ReadableInk {
     }
 
     /// `color` itself when it can be read on every surface, else mixed with
-    /// `ink` just far enough.
-    public static func settled(_ color: PaletteColor, toward ink: PaletteColor, on surfaces: [PaletteColor]) -> PaletteColor {
+    /// `ink` just far enough. Three to one is enough for an edge.
+    public static func settled(_ color: PaletteColor, toward ink: PaletteColor, on surfaces: [PaletteColor],
+                               minimum: Double = minimum) -> PaletteColor {
         mixes(color, with: ink).first { worst($0, on: surfaces) >= minimum } ?? ink
     }
 

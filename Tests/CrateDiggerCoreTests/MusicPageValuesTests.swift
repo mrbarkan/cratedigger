@@ -107,7 +107,7 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(line { $0.device.work.queued = 3 }?.text, "Everything you ticked is on it. Sync copies only what you sent.")
         XCTAssertEqual(line { $0.device.work.stops = [.libraryDisconnected] }?.text, "Sync has nothing to add.")
         XCTAssertEqual(line { $0.device.work.comparedRules = nil }?.text,
-                       "CrateDigger has not compared this iPod with your ticks yet.")
+                       "CrateDigger is comparing this iPod with your ticks.")
         let unread = line { $0.device.work.isUnread = true }
         XCTAssertEqual(unread?.text, "CrateDigger has not read what is on this iPod yet. Sync reads it first.")
         XCTAssertEqual(unread?.key, DevicePageKey(title: "Rescan", action: .rescan, isOn: true))
@@ -249,6 +249,39 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(values(facts).playlists?.whyNot, "Wait.")
     }
 
+    // MARK: The one key that matters most
+
+    func testOnlyOneKeyIsTheMainOne() {
+        func main(_ facts: MusicPageFacts) -> DevicePageAction? { values(facts).mainKey }
+        var facts = facts()
+        XCTAssertEqual(main(facts), .startTry(.playlists))
+        facts.tried = [.playlists]
+        XCTAssertEqual(main(facts), .passTry(.playlists), "written, so the owner's word is next")
+        facts.device.work.newPlays = 3
+        XCTAssertEqual(main(facts), .importPlays)
+        facts.device.preferences.keptListsAreIncomplete = true
+        facts.device.work.comparedRules = facts.device.preferences.keepRules
+        XCTAssertEqual(main(facts), .ticksAreRight)
+        facts.device.work.isUnread = true
+        XCTAssertEqual(main(facts), .rescan)
+        facts.device.isMatchedByUUID = false
+        XCTAssertEqual(main(facts), .chooseRoot)
+
+        XCTAssertNil(main(self.facts(passed: ["M7", "M15"])), "nothing is waiting")
+        XCTAssertNil(main(held()))
+        XCTAssertNil(main(self.facts(connected: false, matched: true)))
+    }
+
+    func testAComparisonOnItsWaySaysSo() {
+        var facts = facts()
+        XCTAssertFalse(values(facts).nextSync.isComparing)
+        facts.device.work.comparedRules = nil
+        XCTAssertTrue(values(facts).nextSync.isComparing)
+        facts.device.preferences = PodBoxPreferences()
+        XCTAssertFalse(values(facts).nextSync.isComparing, "nothing is ticked")
+        XCTAssertFalse(values(self.facts(connected: false, matched: false)).nextSync.isComparing)
+    }
+
     // MARK: Which boards
 
     func testOnlyPodBoxHasPlaysAndPlaylists() {
@@ -283,6 +316,20 @@ final class MusicPageValuesTests: XCTestCase {
 
     // MARK: Words
 
+    /// Said in alerts and in the window of a Sync, and seen to on this page.
+    func testWhatIsSaidElsewhereLeadsHere() throws {
+        let texts = [DevicePlaylistPlanner.waitsForM7, DevicePlaylistPlanner.oneFirstFooter, DevicePlaylistPlanner.checkItFooter,
+                     DeviceKeepText.message(.ticksIncomplete, deviceName: "IPOD"),
+                     try XCTUnwrap(DeviceKeepText.heldBackNote(3, deviceName: "IPOD", isIPod: true)),
+                     DeviceKeepText.doesNotFit(short: 1, deviceName: "IPOD", canRemove: true, hasTicks: true),
+                     DeviceKeepText.doesNotFit(short: 1, deviceName: "IPOD", canRemove: false, hasTicks: true)]
+        for text in texts {
+            XCTAssertTrue(text.contains("Music page"), text)
+            XCTAssertFalse(text.contains("Preferences"), text)
+            XCTAssertNil(text.range(of: #"\bM\d+\b"#, options: .regularExpression), text)
+        }
+    }
+
     func testTheWordsArePlain() {
         var all = [facts(), facts(matched: false), held(), syncing(), facts(connected: false, matched: false),
                    facts(kind: .sdCard), facts(kind: .sdCard, connected: false), facts(kind: .sdCard, matched: false)]
@@ -290,7 +337,7 @@ final class MusicPageValuesTests: XCTestCase {
                                     .memoryFromNewerVersion, .catalogOutOfDate, .sourceNotFound(.artist("Air")),
                                     .sourceEmptied(.list(jazz)), .sourceIncomplete(.list(jazz))]
         all[0].device.work.heldBack = 4
-        for facts in all {
+        for facts in all + MusicPageSample.allCases.map(\.facts) {
             let words = PageWords.of(values(facts)) + [Values.lead]
             for text in words {
                 XCTAssertFalse(text.contains("Preferences"), text)

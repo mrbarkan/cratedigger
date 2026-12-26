@@ -19,11 +19,13 @@ struct DevicePageScroll<Content: View>: View {
         ScrollView(.vertical, showsIndicators: false) {
             content()
                 .background(GeometryReader { proxy in
-                    Color.clear.preference(key: ContentBottom.self, value: proxy.frame(in: .named("page")).maxY)
+                    // No more than the fade needs, so that a long page is not drawn again with every step.
+                    Color.clear.preference(key: ContentBelow.self,
+                                           value: min(Self.fade, max(0, proxy.frame(in: .named("page")).maxY - height)))
                 })
         }
         .coordinateSpace(name: "page")
-        .onPreferenceChange(ContentBottom.self) { below = max(0, $0 - height) }
+        .onPreferenceChange(ContentBelow.self) { below = $0 }
         .mask {
             HStack(spacing: 0) {
                 Color.black.frame(width: fadesFrom)
@@ -49,7 +51,7 @@ struct DevicePageScroll<Content: View>: View {
     }
 }
 
-private struct ContentBottom: PreferenceKey {
+private struct ContentBelow: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

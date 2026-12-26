@@ -32,7 +32,7 @@ final class DevicePagesTests: XCTestCase {
     }
 
     func testWhichPagesAreBuilt() {
-        XCTAssertEqual(DevicePages.built, [.browse, .overview, .firmware])
+        XCTAssertEqual(DevicePages.built, [.browse, .overview, .music, .firmware])
     }
 
     private func seen(rockbox: Bool = false, copy: Bool = false, unfinished: Bool = false) -> DeviceLastSeen {

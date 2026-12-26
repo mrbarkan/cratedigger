@@ -34,12 +34,12 @@ public enum DevicePlaylistPlanner {
         + "and a playlist folder outside its own. Do either on the iPod, then plug it in again."
     public static let needsVolumeID = "Playlists need a device matched by its volume ID. "
         + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
-    public static let waitsForM7 = "Playlists wait for the M7 check on this iPod. "
-        + "Run it, then mark it passed in Preferences ▸ Devices."
+    public static let waitsForM7 = "Playlists wait until you have tried one on this iPod. "
+        + "The steps are on its Music page."
 
     public static let oneFirstFooter = "Writing one playlist first. Play it on the iPod, "
-        + "then mark check M7 as passed in Preferences ▸ Devices to write the rest."
-    public static let checkItFooter = "Play it on the iPod, then mark check M7 as passed in Preferences ▸ Devices, "
+        + "then press It Plays on its Music page to write the rest."
+    public static let checkItFooter = "Play it on the iPod, then press It Plays on its Music page, "
         + "so transfers keep your playlists up to date too."
 
     /// Why this session may not write playlists, or nil when it may.

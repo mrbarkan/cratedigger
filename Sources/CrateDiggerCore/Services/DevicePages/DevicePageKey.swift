@@ -44,6 +44,11 @@ public struct DevicePageChoice<Value: Hashable & Sendable>: Identifiable, Equata
     public let value: Value
     public let title: String
     public var id: Value { value }
+
+    public init(value: Value, title: String) {
+        self.value = value
+        self.title = title
+    }
 }
 
 extension DeviceOverviewFacts {

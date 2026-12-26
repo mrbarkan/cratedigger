@@ -96,6 +96,7 @@ extension LibraryViewModel {
     func wireDevicePages() {
         devicePages.press = { [weak self] in self?.press($0) }
         devicePages.releases = prefs.firmwareGuideReleases
+        wireMusicPage()
         let known = [
             $mountedDevices.map { _ in }.eraseToAnyPublisher(),
             $deviceFirmware.map { _ in }.eraseToAnyPublisher(),
@@ -150,6 +151,7 @@ extension LibraryViewModel {
         let before = devicePages.overview
         devicePages.show(browsedDeviceProfile.map(deviceOverviewValues))
         if let now = devicePages.overview, now.isSpaceDue(after: before) { lookAtDeviceSpace() }
+        if let now = devicePages.overview, now.isDoneDue(after: before) { lookAtWhatWasDone() }
         if let now = devicePages.overview, before?.profile.id != now.profile.id || before?.isConnected != now.isConnected {
             readFirmwareCopies(of: now)
         }
@@ -181,6 +183,11 @@ extension LibraryViewModel {
         known.askedLooks = devicePages.askedLooks
         known.copiesOfThoseAway = devicePages.copiesOfThoseAway
         known.releases = devicePages.releases
+        known.isLibraryConnected = !isLibraryDisconnected
+        known.lastImports = devicePlays.compactMapValues(\.lastImport)
+            .mapValues { .init(date: $0.date, plays: $0.plays, skips: $0.skips) }
+        known.done = devicePages.done
+        known.foundRight = devicePages.foundRight
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)
             return (profile?.id, profile?.name ?? $0.name,
@@ -297,6 +304,10 @@ extension LibraryViewModel {
             prefs.changeExternalDeviceProfile(profileID) { $0.takeBackFirmwareTry() }
             devicePages.isShowingFirmwareTry = true
         case .showFirmwareCopies: showFirmwareCopies()
+        case .page(let action): press(action, profileID: profileID)
+        case .tick(let row, let isKept): tick(row, isKept, profileID: profileID)
+        case .bringPlaysBackOnSync(let isOn): bringPlaysBackOnSync(isOn, profileID: profileID)
+        case .readArtists: readArtistsForTicks()
         case .openAddress(let address): NSWorkspace.shared.open(address)
         case .sendVideos: device.map(sendVideos(to:))
         case .eject: if let device { ejectDevice(device) }

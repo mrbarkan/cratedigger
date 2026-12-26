@@ -11,6 +11,8 @@ extension LibraryViewModel {
         var lines: [String] = []
         var changed = false
         var failed = false
+        /// There was nothing to write, as a kept list is on the device as it should be.
+        var isAlreadyRight = false
         /// The session's ID, to find the copies it kept.
         var session = UUID()
     }
@@ -84,6 +86,7 @@ extension LibraryViewModel {
         }
         logSessionBackups(journal: journal, sessionID: session, what: "Playlists")
 
+        result.isAlreadyRight = plan.isAlreadyRight(for: kept)
         result.changed = written + removed > 0
         result.failed = failed > 0
         result.lines = [DevicePlaylistText.summary(plan: plan, written: written, removed: removed, failed: failed)]
@@ -118,7 +121,12 @@ extension LibraryViewModel {
                 : PlaylistWriteResult(lines: ["\(name(of: device)) could not be read. Check that it is still connected and try again."],
                                       failed: true)
             endBusyJob(job, result.failed && !result.changed ? .failed : .completed)
+            if result.isAlreadyRight {
+                devicePages.foundRight.add(.playlists, profileID: profileID, volumeUUID: device.volumeUUID)
+            }
             isWritingDeviceExtras = false
+            // Shorter than what the pages notice of a job.
+            lookAtWhatWasDone()
             NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
 
             guard result.changed else {
@@ -199,9 +207,9 @@ extension LibraryViewModel {
         let journal = await Self.sharedJournal(for: profileID)
         let volume = device.volumeURL
         let uuid = device.volumeUUID
-        return await Task.detached(priority: .utility) {
+        return await quietDeviceRead {
             DevicePlaylistPlanner.playersOwn(volumeRoot: volume, firmware: firmware, journal: journal, volumeUUID: uuid)
-        }.value
+        }
     }
 
     /// Import to Library: a new playlist of the library tracks behind the

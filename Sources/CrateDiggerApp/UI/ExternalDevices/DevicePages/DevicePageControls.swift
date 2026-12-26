@@ -1,0 +1,242 @@
+import CrateDiggerCore
+import SwiftUI
+
+// What the settings on the device pages are made of.
+
+/// Drawn only: the row it stands in is the button.
+struct DeviceTick: View {
+    @Environment(\.carbon) private var theme
+    let isOn: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+        shape
+            .fill(isOn ? theme.orange : theme.paper)
+            .overlay { if !isOn { shape.strokeBorder(theme.pageInks.edge, lineWidth: 1) } }
+            .overlay {
+                if isOn {
+                    Image(systemName: "checkmark").font(.system(size: 8, weight: .black)).foregroundStyle(theme.pageInks.onAccent)
+                }
+            }
+            .frame(width: 14, height: 14)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A slide switch. `set` is told what it was turned to.
+struct DeviceSwitch: View {
+    @Environment(\.carbon) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let label: String
+    let isOn: Bool
+    var canChange = true
+    let set: (Bool) -> Void
+
+    var body: some View {
+        Button {
+            ClickPlayer.shared.play(.key)
+            set(!isOn)
+        } label: {
+            Capsule()
+                .fill(isOn ? theme.orange : theme.pageInks.track)
+                .overlay(Capsule().strokeBorder(isOn ? Color.black.opacity(0.12) : theme.pageInks.edge, lineWidth: 1))
+                .overlay(alignment: isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(LinearGradient(colors: [.white, Color(white: 0.86)], startPoint: .top, endPoint: .bottom))
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+                        .depthShadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+                        .padding(2.5)
+                }
+                .frame(width: 34, height: 20)
+                .opacity(canChange ? 1 : 0.5)
+                .animation(CarbonMotion.layout(CarbonMotion.state, reduceMotion: reduceMotion), value: isOn)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.carbonHover)
+        .disabled(!canChange)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+/// One of a few: a groove with a raised key on the chosen one.
+struct DeviceChoice<Value: Hashable & Sendable>: View {
+    @Environment(\.carbon) private var theme
+    @Environment(\.interfaceStyle) private var interfaceStyle
+    let label: String
+    let options: [DevicePageChoice<Value>]
+    let selection: Value
+    var canChange = true
+    let choose: (Value) -> Void
+
+    var body: some View {
+        let groove = CarbonGeometry.styledShape(7, for: interfaceStyle)
+        HStack(spacing: 2) { ForEach(options, content: key) }
+            .padding(2)
+            .background(groove.fill(theme.pageInks.track))
+            .overlay(groove.strokeBorder(theme.hair, lineWidth: 1))
+            .fixedSize()
+            .opacity(canChange ? 1 : 0.5)
+            .disabled(!canChange)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+    }
+
+    private func key(_ option: DevicePageChoice<Value>) -> some View {
+        let isOn = option.value == selection
+        return Button {
+            guard !isOn else { return }
+            ClickPlayer.shared.play(.key)
+            choose(option.value)
+        } label: {
+            // Both weights, so that the others stay where they are.
+            ZStack {
+                Text(option.title).font(CarbonFont.sans(11.5, weight: .semibold)).opacity(isOn ? 1 : 0)
+                Text(option.title).font(CarbonFont.sans(11.5, weight: .medium)).opacity(isOn ? 0 : 1)
+            }
+            .foregroundStyle(isOn ? theme.ink : theme.pageInks.onTrack)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(height: 22)
+            .background {
+                if isOn {
+                    CarbonGeometry.styledShape(5, for: interfaceStyle)
+                        .fill(theme.pageInks.chosen)
+                        .depthShadow(color: .black.opacity(theme.isDark ? 0.5 : 0.18), radius: 1.5, y: 1)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if isOn { Capsule().fill(theme.orange).frame(height: 2).padding(.horizontal, 11).padding(.bottom, 1) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.carbonHover)
+        .accessibilityLabel(option.title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A field to type in. Escape empties it.
+struct DeviceField: View {
+    @Environment(\.carbon) private var theme
+    @Environment(\.interfaceStyle) private var interfaceStyle
+    let prompt: String
+    var icon: String?
+    @Binding var text: String
+
+    var body: some View {
+        let shape = CarbonGeometry.styledShape(6, for: interfaceStyle)
+        HStack(spacing: 7) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.pageInks.quiet)
+                    .accessibilityHidden(true)
+            }
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(CarbonFont.sans(12))
+                .foregroundStyle(theme.ink)
+                .accessibilityLabel(prompt)
+                .onExitCommand { text = "" }
+                // The system draws its own prompt too faint to read.
+                .overlay(alignment: .leading) {
+                    if text.isEmpty {
+                        Text(prompt)
+                            .font(CarbonFont.sans(12))
+                            .foregroundStyle(theme.pageInks.quiet)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.pageInks.quiet)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.carbonHover)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(shape.fill(theme.paper))
+        .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(0.6), lineWidth: 1))
+    }
+}
+
+/// One setting on a board: its name, a short line where it helps, and the
+/// control.
+struct DeviceSettingRow<Control: View>: View {
+    @Environment(\.carbon) private var theme
+    let title: String
+    var note: String?
+    /// A long note has the whole width, under the control.
+    var isNoteBelow = false
+    @ViewBuilder let control: () -> Control
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .font(CarbonFont.sans(12.5, weight: .medium))
+                        .foregroundStyle(theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let note, !isNoteBelow { DeviceNote(note) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                control()
+            }
+            if let note, isNoteBelow { DeviceNote(note) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 40)
+    }
+}
+
+/// A key as Core has it. `main`: the one of its page that is lit.
+struct DeviceActionKey: View {
+    let key: DevicePageKey
+    let main: DevicePageAction?
+    /// Said of a key that is off.
+    var whyNot: String?
+    let press: (DevicePageAction) -> Void
+
+    var body: some View {
+        DeviceTextKey(title: key.title, isOn: key.isOn, lit: key.action == main) { press(key.action) }
+            .accessibilityHint(key.isOn ? "" : whyNot ?? "")
+    }
+}
+
+/// What a page has to say first, with the key that sees to it.
+struct DeviceMessageBoard: View {
+    @Environment(\.carbon) private var theme
+    let message: DevicePageMessage
+    let main: DevicePageAction?
+    let press: (DevicePageAction) -> Void
+
+    var body: some View {
+        DeviceBoard {
+            HStack(spacing: 12) {
+                Image(systemName: message.key == nil ? "info.circle" : "exclamationmark.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(theme.pageInks.accent)
+                    .accessibilityHidden(true)
+                Text(verbatim: message.text)
+                    .font(CarbonFont.sans(12.5))
+                    .foregroundStyle(theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let key = message.key { DeviceActionKey(key: key, main: main, press: press) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 40)
+        }
+    }
+}

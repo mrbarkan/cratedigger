@@ -24,6 +24,7 @@ struct DeviceOverviewValues: Equatable {
     let bar: DeviceBar
     /// nil for a device without that page.
     var firmware: FirmwarePageValues?
+    var music: MusicPageValues?
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -75,6 +76,12 @@ enum DevicePagePress: Equatable {
     /// It Came Back and Try Again.
     case passFirmwareTry, takeBackFirmwareTry
     case showFirmwareCopies
+    /// A key of the Music page.
+    case page(DevicePageAction)
+    case tick(DeviceKeepChoices.Row, Bool)
+    case bringPlaysBackOnSync(Bool)
+    /// The ticks came on screen, or the library changed under them.
+    case readArtists
     /// Only an address from Core's catalogue or its guide.
     case openAddress(URL)
 }
@@ -117,6 +124,14 @@ final class DevicePagesModel: ObservableObject {
     /// As kept in the preferences.
     var releases = FirmwareGuideReleases()
     var isLookingUpReleases = false
+
+    /// By saved device: what was done on it, for the first tries.
+    var done: [UUID: DeviceDoneNow] = [:]
+    /// Only the last look counts.
+    var doneLook = 0
+    /// The tries that had nothing to do, as it was right already.
+    var foundRight = DeviceTriesFoundRight()
+    let musicLists = MusicListsModel()
 
     /// Something was noted, so what is shown may have changed.
     let noted = PassthroughSubject<Void, Never>()
@@ -193,6 +208,7 @@ final class DevicePagesModel: ObservableObject {
         space[profileID] = nil
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil
+        done[profileID] = nil
         if overview?.profile.id == profileID { overview = nil }
     }
 }

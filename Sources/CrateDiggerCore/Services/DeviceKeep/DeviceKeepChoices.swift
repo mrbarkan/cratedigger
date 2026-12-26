@@ -22,6 +22,9 @@ public struct DeviceKeepChoices: Equatable, Sendable {
     }
 
     public let groups: [Group]
+    /// Two beside each other, by kind. A column with no kind to show takes one
+    /// of the other's.
+    public let columns: [[Group]]
     /// Whatever the filter leaves out counts too.
     public let tickedCount: Int
     /// Why there are no rows. nil when there are.
@@ -72,7 +75,12 @@ public struct DeviceKeepChoices: Equatable, Sendable {
         }
         // Still ticked, so they come first and can be unticked.
         let missing = isLibraryConnected ? "Not in the library" : "Not found while your library is away"
-        groups = ([group(missing, gone) { [$0] }] + known.map { group($0.title, $0.sources) { ticks[$0] ?? [] } }).compactMap { $0 }
+        let kinds = [group(missing, gone) { [$0] }] + known.map { group($0.title, $0.sources) { ticks[$0] ?? [] } }
+        groups = kinds.compactMap { $0 }
+        var left = kinds.prefix(3).compactMap { $0 }, right = kinds.dropFirst(3).compactMap { $0 }
+        if left.isEmpty, !right.isEmpty { left = [right.removeFirst()] }
+        if right.isEmpty, left.count > 1 { right = [left.removeLast()] }
+        columns = [left, right]
         tickedCount = gone.count + ticks.count
 
         if !groups.isEmpty {
