@@ -37,6 +37,24 @@ final class DevicePageInkTests: XCTestCase {
         }
     }
 
+    /// The tick, the switch and the choice: their words as small print, their
+    /// edges as a part of the picture.
+    func testTheControlsCanBeRead() throws {
+        for (name, theme) in try themes() {
+            func contrast(_ ink: Color, _ surface: Color) -> Double {
+                PaletteColor.contrast(ink.paletteColor, surface.paletteColor)
+            }
+            let inks = theme.pageInks
+            for (what, ink, surface) in [("not chosen", inks.onTrack, inks.track), ("chosen", theme.ink, inks.chosen),
+                                         ("the tick", inks.onAccent, theme.orange), ("in a field", inks.quiet, theme.paper)] {
+                XCTAssertGreaterThanOrEqual(contrast(ink, surface), 4.5, "\(name): \(what)")
+            }
+            for surface in [theme.paper, Color(palette: theme.well.opacity(theme.isDark ? 0.55 : 0.45).paletteColor.composited(over: theme.paper.paletteColor))] {
+                XCTAssertGreaterThanOrEqual(contrast(inks.edge, surface), 3, "\(name): the edge of an empty tick and of a switch that is off")
+            }
+        }
+    }
+
     func testTheAccentKeepsTheThemesOwnPrintWhereItCanBeRead() {
         var theme = CarbonTheme.linen
         theme.accentInkOverride = Color(hex: 0x2B1006)

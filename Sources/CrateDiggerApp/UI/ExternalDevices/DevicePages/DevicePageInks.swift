@@ -16,6 +16,10 @@ struct DevicePageInks {
     let onAccent: Color
     /// Behind what is said of the firmware in use.
     let inUse: Color
+    /// The groove of a choice, the words in it, and the key on the chosen one.
+    let track, onTrack, chosen: Color
+    /// Around an empty tick and a switch that is off.
+    let edge: Color
     /// How the device's space is used.
     let space: [DeviceSpaceParts.Kind: Color]
 
@@ -35,6 +39,12 @@ struct DevicePageInks {
             on: [theme.metal.paletteColor]))
         onAccent = Color(palette: ReadableInk.first(
             of: [theme.accentInk, theme.ink, theme.paper, .black, .white].map(\.paletteColor), on: theme.orange.paletteColor))
+
+        track = theme.wellDeep
+        onTrack = Color(palette: ReadableInk.settled(theme.ink3.paletteColor, toward: ink, on: [track.paletteColor]))
+        let raised = theme.isDark ? theme.metal : theme.paper
+        chosen = PaletteColor.contrast(ink, raised.paletteColor) >= ReadableInk.minimum ? raised : theme.paper
+        edge = Color(palette: ReadableInk.settled(theme.ink4.paletteColor, toward: ink, on: surfaces, minimum: 3))
 
         let free = theme.ink.opacity(theme.isDark ? 0.16 : 0.12).paletteColor.composited(over: paper)
         let kinds: [DeviceSpaceParts.Kind] = [.music, .spokenWord, .videos, .other, .notCounted]

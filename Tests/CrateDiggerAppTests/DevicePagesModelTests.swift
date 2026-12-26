@@ -95,9 +95,9 @@ final class DevicePagesModelTests: XCTestCase {
     /// `openDevicePage` opens the old Preferences tab for these.
     func testAPageThatIsNotBuiltIsNoKeyAndCannotBeChosen() {
         pages.show(values(iPod))
-        XCTAssertEqual(pages.keys, [.browse, .overview, .firmware])
-        XCTAssertFalse(pages.isBuilt(.music))
-        pages.handle(.chose(.music))
+        XCTAssertEqual(pages.keys, [.browse, .overview, .music, .firmware])
+        XCTAssertFalse(pages.isBuilt(.setup))
+        pages.handle(.chose(.setup))
         XCTAssertEqual(page(), .overview)
         pages.handle(.chose(.firmware))
         XCTAssertEqual(page(), .firmware)

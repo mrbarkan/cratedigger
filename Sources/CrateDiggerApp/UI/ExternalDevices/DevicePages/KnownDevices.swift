@@ -39,6 +39,11 @@ struct KnownDevices {
     var askedLooks: [UUID: Date] = [:]
     var copiesOfThoseAway: [UUID: [FirmwareCopy]] = [:]
     var releases = FirmwareGuideReleases()
+    var isLibraryConnected = true
+    /// By saved device: the last import of plays.
+    var lastImports: [UUID: MusicPageFacts.LastImport] = [:]
+    var done: [UUID: DeviceDoneNow] = [:]
+    var foundRight = DeviceTriesFoundRight()
 
     // MARK: - For the pages
 
@@ -91,6 +96,7 @@ struct KnownDevices {
             profile: profile, facts: facts,
             pageFacts: found.adding(lastSeen, isLookedAt: facts.firmwareActions?.wasLookedAt == true))
         values.device = device
+        values.music = MusicPageValues(musicPage(of: profile, facts: facts))
         if values.pages.contains(.firmware) {
             values.firmware = FirmwarePageValues(firmwarePage(of: profile, on: device, lastSeen: lastSeen))
         }

@@ -1,0 +1,95 @@
+import CrateDiggerCore
+import SwiftUI
+
+/// What stays on the device: the ticks on the left and, beside them, what the
+/// next Sync does for them, the plays and the playlists.
+struct MusicPage: View {
+    @EnvironmentObject private var pages: DevicePagesModel
+
+    var body: some View {
+        if let values = pages.overview, let music = values.music {
+            GeometryReader { room in
+                MusicPageContent(music: music, rules: values.profile.podBoxPreferences.keepRules,
+                                 noun: values.profile.kind == .rockboxIPod ? "iPod" : "device",
+                                 library: pages.musicLists, room: room.size, press: pages.press)
+            }
+            // The filter and what is opened belong to one device.
+            .id(values.profile.id)
+        }
+    }
+}
+
+private struct MusicPageContent: View {
+    let music: MusicPageValues
+    let rules: DeviceKeepRules
+    let noun: String
+    let library: MusicListsModel
+    let room: CGSize
+    let press: (DevicePagePress) -> Void
+
+    private static let top: CGFloat = 18, messageHeight: CGFloat = 54, boardsWidth: CGFloat = 372
+    /// The list keeps two readable columns beside the boards.
+    private var isWide: Bool { room.width >= 860 }
+    private var height: CGFloat { max(0, room.height - (music.message == nil ? 0 : Self.messageHeight)) }
+    private func pressPage(_ action: DevicePageAction) { press(.page(action)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let message = music.message {
+                DeviceMessageBoard(message: message, main: music.mainKey, press: pressPage)
+                    .padding(.horizontal, DevicePageMetrics.inset)
+                    .frame(height: Self.messageHeight, alignment: .bottom)
+            }
+            if isWide {
+                HStack(alignment: .top, spacing: 26) {
+                    list(height: height - Self.top).padding(.top, Self.top)
+                    DevicePageScroll(height: height) { boards.padding(.vertical, Self.top) }.frame(width: Self.boardsWidth)
+                }
+                .padding(.horizontal, DevicePageMetrics.inset)
+            } else {
+                DevicePageScroll(height: height) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        list(height: max(260, height * 0.72))
+                        boards
+                    }
+                    .padding(.horizontal, DevicePageMetrics.inset)
+                    .padding(.vertical, Self.top)
+                }
+            }
+        }
+    }
+
+    private func list(height: CGFloat) -> some View {
+        MusicKeepList(library: library, rules: rules, noun: noun, whyLocked: music.whyLocked, height: height, press: press)
+    }
+
+    private var boards: some View {
+        let isReasonSaid = music.message != nil, arePlaysWaiting = music.mainKey == .importPlays
+        return VStack(alignment: .leading, spacing: 14) {
+            MusicNextSyncBoard(next: music.nextSync, main: music.mainKey, press: pressPage)
+            // On the first screen, as they are what waits.
+            if arePlaysWaiting { plays(isReasonSaid) }
+            ForEach(music.tries.filter { !$0.isPassed }) { card in
+                DeviceTryCardView(card: card, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
+            }
+            if !arePlaysWaiting { plays(isReasonSaid) }
+            if let playlists = music.playlists {
+                MusicPlaylistsBoard(playlists: playlists, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
+            }
+            if !music.notes.isEmpty { MusicNotes(notes: music.notes) }
+            ForEach(music.tries.filter(\.isPassed)) { card in
+                DeviceTryCardView(card: card, main: nil, isReasonSaid: isReasonSaid, press: pressPage)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sync, plays and playlists")
+    }
+
+    @ViewBuilder
+    private func plays(_ isReasonSaid: Bool) -> some View {
+        if let plays = music.plays {
+            MusicPlaysBoard(plays: plays, main: music.mainKey, isReasonSaid: isReasonSaid, press: press)
+        }
+    }
+}

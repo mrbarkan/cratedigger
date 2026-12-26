@@ -175,7 +175,7 @@ public enum DeviceKeepText {
                 + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
         case .ticksIncomplete:
             return nothing + "some of what was ticked for it was written by another version of CrateDigger. "
-                + "Check the ticks in Preferences ▸ Devices."
+                + "Check the ticks on its Music page."
         case .memoryDamaged:
             return nothing + "the list of what was synced before could not be read. "
                 + "SYNC starts a new one: what it copies from now on can be removed again, and what is there already stays."
@@ -197,8 +197,8 @@ public enum DeviceKeepText {
     /// Under the list while the rest waits for check M15. nil when nothing does.
     public static func heldBackNote(_ heldBack: Int, deviceName: String, isIPod: Bool) -> String? {
         guard heldBack > 0 else { return nil }
-        return "One album goes first. Once you have checked \(deviceName), turn on “Verified on this \(isIPod ? "iPod" : "device") (M15)” in "
-            + "Preferences ▸ Devices to let a sync remove the other \(DevicePlayText.amount(heldBack, "track")) too."
+        return "One album goes first. Once you have checked \(deviceName), press Works on this \(isIPod ? "iPod" : "device")'s "
+            + "Music page to let a sync remove the other \(DevicePlayText.amount(heldBack, "track")) too."
     }
 
     /// What a sync says about ticked tracks it could not send, and about why
@@ -241,8 +241,8 @@ public enum DeviceKeepText {
     public static func doesNotFit(short: Int64, deviceName: String, canRemove: Bool, hasTicks: Bool) -> String {
         "Nothing was changed. \(DeviceSyncQueueSummary.byteLabel(short)) more is needed on \(deviceName). "
             + (!hasTicks ? "Take tracks out of its queue, or make room on it."
-                : canRemove ? "Sync again and let it remove what is no longer ticked, or untick something for this device in Preferences ▸ Devices."
-                : "Untick something for this device in Preferences ▸ Devices, take tracks out of its queue, or make room on it.")
+                : canRemove ? "Sync again and let it remove what is no longer ticked, or untick something on its Music page."
+                : "Untick something on its Music page, take tracks out of its queue, or make room on it.")
     }
 
     /// The line a sync ends with: what it copied (`DeviceTransferSummary`'s

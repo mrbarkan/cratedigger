@@ -201,13 +201,16 @@ extension LibraryViewModel {
     }
 
     /// Every artist in the library as the browser names them, for the ticks.
-    func libraryArtistNames() async -> [String] {
+    func libraryArtists() async -> [MusicLists.Artist] {
         let library = smartCratesModel.library
         return await Task.detached(priority: .userInitiated) {
-            LibraryIndex.build(from: library).artists.map(\.name)
-                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            LibraryIndex.build(from: library).artists
+                .map { .init(name: $0.name, songs: $0.albums.reduce(0) { $0 + $1.tracks.count }) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }.value
     }
+
+    func libraryArtistNames() async -> [String] { await libraryArtists().map(\.name) }
 
     // MARK: - SYNC's part
 

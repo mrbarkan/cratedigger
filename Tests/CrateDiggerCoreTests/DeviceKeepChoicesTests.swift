@@ -135,6 +135,26 @@ final class DeviceKeepChoicesTests: XCTestCase {
         XCTAssertEqual(away.groups.first?.rows.first?.ticks, [.list(gone)], "it can be unticked")
     }
 
+    // MARK: Columns
+
+    func testTheKindsStandInTwoColumns() {
+        func titles(_ choices: DeviceKeepChoices) -> [[String]] { choices.columns.map { $0.map(\.title) } }
+        XCTAssertEqual(titles(choices()), [["Playlists", "Crates"], ["Smart crates", "Artists"]])
+        let rules = DeviceKeepRules(artists: ["Nobody"])
+        XCTAssertEqual(titles(choices(rules)), [["Not in the library", "Playlists", "Crates"], ["Smart crates", "Artists"]],
+                       "what is gone comes first, whatever it was")
+        XCTAssertEqual(titles(choices(filter: "bjo")), [["Artists"], []])
+        XCTAssertEqual(titles(choices(filter: "zzz")), [[], []])
+    }
+
+    /// Else half the room stays empty.
+    func testAnEmptyColumnTakesFromTheOther() {
+        let left = DeviceKeepChoices(playlists: ["Party"], crates: ["Jazz"], smartCrates: [], artists: [], rules: DeviceKeepRules())
+        XCTAssertEqual(left.columns.map { $0.map(\.title) }, [["Playlists"], ["Crates"]])
+        let right = DeviceKeepChoices(playlists: [], crates: [], smartCrates: ["Unplayed"], artists: ["Air"], rules: DeviceKeepRules())
+        XCTAssertEqual(right.columns.map { $0.map(\.title) }, [["Smart crates"], ["Artists"]])
+    }
+
     /// Typed in the filter, the list is made again at each key.
     func testALargeLibraryIsQuick() {
         let artists = (0..<2_000).map { "Artist \($0)" }, crates = (0..<300).map { "Crate \($0)" }

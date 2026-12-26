@@ -52,10 +52,13 @@ public struct MusicPageValues: Equatable, Sendable {
 
         /// Why nothing is listed. nil when something is.
         public let line: DevicePageMessage?
+        /// The ticks have changed, and the next comparison follows by itself.
+        public let isComparing: Bool
         public let adds: [Add]
         public let removals: [Removal]
         /// "46 songs to add, about 412 MB. 12 songs to remove, 90 MB."
-        public let total: String?
+        /// The bar under the page says as much, so only `line` goes by it.
+        let total: String?
         /// What waits for the first try of a removal.
         public let heldBack: String?
         /// Why nothing is removed, each with what to do.
@@ -109,6 +112,9 @@ public struct MusicPageValues: Equatable, Sendable {
     /// Those the device can have, passed ones too.
     public let tries: [DeviceTryCard]
     public let notes: [PodBoxNote]
+    /// Of the one key on the page that is lit: what matters most now. nil when
+    /// nothing is waiting.
+    public let mainKey: DevicePageAction?
 
     public var isLocked: Bool { whyLocked != nil }
 
@@ -127,6 +133,14 @@ public struct MusicPageValues: Equatable, Sendable {
             DeviceTryCard($0, device, tried: facts.tried)
         }
         notes = device.notes(on: .music)
+        mainKey = Self.mainKey(message: message, nextSync: nextSync, plays: plays, newPlays: device.work.newPlays, tries: tries)
+    }
+
+    private static func mainKey(message: DevicePageMessage?, nextSync: NextSync, plays: Plays?, newPlays: Int,
+                                tries: [DeviceTryCard]) -> DevicePageAction? {
+        let keys = [message?.key, nextSync.line?.key] + nextSync.stops.map(\.key) + [newPlays > 0 ? plays?.importPlays : nil]
+            + tries.map(\.passed) + tries.filter { !$0.isPassed }.map(\.first)
+        return keys.lazy.compactMap { $0 }.first(where: \.isOn)?.action
     }
 
     static let libraryAway = "Connect the drive with your library first."
@@ -140,6 +154,7 @@ extension MusicPageValues.NextSync {
         let isShown = device.isConnected && device.firmwareHoldLine == nil && !device.isSyncing
         // The numbers are of the ticks they were worked out for.
         let isCompared = isShown && !rules.isEmpty && work.comparedRules == rules && !work.isUnread
+        isComparing = isShown && !rules.isEmpty && work.comparedRules != rules
 
         adds = isCompared ? work.additions.map { Add(id: $0.source, songs: $0.songs) } : []
         removals = isCompared ? work.removals.map(Removal.init) : []
@@ -167,7 +182,7 @@ extension MusicPageValues.NextSync {
             return line("Nothing is ticked, so Sync copies only what you sent and removes nothing. What it copied before stays. "
                 + "Once you tick something again, it offers to remove the rest.")
         }
-        if work.comparedRules != rules { return line("CrateDigger has not compared this \(noun) with your ticks yet.") }
+        if work.comparedRules != rules { return line("CrateDigger is comparing this \(noun) with your ticks.") }
         if work.isUnread { return line("CrateDigger has not read what is on this \(noun) yet. Sync reads it first.", rescan) }
         if hasStops { return line("Sync has nothing to add.") }
         return line("Everything you ticked is on it. "
