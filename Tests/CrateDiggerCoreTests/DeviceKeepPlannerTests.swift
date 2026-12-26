@@ -121,6 +121,18 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(plan.wantedCount, 1)
     }
 
+    /// By its first tick, so what the ticks add is what the sync adds.
+    func testEachNewTrackIsCountedForOneTick() {
+        var world = World()
+        world.library = [myth, wild, zebra]
+        world.ticked = ["Dream Pop", "Jazz"]
+        world.crates = ["Dream Pop": [myth, wild], "Jazz": [wild, zebra]]
+        let plan = DeviceKeepPlanner.plan(world.input)
+        XCTAssertEqual(plan.toAdd.count, 3)
+        XCTAssertEqual(plan.askedForBy, ["/Lib/Bloom/01.flac": World.source("Dream Pop"), "/Lib/Bloom/02.flac": World.source("Dream Pop"),
+                                         "/Lib/Teen Dream/01.flac": World.source("Jazz")])
+    }
+
     func testUntilM15IsPassedOneAlbumGoesAtATime() {
         var world = unticked()
         world.ticked = ["Mix"]

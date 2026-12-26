@@ -108,6 +108,12 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
     }
 
     var noun: String { kind == .rockboxIPod ? "iPod" : "device" }
+
+    /// It is, or was when it was last seen.
+    var runsRockbox: Bool {
+        let connection = isConnected ? found ?? lastSeen.connected?.value : lastSeen.connected?.value
+        return kind == .rockboxIPod || connection?.hasRockboxFolder == true
+    }
 }
 
 /// The line on top of the Overview and the cards under it.

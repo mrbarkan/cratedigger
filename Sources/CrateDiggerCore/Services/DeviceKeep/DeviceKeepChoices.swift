@@ -3,40 +3,86 @@ import Foundation
 /// The rows of "Keep on this iPod": everything that can be ticked, in groups,
 /// narrowed by what is typed in the filter.
 public struct DeviceKeepChoices: Equatable, Sendable {
+    public struct Row: Equatable, Sendable, Identifiable {
+        public let source: DeviceKeepSource
+        /// The ticks that stand for it: none, itself, or one saved with other
+        /// capital letters. Unticking takes them all away.
+        public let ticks: [DeviceKeepSource]
+        /// nil when not known.
+        public let songs: Int?
+        public var id: DeviceKeepSource { source }
+        public var isTicked: Bool { !ticks.isEmpty }
+    }
+
     public struct Group: Equatable, Sendable, Identifiable {
         public let title: String
-        public let sources: [DeviceKeepSource]
+        public let rows: [Row]
         public var id: String { title }
+        public var sources: [DeviceKeepSource] { rows.map(\.source) }
     }
 
     public let groups: [Group]
+    /// Whatever the filter leaves out counts too.
+    public let tickedCount: Int
+    /// Why there are no rows. nil when there are.
+    public let emptyLine: String?
 
     /// `artists` nil: they are still being read, so a ticked one is not said
-    /// to be missing.
+    /// to be missing. `songs`: how many each has, as far as that is known.
     public init(playlists: [String], crates: [String], smartCrates: [String], artists: [String]?,
-                rules: DeviceKeepRules, filter: String = "") {
+                rules: DeviceKeepRules, filter: String = "", onlyTicked: Bool = false,
+                songs: [DeviceKeepSource: Int] = [:], isLibraryConnected: Bool = true) {
         func lists(_ kind: KeptPlaylist.Kind, _ names: [String]) -> [DeviceKeepSource] {
             names.map { .list(KeptPlaylist(kind: kind, name: $0)) }
         }
-        let known = [
-            Group(title: "Playlists", sources: lists(.playlist, playlists)),
-            Group(title: "Crates", sources: lists(.crate, crates)),
-            Group(title: "Smart crates", sources: lists(.smartCrate, smartCrates)),
-            Group(title: "Artists", sources: (artists ?? []).map(DeviceKeepSource.artist)),
-        ]
-        // By the same key the sync's memory uses, so a crate whose name only
-        // changed its case is not called missing.
-        let keys = Set(known.flatMap(\.sources).map(\.memoryKey))
-        let gone = rules.sources.filter { source in
-            if case .artist = source, artists == nil { return false }
-            return !keys.contains(source.memoryKey)
+        func isArtist(_ source: DeviceKeepSource) -> Bool {
+            if case .artist = source { return true }
+            return false
         }
+        let ticked = rules.sources
+        let known: [(title: String, sources: [DeviceKeepSource])] = [
+            ("Playlists", lists(.playlist, playlists)),
+            ("Crates", lists(.crate, crates)),
+            ("Smart crates", lists(.smartCrate, smartCrates)),
+            ("Artists", artists?.map(DeviceKeepSource.artist) ?? ticked.filter(isArtist)),
+        ]
+
+        // A tick names its row to the letter, or by the key the sync goes by,
+        // so a crate whose name only changed its case is not called missing.
+        let all = known.flatMap(\.sources)
+        let names = Set(all)
+        let loose = ticked.filter { !names.contains($0) }
+        var ticks = Dictionary(uniqueKeysWithValues: ticked.filter(names.contains).map { ($0, [$0]) })
+        var gone: [DeviceKeepSource] = []
+        if !loose.isEmpty {
+            let rows = Dictionary(all.map { ($0.memoryKey, $0) }, uniquingKeysWith: { first, _ in first })
+            for tick in loose {
+                if let row = rows[tick.memoryKey] { ticks[row, default: []].append(tick) } else { gone.append(tick) }
+            }
+        }
+
         let wanted = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        func group(_ title: String, _ sources: [DeviceKeepSource], ticks: (DeviceKeepSource) -> [DeviceKeepSource]) -> Group? {
+            let rows = sources.compactMap { source -> Row? in
+                let row = Row(source: source, ticks: ticks(source), songs: songs[source])
+                guard row.isTicked || !onlyTicked, wanted.isEmpty || source.name.localizedStandardContains(wanted) else { return nil }
+                return row
+            }
+            return rows.isEmpty ? nil : Group(title: title, rows: rows)
+        }
         // Still ticked, so they come first and can be unticked.
-        groups = ([Group(title: "Not in the library", sources: gone)] + known).compactMap { group in
-            let sources = wanted.isEmpty ? group.sources
-                : group.sources.filter { $0.name.localizedStandardContains(wanted) }
-            return sources.isEmpty ? nil : Group(title: group.title, sources: sources)
+        let missing = isLibraryConnected ? "Not in the library" : "Not found while your library is away"
+        groups = ([group(missing, gone) { [$0] }] + known.map { group($0.title, $0.sources) { ticks[$0] ?? [] } }).compactMap { $0 }
+        tickedCount = gone.count + ticks.count
+
+        if !groups.isEmpty {
+            emptyLine = nil
+        } else if artists == nil {
+            emptyLine = "Your artists are still being read."
+        } else if !wanted.isEmpty {
+            emptyLine = "Nothing matches “\(wanted)”."
+        } else {
+            emptyLine = onlyTicked ? "Nothing is ticked yet." : "No crates, playlists or artists yet."
         }
     }
 }
@@ -58,5 +104,11 @@ public extension PodBoxPreferences {
             keptArtists.removeAll { $0 == name }
             if isKept { keptArtists.append(name) }
         }
+    }
+
+    /// As the row's tick is pressed. Nothing else that is ticked changes.
+    mutating func setKeeps(_ row: DeviceKeepChoices.Row, _ isKept: Bool) {
+        guard isKept != row.isTicked else { return }
+        for source in isKept ? [row.source] : row.ticks { setKeeps(source, isKept) }
     }
 }

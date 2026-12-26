@@ -26,7 +26,7 @@ public struct DeviceGlance: Equatable, Sendable {
     public init(_ facts: DeviceOverviewFacts, now: Date = Date()) {
         let seen = facts.lastSeen
         let connection = facts.isConnected ? facts.found ?? seen.connected?.value : seen.connected?.value
-        let runsRockbox = facts.kind == .rockboxIPod || connection?.hasRockboxFolder == true
+        let runsRockbox = facts.runsRockbox
         model = connection?.model ?? facts.kind.title
         sendsVideos = runsRockbox
         videoLimit = runsRockbox ? connection?.videoLimit.map { $0.hasSuffix(".") ? $0 : $0 + "." } : nil

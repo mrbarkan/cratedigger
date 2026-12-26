@@ -284,6 +284,16 @@ public enum ArtistPictureSession {
         return ([chosen], plan.operations.count - 1)
     }
 
+    /// Whose picture goes first while only one may: `applySelection` for an
+    /// owner who changed nothing. nil when none is ready.
+    public static func firstArtist(_ plan: ArtistPicturePlan, artists: [ArtistOnDevice]) -> String? {
+        let first = applySelection(plan, artists: artists, changedNames: [], passedM5: false).operations.first
+        guard case let .write(_, _, _, _, subject?, _)? = first else { return nil }
+        return artists.first { artist in
+            [PodBoxArtName.key(artist.name), PodBoxArtName.altKey(artist.name)].contains { $0 != 0 && String($0) == subject }
+        }?.name
+    }
+
     /// Asked before Apply writes every ready picture (M5 passed).
     public static func applyConfirmation(count: Int, deviceName: String) -> (title: String, message: String) {
         let pictures = count == 1 ? "1 artist picture" : "\(count) artist pictures"

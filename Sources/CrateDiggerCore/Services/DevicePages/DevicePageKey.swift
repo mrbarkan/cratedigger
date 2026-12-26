@@ -1,0 +1,82 @@
+import Foundation
+
+/// What a key on the Music and Artwork pages asks for. Each is what the old
+/// section in Preferences calls.
+public enum DevicePageAction: Equatable, Sendable {
+    /// The owner has checked the ticks (`PodBoxPreferences.keptListsAreIncomplete`).
+    case ticksAreRight
+    case chooseRoot, rescan
+    case importPlays, undoPlayImport
+    case writePlaylists
+    /// One made on the iPod.
+    case importPlaylist(DevicePlaylistFile)
+    case openPictures
+    /// Asks first: `ArtworkPageValues.Pictures.removeQuestion`.
+    case removeAddedPictures
+    /// Send One Picture asks first (`DeviceTryCard.sendQuestion`), Write One Playlist does not.
+    case startTry(DeviceFirstTry)
+    /// Only ever from a press of the owner (`ExternalDeviceProfile.pass(_:on:)`).
+    case passTry(DeviceFirstTry)
+    case tryAgain(DeviceFirstTry)
+}
+
+public struct DevicePageKey: Equatable, Sendable {
+    public let title: String
+    public let action: DevicePageAction
+    public let isOn: Bool
+}
+
+/// A line, with the key that sees to it.
+public struct DevicePageMessage: Equatable, Sendable {
+    public let text: String
+    public let key: DevicePageKey?
+}
+
+public struct DevicePageSwitch: Equatable, Sendable {
+    public let title: String
+    public let isOn: Bool
+    public let canChange: Bool
+    public let caption: String
+}
+
+/// One of several to choose from.
+public struct DevicePageChoice<Value: Hashable & Sendable>: Identifiable, Equatable, Sendable {
+    public let value: Value
+    public let title: String
+    public var id: Value { value }
+}
+
+extension DeviceOverviewFacts {
+    /// The boards about PodBox have a place: it runs PodBox, or it is an iPod
+    /// that is away and may.
+    var hasPodBoxBoards: Bool { isConnected ? takesArtistPictures : kind == .rockboxIPod }
+
+    /// A Sync of this very device runs, its questions included.
+    var isSyncing: Bool { job?.isSyncOfThisDevice == true }
+
+    /// Why CrateDigger changes nothing on it now.
+    var whyNotNow: String? {
+        if let firmwareHoldLine { return firmwareHoldLine }
+        guard isConnected else { return "Connect the \(noun) first." }
+        return isMatchedByUUID ? nil : "CrateDigger knows this \(noun) only by its name. Choose where it is again first."
+    }
+
+    /// The first line of a page: firmware work, that it is away, or that it is
+    /// known only by its name.
+    var pageMessage: DevicePageMessage? {
+        let choose = DevicePageKey(title: "Choose…", action: .chooseRoot, isOn: !isSyncing)
+        if isConnected, firmwareHoldLine == nil {
+            return isMatchedByUUID ? nil : DevicePageMessage(
+                text: "CrateDigger knows this \(noun) only by its name, so it changes little on it. Choose where it is again.",
+                key: choose)
+        }
+        return DevicePageMessage(text: DeviceOverview.line(self, []),
+                                 key: firmwareHoldLine == nil && !hasPlace ? choose : nil)
+    }
+
+    /// PodBox's notes that belong on `page`, those of the last time while it is away.
+    func notes(on page: DevicePage) -> [PodBoxNote] {
+        (isConnected ? notes : lastSeen.connected?.value.notes ?? [])
+            .filter { DeviceNotePlaces.pages($0.kind).contains(page) }
+    }
+}

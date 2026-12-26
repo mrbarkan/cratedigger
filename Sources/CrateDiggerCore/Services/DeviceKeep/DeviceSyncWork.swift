@@ -1,5 +1,16 @@
 import Foundation
 
+/// The songs one tick adds.
+public struct DeviceKeepAddition: Equatable, Sendable {
+    public let source: DeviceKeepSource
+    public let songs: Int
+
+    public init(source: DeviceKeepSource, songs: Int) {
+        self.source = source
+        self.songs = songs
+    }
+}
+
 /// What pressing SYNC would do for one connected device, as far as it is known
 /// without writing or walking anything twice.
 public struct DeviceSyncWork: Equatable, Sendable {
@@ -10,6 +21,12 @@ public struct DeviceSyncWork: Equatable, Sendable {
     public var toRemove = 0
     public var bytesToAdd: Int64 = 0
     public var bytesToRemove: Int64 = 0
+    /// `toAdd` by tick, in the order of the ticks.
+    public var additions: [DeviceKeepAddition] = []
+    /// `toRemove` by album.
+    public var removals: [DeviceKeepAlbum] = []
+    /// Songs that would go too, and wait for the first try of a removal.
+    public var heldBack = 0
     /// Plays in its log that were never imported.
     public var newPlays = 0
     /// SYNC imports them (`PodBoxPreferences.importsPlaysOnSync`).
@@ -36,6 +53,11 @@ public struct DeviceSyncWork: Equatable, Sendable {
         toRemove = summary.tracksToRemove
         bytesToAdd = summary.bytesToAdd
         bytesToRemove = summary.bytesToRemove
+        let asked = plan.toAdd.compactMap { plan.askedForBy[ListeningStore.key(for: $0.track.fileURL)] }
+        let songs = Dictionary(asked.map { ($0, 1) }, uniquingKeysWith: +)
+        additions = rules.sources.compactMap { source in songs[source].map { DeviceKeepAddition(source: source, songs: $0) } }
+        removals = summary.removing
+        heldBack = plan.heldBack
         hasUnnotedTicks = plan.changesMemory
         stops = plan.stops
     }

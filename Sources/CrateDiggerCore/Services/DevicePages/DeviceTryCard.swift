@@ -1,0 +1,120 @@
+import Foundation
+
+/// A first try on the page it is about: what waits for it, the steps, and the
+/// owner's word that it worked.
+public struct DeviceTryCard: Identifiable, Equatable, Sendable {
+    public struct Step: Equatable, Sendable {
+        public let text: String
+        /// Where on the iPod.
+        public let menuPath: String?
+    }
+
+    public let id: DeviceFirstTry
+    public let title: String
+    public let text: String
+    public let steps: [Step]
+    /// Send One Picture or Write One Playlist. nil for the removal, which a Sync does.
+    public let first: DevicePageKey?
+    /// It Shows Up, It Plays or Works.
+    public let passed: DevicePageKey
+    /// Why `first` is off or, while that is on, why `passed` is.
+    public let whyNot: String?
+    public let isPassed: Bool
+    /// Try Again. nil until it is passed.
+    public let again: DevicePageKey?
+
+    /// `tried`: `DeviceFirstTry.done` of the disk that is connected now, with
+    /// `DeviceTriesFoundRight.tries`. `artist`: whose picture goes first, or went.
+    public init(_ id: DeviceFirstTry, _ facts: DeviceOverviewFacts, tried: Set<DeviceFirstTry>, artist: String? = nil) {
+        self.id = id
+        let noun = facts.noun, words = Words(id, noun: noun, artist: artist)
+        // Known by its name it may be another one than it was passed on.
+        isPassed = facts.preferences.passedChecks.contains(id.check) && (!facts.isConnected || facts.isMatchedByUUID)
+        title = words.title
+        text = isPassed ? words.passedText : words.text
+        steps = words.steps
+
+        let cannotStart = facts.whyNotNow ?? Self.whyNotStart(id, facts, wasDone: tried.contains(id))
+        first = words.firstKey.map { DevicePageKey(title: $0, action: .startTry(id), isOn: cannotStart == nil) }
+        passed = DevicePageKey(title: words.passKey, action: .passTry(id),
+                               isOn: !isPassed && facts.whyNotNow == nil && tried.contains(id))
+        if isPassed || passed.isOn {
+            whyNot = nil
+        } else {
+            whyNot = cannotStart ?? "\(words.passKey) can be pressed once \(words.whenDone)."
+        }
+        again = isPassed ? DevicePageKey(title: "Try Again", action: .tryAgain(id), isOn: facts.firmwareHoldLine == nil) : nil
+    }
+
+    /// What keeps this one from being started, where nothing else does.
+    private static func whyNotStart(_ id: DeviceFirstTry, _ facts: DeviceOverviewFacts, wasDone: Bool) -> String? {
+        switch id {
+        case .picture:
+            return facts.preferences.artistPictures == .off ? "Artist pictures are off. Choose where they go first." : nil
+        case .playlists:
+            guard facts.takesPlaylists else { return DevicePlaylistPlanner.noCatalog }
+            // Done before, the key also takes away the one of a list that is unticked now.
+            return facts.preferences.keptPlaylists.isEmpty && !wasDone
+                ? "Tick a playlist or a crate first. Artists are not written as playlists." : nil
+        case .removal:
+            return nil
+        }
+    }
+
+    /// Asked before Send One Picture. The key is `sendKey`.
+    public static func sendQuestion(artist: String, deviceName: String) -> (title: String, message: String) {
+        ("Send the picture of \(artist) to \(deviceName)?",
+         "It goes where PodBox looks for it. A picture that is already on the iPod is never covered.")
+    }
+
+    public static let sendKey = "Send One Picture"
+
+    private struct Words {
+        let title, text, passedText: String
+        let steps: [Step]
+        let firstKey: String?
+        let passKey, whenDone: String
+
+        init(_ id: DeviceFirstTry, noun: String, artist: String?) {
+            func step(_ text: String, _ menuPath: String? = nil) -> Step { Step(text: text, menuPath: menuPath) }
+            switch id {
+            case .picture:
+                title = "Try one picture first"
+                text = "The others wait until you say it shows up."
+                passedText = "It showed up, so new pictures go with each transfer and Sync."
+                steps = [
+                    step("CrateDigger sends the picture of \(artist ?? "one artist")."),
+                    step("Eject the \(noun). On the \(noun), choose:", PodBoxNextSteps.artCacheMenuPath),
+                    step("Open \(artist ?? "that artist") on the \(noun). Is the picture there?"),
+                ]
+                firstKey = DeviceTryCard.sendKey
+                passKey = "It Shows Up"
+                whenDone = "a picture was sent to this \(noun)"
+            case .playlists:
+                title = "Try one playlist first"
+                text = "The others wait until you say it plays."
+                passedText = "It played, so your ticked lists are brought up to date after each transfer and Sync."
+                steps = [
+                    step("CrateDigger writes one of your ticked lists to the \(noun)."),
+                    step("Eject the \(noun). Open Playlists on it and play the list."),
+                    step("Do the right songs play, in the right order?"),
+                ]
+                firstKey = "Write One Playlist"
+                passKey = "It Plays"
+                whenDone = "a playlist was written to this \(noun)"
+            case .removal:
+                title = "Try removing one album first"
+                text = "A Sync removes one album at most until you say it works."
+                passedText = "It worked, so a Sync removes all that is no longer ticked, after it shows you the list and asks."
+                steps = [
+                    step("Untick something small that a Sync copied, or take one album out of a ticked crate."),
+                    step("Press Sync. It shows what goes and asks first."),
+                    step("Eject the \(noun) and look. Is only that album gone, and does the rest still play?"),
+                ]
+                firstKey = nil
+                passKey = "Works"
+                whenDone = "a Sync has removed something from this \(noun)"
+            }
+        }
+    }
+}

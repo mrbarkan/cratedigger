@@ -98,6 +98,28 @@ final class DeviceKeepSummaryTests: XCTestCase {
         XCTAssertTrue(work { $0.newPlays = 48; $0.bringsPlaysBack = true }.isLive)
     }
 
+    func testTheWorkTickByTick() {
+        let jazz = DeviceKeepSource.list(KeptPlaylist(kind: .crate, name: "Jazz")), air = DeviceKeepSource.artist("Air")
+        let tracks = ["A", "B", "C"].map { keepSong("/Lib/\($0).flac", $0) }, bloom = album("Bloom", count: 2)
+        var plan = DeviceKeepPlan()
+        plan.toAdd = tracks
+        plan.askedForBy = ["/Lib/A.flac": air, "/Lib/B.flac": jazz, "/Lib/C.flac": air, "/Lib/InTheQueue.flac": jazz]
+        plan.toRemove = bloom.map { removal($0) }
+        plan.heldBack = 4
+        let summary = DeviceKeepSummary(plan: plan, catalog: bloom, library: tracks, settings: copying,
+                                        libraryFile: { _ in .readable(bytes: 1) })
+        let rules = DeviceKeepRules(lists: [KeptPlaylist(kind: .crate, name: "Jazz"), KeptPlaylist(kind: .crate, name: "Soul")],
+                                    artists: ["Air"])
+        let work = DeviceSyncWork(plan, summary, rules: rules)
+        XCTAssertEqual(work.additions, [.init(source: jazz, songs: 1), .init(source: air, songs: 2)],
+                       "in the order of the ticks, without those that add nothing")
+        XCTAssertEqual(work.additions.reduce(0) { $0 + $1.songs }, work.toAdd)
+        XCTAssertEqual(work.removals.map(\.album), ["Bloom"])
+        XCTAssertEqual(work.heldBack, 4)
+        plan.stops = [.catalogOutOfDate]
+        XCTAssertEqual(DeviceSyncWork(plan, summary, rules: rules).additions, [], "worked out against other files")
+    }
+
     func testTheReportSaysWhatWasLeftOutAndWhy() {
         var plan = DeviceKeepPlan()
         XCTAssertEqual(DeviceKeepText.notes(plan, deviceName: "IPOD"), [])

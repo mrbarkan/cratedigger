@@ -73,6 +73,8 @@ public struct DeviceKeepPlan: Sendable {
     public var wantedCount = 0
     /// For the normal transfer review. One copy of a track the library holds twice.
     public var toAdd: [LoadedTrack] = []
+    /// Which tick asks for each of those, by its library path: the first, when several do.
+    public var askedForBy: [String: DeviceKeepSource] = [:]
     /// Already there, and compared again with what is added: alone, the new
     /// tracks of an album could read as another release of it, and a Replace
     /// would then take the rest of the album away.
@@ -186,6 +188,7 @@ public enum DeviceKeepPlanner {
                 && input.libraryFile(path(of: $0)) != .missing
         }
         addTracks(to: &plan, input, memory, comparison, library, device)
+        plan.askedForBy = asked(for: plan.toAdd, by: input)
 
         plan.stops = stops(input, memory: memory, library: library, device: device)
         if plan.stops.isEmpty { removeTracks(in: &plan, input, memory, comparison, library, device) }
@@ -405,6 +408,17 @@ public enum DeviceKeepPlanner {
             plan.toCompare += album.sent.flatMap { alreadyThere[path(of: $0)] ?? [] }
         }
         plan.toCompare = DeviceTrackIdentity.uniqueByPath(plan.toCompare)
+    }
+
+    private static func asked(for tracks: [LoadedTrack], by input: Input) -> [String: DeviceKeepSource] {
+        let adding = Set(tracks.map(path))
+        var asked: [String: DeviceKeepSource] = [:]
+        for source in input.rules.sources {
+            for path in (input.tracks[source] ?? []).lazy.map(path) where adding.contains(path) && asked[path] == nil {
+                asked[path] = source
+            }
+        }
+        return asked
     }
 
     /// Two library copies of one track, the album and title already agreeing.
