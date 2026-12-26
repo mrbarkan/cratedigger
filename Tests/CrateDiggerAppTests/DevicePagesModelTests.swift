@@ -250,7 +250,7 @@ final class DevicePagesModelTests: XCTestCase {
         try XCTUnwrap(known.connectionNote(of: two, at: day))(&seen)
         try XCTUnwrap(known.connectionNote(of: one, at: day))(&others)
         XCTAssertEqual(others.connected?.value.notes, [])
-        XCTAssertEqual(others.settings?.value, ["volume limit": "ipodvideo"])
+        XCTAssertEqual(others.settings?.value.values, ["volume limit": "ipodvideo"])
         XCTAssertEqual(others.settings?.volumeUUID, "A")
 
         known.mounted[two.id] = nil

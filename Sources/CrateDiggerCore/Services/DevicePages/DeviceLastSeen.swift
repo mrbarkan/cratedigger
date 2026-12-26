@@ -120,8 +120,8 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
     }
 
     public var connected: Dated<Connection>?
-    /// The device's settings by name: only those that came from a file.
-    public var settings: Dated<[String: String]>?
+    /// With the firmware they belong to, which `connected` need not be.
+    public var settings: Dated<PlayerSettings>?
     public var music: Dated<Music>?
     public var space: Dated<Space>?
     public var lastSync: Dated<SyncEnd>?
@@ -132,10 +132,20 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         connected = try? container.decodeIfPresent(Dated<Connection>.self, forKey: .connected)
-        settings = try? container.decodeIfPresent(Dated<[String: String]>.self, forKey: .settings)
+        settings = try? container.decodeIfPresent(Dated<PlayerSettings>.self, forKey: .settings)
         music = try? container.decodeIfPresent(Dated<Music>.self, forKey: .music)
         space = try? container.decodeIfPresent(Dated<Space>.self, forKey: .space)
         lastSync = try? container.decodeIfPresent(Dated<SyncEnd>.self, forKey: .lastSync)
+    }
+
+    /// `firmware`: what the probe read now. When its settings could not be read,
+    /// those of an earlier day stay as long as it is the same firmware.
+    public mutating func noteSettings(of firmware: DeviceFirmware, at date: Date, volumeUUID: String?) {
+        if let read = PlayerSettings(firmware) {
+            settings = .init(read, at: date, volumeUUID: volumeUUID)
+        } else if firmware.hasPodBoxNotStarted || settings?.value.isOf(firmware) == false {
+            settings = nil
+        }
     }
 
     /// What was read from another disk is not this one's. A disk with no ID

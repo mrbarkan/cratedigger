@@ -29,10 +29,14 @@ final class DeviceLastSeenTests: XCTestCase {
             notes: [PodBoxNote(kind: .playLogOff, text: "The play log is off.", items: ["a"], menuPath: "Settings")])
     }
 
+    private func podBox(_ values: [String: String]) -> PlayerSettings {
+        PlayerSettings(values: values, flavour: .podBox, target: "ipodvideo", buildDay: "2026-12-23")
+    }
+
     private func full() -> DeviceLastSeen {
         var seen = DeviceLastSeen()
         seen.connected = .init(connection, at: monday, volumeUUID: "DISK-A")
-        seen.settings = .init(["volume limit": "-6"], at: monday, volumeUUID: "DISK-A")
+        seen.settings = .init(podBox(["volume limit": "-6"]), at: monday, volumeUUID: "DISK-A")
         seen.music = .init(.init(songs: 1_200, lists: 4), at: monday, volumeUUID: "DISK-A")
         seen.space = .init(DeviceSpaceUse(files: [], videoBytes: 10, videos: 3, capacity: 100, free: 40),
                            at: monday, volumeUUID: "DISK-A")
@@ -155,6 +159,39 @@ final class DeviceLastSeenTests: XCTestCase {
         XCTAssertEqual(store.update(profileID: id, volumeUUID: "DISK-B") { $0.music = music }, expected)
         XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-B"), expected)
         XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), DeviceLastSeen(), "and are gone with the next note")
+    }
+
+    func testSettingsAreNotedAndOldRecordsStillRead() throws {
+        func firmware(_ config: String, version: String = "-261223", layout: Int? = 5, unreadable: Bool = false) -> DeviceFirmware {
+            DeviceFirmware(flavour: .podBox, layout: layout, build: RockboxBuildInfo(target: "ipodvideo", version: version),
+                           config: PodBoxConfig(defaultConfig: nil, config: config, isUnreadable: unreadable))
+        }
+        func note(_ firmware: DeviceFirmware, at date: Date) -> DeviceLastSeen.Dated<PlayerSettings>? {
+            store.update(profileID: id, volumeUUID: "DISK-A") { $0.noteSettings(of: firmware, at: date, volumeUUID: "DISK-A") }
+            return store.load(profileID: id, volumeUUID: "DISK-A").settings
+        }
+
+        // Only what the page shows, and never the volume of some earlier day.
+        let noted = DeviceLastSeen.Dated(podBox(["volume limit": "-6"]), at: monday, volumeUUID: "DISK-A")
+        XCTAssertEqual(note(firmware("volume: -31\nvolume limit: -6\nkbd: x\nlast.fm key: secret"), at: monday), noted)
+        // The file could not be read this time; what is known of this build stays, with its day.
+        XCTAssertEqual(note(firmware("", unreadable: true), at: tuesday), noted)
+        // Another build has settings of its own.
+        XCTAssertNil(note(firmware("", version: "-261224", unreadable: true), at: tuesday))
+        XCTAssertNotNil(note(firmware("eq enabled: on"), at: monday))
+        XCTAssertNil(note(firmware("theme: scrim", layout: nil), at: tuesday), "it has not started yet")
+
+        store.update(profileID: id, volumeUUID: "DISK-A") { $0 = self.full() }
+        for old in [nil, ["value": ["volume limit": "-6"], "at": 0, "volumeUUID": "DISK-A"]] as [[String: Any]?] {
+            try alter { stored in
+                var seen = stored["seen"] as? [String: Any] ?? [:]
+                seen["settings"] = old
+                stored["seen"] = seen
+            }
+            var expected = full()
+            expected.settings = nil
+            XCTAssertEqual(store.load(profileID: id, volumeUUID: "DISK-A"), expected)
+        }
     }
 
     func testAnotherDisksPartsAreForgotten() {

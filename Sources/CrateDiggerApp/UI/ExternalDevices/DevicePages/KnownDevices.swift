@@ -165,12 +165,11 @@ struct KnownDevices {
         let running = firmware[device.id]
         // PodBox's notes come a moment after its firmware.
         let areNotesKnown = running == nil || notes[device.id] != nil
-        let settings = running.flatMap { $0.config.isUnreadable ? nil : $0.config.fromFiles }
         return { seen in
             var found = found
             if !areNotesKnown { found.notes = seen.connected?.value.notes ?? [] }
             seen.connected = .init(found, at: date, volumeUUID: uuid)
-            if let settings { seen.settings = .init(settings, at: date, volumeUUID: uuid) }
+            if let running { seen.noteSettings(of: running, at: date, volumeUUID: uuid) }
         }
     }
 
