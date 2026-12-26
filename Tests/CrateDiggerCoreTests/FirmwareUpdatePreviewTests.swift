@@ -26,9 +26,9 @@ final class FirmwareUpdatePreviewTests: XCTestCase {
     func testDefaultsThatWouldChange() throws {
         let rig = try FirmwareRig()
         XCTAssertEqual(try read(rig).changedDefaults.map(\.setting),
-                       ["volume limit", "volume adjustment mode", "dock and car sound"])
+                       ["volume limit", "volume adjustment mode", "dock and car sound", "idle poweroff"])
         try rig.ipod.addFile(".rockbox/config.cfg", Data("volume limit: 0\nvolume adjustment mode: direct\n".utf8))
-        XCTAssertEqual(try read(rig).changedDefaults.map(\.setting), ["dock and car sound"])
+        XCTAssertEqual(try read(rig).changedDefaults.map(\.setting), ["dock and car sound", "idle poweroff"])
         XCTAssertEqual(try read(rig, buildDay: "2026-12-23").changedDefaults, [])
         XCTAssertEqual(try read(rig, buildDay: nil).changedDefaults, [])
     }
