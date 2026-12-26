@@ -45,7 +45,7 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
 
         var facts = FirmwarePageFacts(deviceName: self == .notAnIPod ? "Demo player" : "Demo iPod", isIPod: self != .notAnIPod,
                                       isConnected: !isAway, isMatchedByUUID: self != .byName)
-        if ![.beforeTry, .tryOpen, .inTry, .backAgain, .neverSeen, .none].contains(self) {
+        if ![.beforeTry, .tryOpen, .inTry, .backAgain, .neverSeen, .none, .notAnIPod].contains(self) {
             facts.passed = [FirmwareActions.m16aCheck]
             facts.copies = [Self.copy]
         }

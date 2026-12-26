@@ -303,6 +303,10 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertTrue(values(facts([.make(target: "ipod6g"), .make(nov)])).canChange)
         XCTAssertTrue(values(facts()).canChange)
         XCTAssertTrue(values(away(seen())).canChange)
+        // Another player has no try, so nothing of it is ever switched on.
+        XCTAssertFalse(values(facts(passed: [], isIPod: false)).canChange)
+        XCTAssertFalse(values(FirmwarePageSample.notAnIPod.facts).canChange)
+        XCTAssertTrue(values(facts(passed: [])).canChange, "the try is all that is missing")
     }
 
     func testADamagedOtherIsCalledSoWhileItIsAway() {

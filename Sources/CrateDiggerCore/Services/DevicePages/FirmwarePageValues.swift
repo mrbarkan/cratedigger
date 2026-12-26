@@ -120,8 +120,10 @@ public struct FirmwarePageValues: Equatable, Sendable {
         return facts.notes.contains { $0.kind == .notBooted } ? .notStarted : .ready
     }
 
-    /// Nothing is promised for a model CrateDigger does nothing for.
+    /// Nothing is promised for a model CrateDigger does nothing for, nor for a
+    /// player that is no iPod: it has no try to pass.
     private static func canChange(_ facts: FirmwarePageFacts, _ state: State) -> Bool {
+        guard facts.isIPod || state == .cutOff || facts.passed.contains(FirmwareActions.m16aCheck) else { return false }
         switch state {
         case .cutOff, .inFirstTry: return true
         case .looking, .couldNotLook, .none, .neverSeen: return false
