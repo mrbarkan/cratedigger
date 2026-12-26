@@ -147,3 +147,16 @@ Sources: https://www.rockbox.org/, https://www.rockbox.org/download/, https://ww
 - RockPod's library "from tags" is not on its page; dropped. The two themes are in the project, only one of them as a file of the newest release; reworded.
 - "Trying one adds a starter program": CrateDigger does not add it, so the sentence is gone.
 - Left out of the app, though true: Rockbox's Last.fm log and RockWheel's Last.fm (needs its own app), as the comparison has room for one claim from one page in a cell.
+
+## Second check, 2026-12-26
+
+Someone who did not write the guide read all 91 of its claims against the pages. 64 held; the rest were reworded in `FirmwareGuide.swift`, which counts where it differs from the text above. What changed:
+
+- PodBox and RockWheel play video on the iPod Video and Classic only. PodBox's games do not run on the iPod mini, and its four extra themes are for the Video and Classic.
+- PodBox needs Rockbox's starter program first, as RockPod does. Its moods need a long analysis on the iPod.
+- RockPod has Rockbox's playlists: its page says all standard menu items are there.
+- Rockbox's page calls video very bad on players with a video chip, such as the iPod Video, not on all. Its "6g" is the Classic. It says 4.0 came five years after the last release, not that releases are rare.
+- RockWheel's lyrics need timed ones. Copy protected songs and videos do not play in it.
+- "You can have several" is true of CrateDigger's own folders, and now says so.
+
+Watch before release: Rockbox's wiki had a page for 4.1 release notes in the making, and RockWheel 3.1.0 came out on the day of this check.

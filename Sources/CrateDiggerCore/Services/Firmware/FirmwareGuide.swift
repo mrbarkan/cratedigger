@@ -53,13 +53,13 @@ public enum FirmwareGuide {
     /// Two short paragraphs, true of any player.
     public static let whatIsAFirmware = [
         "A firmware is the software that runs the player itself: the menus, the music and everything you see on its screen.",
-        "You can have several and change between them. Your music stays where it is. Each has its own settings, plays "
-            + "and music list, so things can look different after a change.",
+        "CrateDigger can keep several and change between them. Your music stays where it is. Each has its own "
+            + "settings, plays and music list, so things can look different after a change.",
     ]
 
     /// For an iPod only.
     public static let applesSoftware = Said(
-        text: "Apple's own software stays on the iPod too. To start it once, slide the Hold switch on as the iPod starts. "
+        text: "To start Apple's own software once, slide the Hold switch on as the iPod starts. "
             + "With PodBox's own starter program, hold Menu instead.",
         page: PodBox.installGuide)
 
@@ -99,7 +99,7 @@ public enum FirmwareGuide {
     // MARK: The four
 
     private static let podBox = Entry(
-        id: "podbox", name: "PodBox", wish: "Covers and artist photos everywhere",
+        id: "podbox", name: "PodBox", wish: "Covers and artist photos in the menus",
         what: Said(text: "Rockbox, reworked: covers and artist photos beside every list, and colours taken from "
                        + "what is playing.", page: PodBox.home),
         goodAt: said(PodBox.home,
@@ -107,14 +107,15 @@ public enum FirmwareGuide {
                      "A yearly report of what you listened to",
                      "Audiobooks and podcasts go on where you stopped",
                      "Lyrics that follow the song, once you add them",
-                     "Its own games, and videos with posters"),
+                     "Videos with posters, on the iPod Video and Classic"),
         goodToKnow: said(PodBox.home,
-                         "The games and other plugins of Rockbox are gone",
+                         "Rockbox's starter program has to be on the iPod first",
+                         "Rockbox's games are gone. Its own do not run on the iPod mini",
                          "It is slow at first, while it builds its library and covers",
-                         "Most videos have to be converted before they play",
-                         "The tools that speed up the first start are for Windows only"),
-        models: Said(text: "iPod Video, Classic, photo and color, the iPod 4G with a grey screen, the first iPod mini, "
-                         + "and the HiFi Walker H2.", page: PodBox.home),
+                         "Moods need a very long look at your music on the iPod first",
+                         "Most videos have to be converted before they play"),
+        models: Said(text: "iPod Video, Classic, photo and color, the iPod 4G with a grey screen, the first iPod mini "
+                         + "and, less tested, the HiFi Walker H2.", page: PodBox.home),
         homepage: PodBox.home, handWritten: nil)
 
     private static let rockPod = Entry(
@@ -125,7 +126,7 @@ public enum FirmwareGuide {
                      "Flip through your albums as in Apple's Cover Flow",
                      "The colours change with the cover of the song playing",
                      "All of Rockbox's own menus are there",
-                     "Song names lose the numbers in front of them"),
+                     "Songs show their title without the track number"),
         goodToKnow: said(RockPod.home,
                          "Digital sound through the dock works on the iPod Classic only",
                          "Its battery and flash card gains are for the iPod Classic only",
@@ -140,13 +141,13 @@ public enum FirmwareGuide {
                        + "or iTunes.", page: RockWheel.home),
         goodAt: said(RockWheel.home,
                      "Sync with Finder or iTunes, or drag folders onto the iPod",
-                     "Cover Flow, and large lyrics that follow the song",
+                     "Cover Flow, and large lyrics for songs that have timed ones",
                      "Smart playlists, mixes and a listening history",
-                     "Plays the films and shows you sync, not on the iPod Photo",
+                     "Plays films and shows you sync, on the iPod Video and Classic",
                      "Every theme has a dark version"),
-        goodToKnow: said(RockWheel.advanced, "Videos you copy by hand do not show up in it")
+        goodToKnow: said(RockWheel.advanced, "Videos you copy by hand are not in its Videos menu")
             + said(RockWheel.home,
-                   "Playlists made on the iPod are not copied to Finder or iTunes",
+                   "Copy protected songs and videos do not play",
                    "Covers of music you drag on may need converting with its app",
                    "Its maker has not tried the iPod Video with 60 or 80 GB",
                    "It asks for about 230 MB of free space on an iPod Video"),
@@ -155,8 +156,8 @@ public enum FirmwareGuide {
         homepage: RockWheel.home, handWritten: nil)
 
     private static let rockbox = Entry(
-        id: "rockbox", name: "Rockbox", wish: "The original, for tinkerers",
-        what: Said(text: "Free software for a great many music players, written by the people who use it since 2001.",
+        id: "rockbox", name: "Rockbox", wish: "The original, to make your own",
+        what: Said(text: "Free software for a great many music players, written by its users and begun in 2001.",
                    page: Rockbox.why),
         goodAt: said(Rockbox.why,
                      "Plays more than 30 kinds of music files, FLAC too",
@@ -164,12 +165,12 @@ public enum FirmwareGuide {
                      "Make your own themes, or use those of others",
                      "Many games and small apps",
                      "Menus in many languages, also spoken aloud"),
-        goodToKnow: said(Rockbox.video, "Video plays far worse than with Apple's software")
+        goodToKnow: said(Rockbox.video, "On the iPod Video, videos play very badly")
             + said(Rockbox.notes,
-                   "New versions are rare: 4.0 took more than five years",
-                   "Songs without an album artist no longer get one by themselves"),
-        models: Said(text: "iPod 1st to 6th generation, iPod mini, the first two iPod nano, and many players of other "
-                         + "makers.", page: Rockbox.home),
+                   "Version 4.0 came over five years after the one before",
+                   "Browsing by album artist needs that tag in your songs"),
+        models: Said(text: "iPod from the 1st generation to the Classic, iPod mini, the first two iPod nano, and many "
+                         + "players of other makers.", page: Rockbox.home),
         homepage: FirmwareTryList.rockboxPage,
         handWritten: Release(version: "4.0", day: "2025-04-01", size: nil, page: FirmwareTryList.rockboxPage))
 
@@ -195,11 +196,12 @@ public enum FirmwareGuide {
         row("artistPictures", "Artist photos",
             podBox: Said(text: "Yes, once you add them", page: PodBox.home)),
         row("video", "Video",
-            podBox: Said(text: "Yes, most need converting first", page: PodBox.home),
-            rockWheel: Said(text: "Yes, those synced from Finder or iTunes", page: RockWheel.home),
-            rockbox: Said(text: "Old file types only, and plays badly", page: Rockbox.video)),
+            podBox: Said(text: "iPod Video and Classic, most converted first", page: PodBox.home),
+            rockWheel: Said(text: "Synced ones, on iPod Video and Classic", page: RockWheel.home),
+            rockbox: Said(text: "Old file types, bad on the iPod Video", page: Rockbox.video)),
         row("playlists", "Playlists",
             podBox: Said(text: "Your own, by mood, and as radio stations", page: PodBox.home),
+            rockPod: Said(text: "Yes, as in Rockbox", page: RockPod.home),
             rockWheel: Said(text: "Synced, your own, smart ones and mixes", page: RockWheel.home),
             rockbox: Said(text: "Yes, also made on the player", page: Rockbox.why)),
         row("playCounts", "Play counts",
@@ -207,12 +209,12 @@ public enum FirmwareGuide {
             rockWheel: Said(text: "Yes, with a listening history", page: RockWheel.home),
             rockbox: Said(text: "Yes, once you turn them on", page: Rockbox.database)),
         row("themes", "Themes",
-            podBox: Said(text: "Two come with it, four more to add", page: PodBox.home),
-            rockPod: Said(text: "Two come with the project", page: RockPod.home),
+            podBox: Said(text: "Two, and four for iPod Video and Classic", page: PodBox.home),
+            rockPod: Said(text: "One comes with it, one more on its page", page: RockPod.home),
             rockWheel: Said(text: "Five of its own, light and dark", page: RockWheel.home),
-            rockbox: Said(text: "Many made by others, or your own", page: Rockbox.why)),
+            rockbox: Said(text: "Your own, or those others have shared", page: Rockbox.why)),
         row("extras", "Games and extras",
-            podBox: Said(text: "Its own games, and a reader for books", page: PodBox.home),
+            podBox: Said(text: "Its own games (not on the mini), and books", page: PodBox.home),
             rockWheel: Said(text: "Five games, eight more to add, photos", page: RockWheel.home),
             rockbox: Said(text: "Many games and small apps", page: Rockbox.why)),
         row("sound", "Sound controls",
@@ -222,14 +224,14 @@ public enum FirmwareGuide {
             rockbox: Said(text: "Ten band equalizer and crossfeed", page: Rockbox.why)),
         row("updates", "New versions",
             podBox: Said(text: "One newest build, replaced each time", page: PodBox.release),
-            rockPod: Said(text: "Many in March 2026, the last in August", page: RockPod.releases),
+            rockPod: Said(text: "Many early in 2026, the last in August", page: RockPod.releases),
             rockWheel: Said(text: "Several a month since November 2026", page: RockWheel.releases),
-            rockbox: Said(text: "Rare, with test builds every night", page: Rockbox.notes)),
+            rockbox: Said(text: "Far apart, with test builds every night", page: Rockbox.notes)),
         row("basedOn", "Based on",
             podBox: Said(text: "Rockbox and RockPod", page: PodBox.home),
             rockPod: Said(text: "Rockbox", page: RockPod.home),
             rockWheel: Said(text: "Rockbox", page: RockWheel.home),
-            rockbox: Said(text: "Nothing else, written from the ground up", page: Rockbox.notes)),
+            rockbox: Said(text: "No other firmware, written from scratch", page: Rockbox.notes)),
     ]
 
     private static func row(_ id: String, _ title: String, podBox: Said? = nil, rockPod: Said? = nil,
