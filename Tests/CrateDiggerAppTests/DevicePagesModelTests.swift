@@ -95,10 +95,12 @@ final class DevicePagesModelTests: XCTestCase {
     /// `openDevicePage` opens the old Preferences tab for these.
     func testAPageThatIsNotBuiltIsNoKeyAndCannotBeChosen() {
         pages.show(values(iPod))
-        XCTAssertEqual(pages.keys, [.browse, .overview])
-        XCTAssertFalse(pages.isBuilt(.firmware))
-        pages.handle(.chose(.firmware))
+        XCTAssertEqual(pages.keys, [.browse, .overview, .firmware])
+        XCTAssertFalse(pages.isBuilt(.music))
+        pages.handle(.chose(.music))
         XCTAssertEqual(page(), .overview)
+        pages.handle(.chose(.firmware))
+        XCTAssertEqual(page(), .firmware)
         XCTAssertTrue(pages.isBuilt(.browse))
     }
 
@@ -275,6 +277,133 @@ final class DevicePagesModelTests: XCTestCase {
     func testADeviceWithoutAPlaceCanBeGivenOneWhileItIsAway() throws {
         let never = KnownDevices().values(of: iPod, lastSeen: DeviceLastSeen())
         XCTAssertTrue(never.isLive(try XCTUnwrap(never.overview.cards.first { $0.action == .chooseRoot })))
+    }
+
+    // MARK: The Firmware page
+
+    private func copy(_ volumeUUID: String) -> FirmwareCopy {
+        FirmwareCopy(folder: URL(fileURLWithPath: "/copies/\(volumeUUID)"),
+                     info: .init(folderName: volumeUUID, volumeUUID: volumeUUID, deviceName: "IPOD", title: "PodBox",
+                                 sourceID: "podbox", build: nil, buildDay: "2026-09-28", installID: nil, imageSHA256: "aa",
+                                 createdAt: Date(), isFirst: true, tree: FirmwareTree(files: [], folders: []), parkedAs: nil,
+                                 isKept: nil))
+    }
+
+    private func firmware(_ profile: ExternalDeviceProfile, _ known: KnownDevices,
+                          lastSeen: DeviceLastSeen = DeviceLastSeen()) throws -> FirmwarePageValues {
+        try XCTUnwrap(known.values(of: profile, lastSeen: lastSeen).firmware)
+    }
+
+    func testEachOfTwoIPodsShowsItsOwnFirmware() throws {
+        var (one, two, known) = twoIPods()
+        two.podBox = nil
+        one.changePodBox { $0.passedChecks = [FirmwareActions.m16aCheck] }
+        let parked = FirmwareInstall(folderName: ".rockbox-old", firmware: DeviceFirmware(flavour: .stockRockbox, layout: nil, build: nil), receipt: nil)
+        known.firmwareStates[one.id]?.installs.append(parked)
+        known.firmwareStates[one.id]?.sizes = [".rockbox-old": 1_000_000]
+        known.firmwareStates[one.id]?.copies = [copy("A")]
+        known.held = (two.id, two.name, "Keep it plugged in")
+
+        let first = try firmware(one, known), second = try firmware(two, known)
+        XCTAssertEqual(first.state, .ready)
+        XCTAssertEqual(first.inUse?.mark, "of 13 Nov 2026")
+        XCTAssertNotNil(first.others.first?.size)
+        XCTAssertEqual(first.copies?.rows.count, 1)
+        XCTAssertEqual(first.firstTry?.isPassed, true)
+        XCTAssertEqual(first.messages, [])
+        XCTAssertEqual(second.state, .cutOff)
+        XCTAssertEqual(second.inUse?.mark, "of 23 Dec 2026")
+        XCTAssertNil(second.copies)
+        XCTAssertEqual(second.messages.first?.text, "Keep it plugged in")
+        XCTAssertEqual(second.messages.last?.key?.isOn, false)
+    }
+
+    func testAnotherPlayerWithoutRockboxHasNoFirmwarePage() {
+        XCTAssertNil(KnownDevices().values(of: ExternalDeviceProfile(name: "CARD", kind: .sdCard), lastSeen: DeviceLastSeen()).firmware)
+    }
+
+    func testAnUnpluggedIPodShowsItsFirmwareAndTheCopiesOnTheMac() throws {
+        var (one, _, known) = twoIPods()
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.connectionNote(of: one, at: Date()))(&seen)
+        known.mounted[one.id] = nil
+        known.copiesOfThoseAway = [one.id: [copy("A")]]
+        let away = try firmware(one, known, lastSeen: seen)
+        XCTAssertEqual(away.state, .unplugged)
+        XCTAssertEqual(away.inUse?.mark, "of 13 Nov 2026")
+        XCTAssertEqual(away.copies?.rows.count, 1)
+        XCTAssertNil(away.copies?.putBack)
+        one.volumeUUID = nil
+        XCTAssertEqual(try firmware(one, known).state, .neverSeen)
+    }
+
+    /// Another iPod in the same saved device has to be tried by itself.
+    func testTheTryIsOpenedForTheDiskThatIsConnected() throws {
+        var (one, _, known) = twoIPods()
+        known.openedTries.open(profileID: one.id, volumeUUID: "A")
+        XCTAssertEqual(try firmware(one, known).firstTry?.canPass, true)
+        one.volumeUUID = "C"
+        known.mounted[one.id] = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/ONE"), volumeUUID: "C")
+        XCTAssertEqual(try firmware(one, known).firstTry?.canPass, false)
+    }
+
+    func testOnlyALookThatWasAskedForSaysThatItFailed() throws {
+        var (one, _, known) = twoIPods()
+        func fail(at date: Date) {
+            let installKey = known.firmwareStates[one.id]?.live?.installKey ?? ""
+            known.firmwareStates[one.id]?.record = FirmwareCheckRecord(
+                checkedAt: date, installKey: installKey,
+                answer: .failed("This Mac is offline."), release: nil)
+        }
+        one.changePodBox { $0.passedChecks = [FirmwareActions.m16aCheck] }
+        let asked = Date(), later = asked.addingTimeInterval(86_400)
+        fail(at: asked)
+        XCTAssertNotEqual(try firmware(one, known).inUse?.line, "Could not check. This Mac is offline.")
+        known.askedLooks = [one.id: asked]
+        XCTAssertEqual(try firmware(one, known).inUse?.line, "Could not check. This Mac is offline.")
+        fail(at: later)
+        XCTAssertNotEqual(try firmware(one, known).inUse?.line, "Could not check. This Mac is offline.", "made by itself")
+    }
+
+    func testTheGuideKnowsTheNewestReleases() throws {
+        let (one, _, initial) = twoIPods()
+        var known = initial
+        XCTAssertNil(try firmware(one, known).guide.first { $0.id == "rockpod" }?.version)
+        known.releases.add(FirmwareRelease(sourceID: "rockpod", title: "", tag: "v5.5", notes: "", assetName: "a.zip",
+                                           assetURL: URL(fileURLWithPath: "/a.zip"), size: 1, sha256: nil, fileDate: Date()),
+                           at: Date())
+        XCTAssertEqual(try firmware(one, known).guide.first { $0.id == "rockpod" }?.version?.name, "5.5")
+    }
+
+    func testARemovedDeviceForgetsWhatWasAskedOfIt() {
+        var saved = iPod
+        saved.volumeUUID = "A"
+        pages.openedTries.open(profileID: saved.id, volumeUUID: "A")
+        pages.askedLooks[saved.id] = Date()
+        pages.copiesOfThoseAway[saved.id] = [copy("A")]
+        pages.forget(profileID: saved.id)
+        XCTAssertNil(pages.askedLooks[saved.id])
+        XCTAssertNil(pages.copiesOfThoseAway[saved.id])
+    }
+
+    // MARK: Its links
+
+    func testTheLinkFollowsTheScroll() {
+        func part(_ offset: CGFloat, height: CGFloat = 400) -> FirmwarePart {
+            // Get to know at 500, Compare at 1000, Kept safe at 1500 to 1700.
+            func section(_ top: CGFloat, _ length: CGFloat) -> CGRect { CGRect(x: 0, y: top - offset, width: 1, height: length) }
+            return .shown([.inUse: section(0, 500), .getToKnow: section(500, 500), .compare: section(1000, 500),
+                           .keptSafe: section(1500, 200)], height: height)
+        }
+        XCTAssertEqual(part(0), .inUse)
+        XCTAssertEqual(part(300), .inUse)
+        XCTAssertEqual(part(360), .getToKnow)
+        XCTAssertEqual(part(1000), .compare)
+        XCTAssertEqual(part(1300), .keptSafe, "the end of the page, however short its last part is")
+        // Nobody scrolled: opening the page asks for no release.
+        XCTAssertEqual(part(0, height: 1300), .inUse)
+        XCTAssertEqual(part(0, height: 2000), .inUse)
+        XCTAssertEqual(FirmwarePart.shown([:], height: 400), .inUse)
     }
 
     // MARK: What is noted

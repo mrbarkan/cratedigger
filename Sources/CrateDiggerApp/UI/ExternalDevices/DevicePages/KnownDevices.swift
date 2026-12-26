@@ -31,6 +31,12 @@ struct KnownDevices {
     /// The iPod firmware work has, and what to do meanwhile. By saved device: a
     /// restart can bring it back under another path. No ID when it was removed.
     var held: (profileID: UUID?, name: String, line: String)?
+    /// Kept by `DevicePagesModel`.
+    var openedTries = FirmwareTryOpened()
+    /// When the owner last asked for a look at new firmware (`checkedAt`).
+    var askedLooks: [UUID: Date] = [:]
+    var copiesOfThoseAway: [UUID: [FirmwareCopy]] = [:]
+    var releases = FirmwareGuideReleases()
 
     // MARK: - For the pages
 
@@ -82,7 +88,39 @@ struct KnownDevices {
             profile: profile, facts: facts,
             pageFacts: found.adding(lastSeen, isLookedAt: facts.firmwareActions?.wasLookedAt == true))
         values.device = device
+        if values.pages.contains(.firmware) {
+            values.firmware = FirmwarePageValues(firmwarePage(of: profile, on: device, lastSeen: lastSeen))
+        }
         return values
+    }
+
+    private func firmwarePage(of profile: ExternalDeviceProfile, on device: MountedDevice?,
+                              lastSeen: DeviceLastSeen) -> FirmwarePageFacts {
+        var facts = FirmwarePageFacts(deviceName: profile.name, isIPod: profile.kind == .rockboxIPod,
+                                      isConnected: device != nil,
+                                      isMatchedByUUID: device.map(profile.isMatchedByUUID) ?? false)
+        facts.lastSeen = lastSeen
+        facts.passed = profile.podBoxPreferences.passedChecks
+        facts.releases = releases
+        if let held, held.profileID == profile.id { facts.holdLine = held.line }
+        guard let device else {
+            facts.copies = copiesOfThoseAway[profile.id] ?? []
+            return facts
+        }
+        let state = firmwareStates[profile.id]
+        facts.volume = device.volumeURL
+        facts.actions = firmwareActions(for: profile, on: device)
+        facts.installs = state?.installs ?? []
+        facts.firmware = firmware[device.id]
+        facts.situation = state?.situation ?? firmwareLooks[profile.id]?.situation
+        facts.record = state?.currentRecord
+        facts.isChecking = state?.isChecking ?? false
+        facts.wasLookAskedFor = facts.record.map { askedLooks[profile.id] == $0.checkedAt } ?? false
+        facts.sizes = state?.sizes ?? [:]
+        facts.copies = state?.copies ?? []
+        facts.notes = notes[device.id] ?? []
+        facts.hasOpenedTry = openedTries.contains(profileID: profile.id, volumeUUID: device.volumeUUID)
+        return facts
     }
 
     /// nil only until the firmware of a connected device was looked at.

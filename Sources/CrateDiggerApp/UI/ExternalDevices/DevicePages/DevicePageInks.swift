@@ -12,15 +12,18 @@ struct DevicePageInks {
     let pageKey: Color
     /// On a key lit in the accent.
     let onAccent: Color
+    /// Behind what is said of the firmware in use.
+    let inUse: Color
     /// How the device's space is used.
     let space: [DeviceSpaceParts.Kind: Color]
 
     init(_ theme: CarbonTheme) {
         let paper = theme.paper.paletteColor, ink = theme.ink.paletteColor
+        inUse = theme.cyan.opacity(0.12)
         // A page, a card on it and the bar under it.
         let surfaces = [theme.paper, theme.paper2].map(\.paletteColor)
             + [theme.well.opacity(theme.isDark ? 0.55 : 0.45), .black.opacity(theme.isDark ? 0.28 : 0.035)]
-            .map { $0.paletteColor.composited(over: paper) }
+            .map { $0.paletteColor.composited(over: paper) } + [inUse.paletteColor.composited(over: paper)]
         quiet = Color(palette: ReadableInk.settled(theme.ink3.paletteColor, toward: ink, on: surfaces))
         let accents = [theme.orange, theme.orangeLo, theme.orangeHi].map(\.paletteColor)
         accent = Color(palette: ReadableInk.settled(ReadableInk.clearest(of: accents, on: surfaces), toward: ink, on: surfaces))

@@ -179,6 +179,8 @@ final class FirmwarePageValuesTests: XCTestCase {
         held.holdLine = "Keep it plugged in."
         held.hasOpenedTry = true
         let page = values(held)
+        XCTAssertTrue(page.isHeld)
+        XCTAssertFalse(values(facts()).isHeld)
         XCTAssertEqual(page.messages.first?.text, "Keep it plugged in.")
         XCTAssertFalse(keys(page).isEmpty)
         XCTAssertTrue(keys(page).allSatisfy { !$0.isOn })
@@ -443,4 +445,21 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertEqual(page.firstTry?.canPass, false)
         XCTAssertEqual(page.inUse?.main?.isOn, false)
     }
+
+    #if DEBUG
+    /// Each made-up state shows what its name says.
+    func testTheSamples() {
+        let expected: [FirmwarePageSample: Values.State] = [
+            .cutOff: .cutOff, .inTry: .inFirstTry, .none: .none, .notStarted: .notStarted, .unplugged: .unplugged,
+            .neverSeen: .neverSeen,
+        ]
+        for sample in FirmwarePageSample.allCases {
+            XCTAssertEqual(values(sample.facts).state, expected[sample] ?? .ready, sample.rawValue)
+        }
+        XCTAssertEqual(values(FirmwarePageSample.beforeTry.facts).firstTry?.isShown, true)
+        XCTAssertEqual(values(FirmwarePageSample.tryOpen.facts).firstTry?.canPass, true)
+        XCTAssertEqual(values(FirmwarePageSample.update.facts).inUse?.main?.action, .firmware(.update))
+        XCTAssertEqual(values(FirmwarePageSample.failed.facts).inUse?.line, "Could not check. This Mac is offline.")
+    }
+    #endif
 }

@@ -95,6 +95,7 @@ extension LibraryViewModel {
     /// Called once from `init`: the pages follow whatever the app finds out.
     func wireDevicePages() {
         devicePages.press = { [weak self] in self?.press($0) }
+        devicePages.releases = prefs.firmwareGuideReleases
         let known = [
             $mountedDevices.map { _ in }.eraseToAnyPublisher(),
             $deviceFirmware.map { _ in }.eraseToAnyPublisher(),
@@ -149,6 +150,9 @@ extension LibraryViewModel {
         let before = devicePages.overview
         devicePages.show(browsedDeviceProfile.map(deviceOverviewValues))
         if let now = devicePages.overview, now.isSpaceDue(after: before) { lookAtDeviceSpace() }
+        if let now = devicePages.overview, before?.profile.id != now.profile.id || before?.isConnected != now.isConnected {
+            readFirmwareCopies(of: now)
+        }
     }
 
     private func deviceOverviewValues(_ profile: ExternalDeviceProfile) -> DeviceOverviewValues {
@@ -173,6 +177,10 @@ extension LibraryViewModel {
         known.firmwareLooks = firmwareLooks
         known.notes = deviceNotes
         known.nextSteps = pendingIPodStep
+        known.openedTries = devicePages.openedTries
+        known.askedLooks = devicePages.askedLooks
+        known.copiesOfThoseAway = devicePages.copiesOfThoseAway
+        known.releases = devicePages.releases
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)
             return (profile?.id, profile?.name ?? $0.name,
@@ -281,6 +289,15 @@ extension LibraryViewModel {
         guard let profileID = devicePages.overview?.profile.id else { return }
         let device = mountedDevice(forProfileID: profileID)
         switch key {
+        case .lookForFirmware: checkFirmware(profileID: profileID)
+        case .lookUpReleases: lookUpFirmwareReleases(profileID: profileID)
+        case .countFirmwareSizes: loadFirmwareSizes(profileID: profileID)
+        case .passFirmwareTry: askWhetherItCameBack(profileID: profileID)
+        case .takeBackFirmwareTry:
+            prefs.changeExternalDeviceProfile(profileID) { $0.takeBackFirmwareTry() }
+            devicePages.isShowingFirmwareTry = true
+        case .showFirmwareCopies: showFirmwareCopies()
+        case .openAddress(let address): NSWorkspace.shared.open(address)
         case .sendVideos: device.map(sendVideos(to:))
         case .eject: if let device { ejectDevice(device) }
         case .sync: syncDevice(profileID: profileID)
@@ -294,7 +311,7 @@ extension LibraryViewModel {
             switch action {
             case .openPage(let page): openDevicePage(page, profileID: profileID)
             case .firmware(let action): openFirmwareSheet(action, profileID: profileID)
-            case .showFirmwareTry: openDevicePage(.firmware, profileID: profileID)
+            case .showFirmwareTry: showFirmwareTry(profileID: profileID)
             case .importPlays: importDevicePlays(profileID: profileID)
             case .cleanUpMacFiles: if let device { cleanUpMacFiles(device: device, scope: nil) }
             case .chooseRoot: chooseMountedRoot(profileID: profileID)

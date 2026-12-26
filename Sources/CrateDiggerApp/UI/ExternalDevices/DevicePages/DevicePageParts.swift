@@ -143,19 +143,28 @@ struct DeviceBoard<Content: View>: View {
     var body: some View {
         let shape = CarbonGeometry.styledShape(8, for: interfaceStyle)
         VStack(alignment: .leading, spacing: 7) {
-            if let title {
-                Text(title.uppercased())
-                    .font(CarbonFont.mono(9.5, weight: .bold))
-                    .tracking(2)
-                    .foregroundStyle(theme.pageInks.quiet)
-                    .padding(.horizontal, 2)
-                    .accessibilityLabel(title)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            if let title { DeviceHeading(title).padding(.horizontal, 2) }
             VStack(spacing: 0) { content() }
                 .background(shape.fill(theme.well.opacity(theme.isDark ? 0.55 : 0.45)))
                 .overlay(shape.strokeBorder(theme.hair, lineWidth: 1))
         }
+    }
+}
+
+/// The small print over a group.
+struct DeviceHeading: View {
+    @Environment(\.carbon) private var theme
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(CarbonFont.mono(9.5, weight: .bold))
+            .tracking(2)
+            .foregroundStyle(theme.pageInks.quiet)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -208,6 +217,69 @@ struct DeviceTextKey: View {
                 .disabled(!isOn)
                 .accessibilityLabel(title)
         }
+    }
+}
+
+/// A quieter key inside a page: words in the accent.
+struct DeviceLinkKey: View {
+    @Environment(\.carbon) private var theme
+    let title: String
+    var icon: String?
+    var isOn = true
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            ClickPlayer.shared.play(.key)
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(CarbonFont.sans(12, weight: .semibold))
+                if let icon { Image(systemName: icon).font(.system(size: 8.5, weight: .bold)).accessibilityHidden(true) }
+            }
+            .foregroundStyle(isOn ? theme.pageInks.accent : theme.pageInks.quiet)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.carbonHover)
+        .disabled(!isOn)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Small print of a page.
+struct DeviceNote: View {
+    @Environment(\.carbon) private var theme
+    let text: String
+    var size: CGFloat = 11.5
+
+    init(_ text: String, size: CGFloat = 11.5) {
+        self.text = text
+        self.size = size
+    }
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(CarbonFont.sans(size))
+            .foregroundStyle(theme.pageInks.quiet)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Lit beside what is connected or in use.
+struct DeviceLamp: View {
+    @Environment(\.carbon) private var theme
+    var isLit = true
+    var size: CGFloat = 7
+
+    var body: some View {
+        Circle()
+            .fill(isLit ? theme.cyan : theme.ink4)
+            .frame(width: size, height: size)
+            .shadow(color: theme.cyan.opacity(isLit ? 0.7 : 0), radius: 3)
+            .accessibilityHidden(true)
     }
 }
 

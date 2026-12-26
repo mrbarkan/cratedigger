@@ -234,6 +234,7 @@ extension LibraryViewModel {
                                                 installKey: live.installKey, now: Date())
         }
         guard let record, canGoOn() else { return }
+        if byHand { devicePages.askedLooks[profileID] = record.checkedAt }
         PreferencesStore.shared.setFirmwareCheck(record, profileID: profileID)
         firmwareStates[profileID]?.record = record
     }

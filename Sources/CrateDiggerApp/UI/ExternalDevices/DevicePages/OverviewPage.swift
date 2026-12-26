@@ -92,10 +92,7 @@ private struct OverviewDevice: View {
                 .font(CarbonFont.sans(13))
                 .foregroundStyle(theme.ink2)
             HStack(spacing: 7) {
-                Circle()
-                    .fill(values.isConnected ? theme.cyan : theme.ink4)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: theme.cyan.opacity(values.isConnected ? 0.7 : 0), radius: 3)
+                DeviceLamp(isLit: values.isConnected)
                 Text(values.glance.status)
                     .font(CarbonFont.sans(12.5, weight: .medium))
                     .foregroundStyle(theme.ink)

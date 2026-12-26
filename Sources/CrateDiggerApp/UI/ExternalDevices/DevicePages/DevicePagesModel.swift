@@ -22,6 +22,8 @@ struct DeviceOverviewValues: Equatable {
     let nextSync: DeviceNextSync?
     /// Under every page.
     let bar: DeviceBar
+    /// nil for a device without that page.
+    var firmware: FirmwarePageValues?
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -64,6 +66,17 @@ enum DevicePagePress: Equatable {
     case card(DeviceCard.Action)
     case sendVideos, eject
     case sync, openConversion, queueSettings, clearQueue
+    /// Look Again, for the firmware in use.
+    case lookForFirmware
+    /// Get to know came on screen: the newest of each firmware.
+    case lookUpReleases
+    /// The other firmwares are on screen, without their sizes.
+    case countFirmwareSizes
+    /// It Came Back and Try Again.
+    case passFirmwareTry, takeBackFirmwareTry
+    case showFirmwareCopies
+    /// Only an address from Core's catalogue or its guide.
+    case openAddress(URL)
 }
 
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
@@ -92,6 +105,18 @@ final class DevicePagesModel: ObservableObject {
     var space: [UUID: DeviceSpaceNow] = [:]
     /// Devices whose space is being looked at, and whether to look again after.
     var spaceLooks: [UUID: Bool] = [:]
+
+    /// Bound for the try of the Firmware page, until that has scrolled there.
+    @Published var isShowingFirmwareTry = false
+    /// For which iPods Show Me How was opened.
+    var openedTries = FirmwareTryOpened()
+    /// By saved device: when the owner last asked for a look at new firmware.
+    var askedLooks: [UUID: Date] = [:]
+    /// The firmware copies on this Mac of devices that are not connected.
+    var copiesOfThoseAway: [UUID: [FirmwareCopy]] = [:]
+    /// As kept in the preferences.
+    var releases = FirmwareGuideReleases()
+    var isLookingUpReleases = false
 
     /// Something was noted, so what is shown may have changed.
     let noted = PassthroughSubject<Void, Never>()
@@ -166,6 +191,8 @@ final class DevicePagesModel: ObservableObject {
         lastSeenStore.remove(profileID: profileID)
         lastSeen = nil
         space[profileID] = nil
+        askedLooks[profileID] = nil
+        copiesOfThoseAway[profileID] = nil
         if overview?.profile.id == profileID { overview = nil }
     }
 }

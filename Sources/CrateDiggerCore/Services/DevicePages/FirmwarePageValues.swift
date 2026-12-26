@@ -154,6 +154,8 @@ public struct FirmwarePageValues: Equatable, Sendable {
     }
 
     public let state: State
+    /// Firmware work has the device to itself.
+    public let isHeld: Bool
     /// The hold line first, then what is the matter.
     public let messages: [Message]
     public let inUse: InUse?
@@ -168,6 +170,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
     public init(_ facts: FirmwarePageFacts, now: Date = Date(), timeZone: TimeZone = .current) {
         let days = FirmwarePageDays(now: now, timeZone: timeZone)
         state = Self.state(facts)
+        isHeld = facts.holdLine != nil
         messages = Self.messages(facts, state, days)
         inUse = Self.inUse(facts, days)
         others = Self.others(facts, timeZone)
@@ -443,6 +446,9 @@ public struct FirmwarePageValues: Equatable, Sendable {
         if state == .inFirstTry { return true }
         return !isTryPassed(facts) && facts.live != nil && facts.actions?.finish == nil && facts.actions?.caption != nil
     }
+
+    /// The day the guide's pages were read, "26 Dec 2026".
+    public static let guideReadOn = day(FirmwareGuide.readOn)
 
     private static func day(_ iso: String) -> String {
         FirmwareText.day(ofISO: iso).map { FirmwareText.day($0, "d MMM yyyy") } ?? iso
