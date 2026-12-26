@@ -49,7 +49,8 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     public enum Mark: Equatable, Sendable {
         /// Not what PodBox comes with.
         case changed
-        /// At PodBox's default, which `Row.value` names.
+        /// At PodBox's default, which `Row.value` names, or as PodBox sets it
+        /// on a new iPod (`PlayerSetting.firstSetting`): the owner chose neither.
         case usual
         /// Not in the settings file, and its default is not known here.
         case notChanged
@@ -74,6 +75,7 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         public var id: String { title }
     }
 
+    public let title: String
     /// Why there are no settings to show, or that they are of an earlier day.
     public let message: DevicePageMessage?
     /// How to change one. Empty when there are no groups.
@@ -86,10 +88,13 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     public let source: String?
     /// The advice that has its place on this page.
     public let notes: [PodBoxNote]
+    private let noun: String
 
     public init(_ facts: PlayerSettingsFacts, timeZone: TimeZone = .current) {
         let device = facts.device
         let settings = Self.settings(facts)
+        noun = device.noun
+        title = "Set on the \(noun) itself"
         message = Self.message(facts, hasSettings: settings != nil, timeZone)
         groups = settings.map { Self.groups($0, noun: device.noun) } ?? []
         updateLine = "An update keeps your EQ presets and the themes you added. Another firmware has its own; "
@@ -125,6 +130,30 @@ public struct PlayerSettingsValues: Equatable, Sendable {
             }
         }
         return groups.map { Group(title: $0.title, rows: $0.rows.filter(isWanted)) }.filter { !$0.rows.isEmpty }
+    }
+
+    /// What to say when `filtered` leaves nothing; nil when it leaves something.
+    public func nothingFound(_ text: String, onlyChanged: Bool) -> String? {
+        guard !groups.isEmpty, filtered(text, onlyChanged: onlyChanged).isEmpty else { return nil }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return "Nothing is changed on this \(noun)." }
+        return (onlyChanged ? "Nothing that was changed matches" : "Nothing matches") + " “\(text)”."
+    }
+
+    /// The groups in columns of about the same length, each in the shortest so far.
+    public static func columns(_ groups: [Group], count: Int) -> [[Group]] {
+        var columns = [[Group]](repeating: [], count: max(1, count))
+        func length(_ column: Int) -> Int { columns[column].map(\.rows.count).reduce(0, +) }
+        for group in groups {
+            let shortest = columns.indices.min { length($0) < length($1) } ?? 0
+            columns[shortest].append(group)
+        }
+        return columns
+    }
+
+    /// What of `notes` is about `row`.
+    public func advice(for row: Row) -> String? {
+        notes.first { DeviceNotePlaces.setting($0.kind) == row.id }?.text
     }
 
     // MARK: - Private
@@ -215,7 +244,8 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         let path = isPodBox && !isUnsure ? setting.path : []
         let mark: Mark
         if let line {
-            mark = line == usual ? .usual : .changed
+            let first = isPodBox ? setting.firstSetting(target: settings.target, buildDay: settings.buildDay).map(words) : nil
+            mark = line == usual || line == first ? .usual : .changed
         } else {
             mark = usual == nil ? .notChanged : .usual
         }

@@ -97,7 +97,7 @@ enum PlayerSettingWording: Equatable, Sendable {
     }
 
     /// The iPod may write its own disk in front.
-    private static func folder(_ path: String) -> String {
+    static func folder(_ path: String) -> String {
         var parts = path.split(separator: "/")
         if parts.first == "<HDD0>" { parts.removeFirst() }
         return "/" + parts.joined(separator: "/")

@@ -4,7 +4,7 @@ import Foundation
 /// Made-up facts for `CRATEDIGGER_DEVICE_PAGE=settings:<state>`.
 public enum PlayerSettingsSample: String, CaseIterable, Sendable {
     case changed
-    /// Nothing is.
+    /// As PodBox starts on a new iPod.
     case usual
     /// Settings Mode is Everything, so no row is hidden.
     case everything
@@ -38,11 +38,19 @@ public enum PlayerSettingsSample: String, CaseIterable, Sendable {
 
     private var config: String {
         switch self {
-        case .usual: return ""
+        case .usual: return Self.firstLines
         case .everything: return Self.lines + "\nsettings mode: everything"
         default: return Self.lines
         }
     }
+
+    private static let firstLines = """
+        theme: /.rockbox/themes/scrim.cfg
+        dynamic colors: on
+        database artist art: on
+        font: /.rockbox/fonts/18-noto-sans.fnt
+        replaygain type: off
+        """
 
     private static let lines = """
         volume limit: -6
@@ -50,7 +58,7 @@ public enum PlayerSettingsSample: String, CaseIterable, Sendable {
         sound profile: Sennheiser HD 600
         loudness: on
         bass: 15
-        theme: /.rockbox/themes/scrim.cfg
+        theme: /.rockbox/themes/iclassic_square.cfg
         dynamic colors: on
         font: /.rockbox/fonts/18-noto-sans.fnt
         backlight timeout: 90

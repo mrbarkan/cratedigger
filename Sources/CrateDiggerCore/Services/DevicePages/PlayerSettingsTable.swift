@@ -33,6 +33,8 @@ struct PlayerSetting: Sendable {
     let wording: PlayerSettingWording
     /// Oldest first.
     let defaults: [Default]
+    /// What PodBox writes into the settings file of a new iPod, whatever its default is.
+    var firstSetting: String?
     /// Rows on the iPod, in its own words. Empty for one that is not in its Settings.
     var path: [String] = []
     /// PodBox hides the row until Settings Mode is Everything.
@@ -57,6 +59,14 @@ struct PlayerSetting: Sendable {
         case "ipod6g": return value.classic
         default: return nil
         }
+    }
+
+    /// nil on another model, and for a build before those that were read. The
+    /// settings file outlives an update, so it holds for the later ones too.
+    func firstSetting(target: String?, buildDay: String?) -> String? {
+        guard PlayerSettingsTable.models.contains(target ?? ""), (buildDay ?? PlayerSettingsTable.lastDay) >= PlayerSettingsTable.firstDay
+        else { return nil }
+        return firstSetting
     }
 }
 
@@ -109,7 +119,7 @@ enum PlayerSettingsTable {
         .init(id: "replaygain type", name: "Even out loudness",
               wording: .choice(["track": "Per song", "album": "Per album", "track shuffle": "Per song when shuffling",
                                 "off": "Off"]),
-              defaults: [.init("track shuffle")],
+              defaults: [.init("track shuffle")], firstSetting: "off",
               path: ["Settings", "Playback Settings", "Replaygain", "Replaygain Type"]),
         .init(id: "dock and car sound", name: "Dock and car",
               wording: .choice(["same": "Same sound as headphones", "own": "A sound of its own",
@@ -152,16 +162,16 @@ enum PlayerSettingsTable {
 
     private static let look: [PlayerSetting] = [
         .init(id: "theme", name: "Theme", wording: .file(ending: ".cfg", none: "None"), defaults: [.init("")],
-              path: ["Settings", "Appearance", "Load Theme"], isInRockbox: false),
+              firstSetting: "scrim", path: ["Settings", "Appearance", "Load Theme"], isInRockbox: false),
         .init(id: "dynamic colors", name: "Colours follow the cover", wording: .onOff, defaults: [.init("off")],
-              path: ["Settings", "Appearance", "Interface Colours", "Dynamic Colours"], isInRockbox: false,
+              firstSetting: "on", path: ["Settings", "Appearance", "Interface Colours", "Dynamic Colours"], isInRockbox: false,
               dependsOnModel: true),
         .init(id: "database album art", name: "Album covers in lists", wording: .onOff, defaults: [.init("on")],
-              path: ["Settings", "Appearance", "Interface Elements", "Art Rows", "Album Art Rows"], isInRockbox: false),
+              firstSetting: "on", path: ["Settings", "Appearance", "Interface Elements", "Art Rows", "Album Art Rows"], isInRockbox: false),
         .init(id: "database artist art", name: "Artist pictures in lists", wording: .onOff, defaults: [.init("off")],
-              path: ["Settings", "Appearance", "Interface Elements", "Art Rows", "Artist Art Rows"], isInRockbox: false),
+              firstSetting: "on", path: ["Settings", "Appearance", "Interface Elements", "Art Rows", "Artist Art Rows"], isInRockbox: false),
         .init(id: "font", name: "Text", wording: .file(ending: ".fnt", none: "The built-in one"), defaults: [.init("-")],
-              path: ["Settings", "Appearance", "Font"]),
+              firstSetting: "18-noto-sans", path: ["Settings", "Appearance", "Font"]),
         .init(id: "brightness", name: "Brightness", wording: .brightness, defaults: [.init(video: "16", classic: "32")],
               path: ["Settings", "Battery & Power", "Brightness"]),
         .init(id: "backlight timeout", name: "Light stays on", wording: .light, defaults: [.init("15")],

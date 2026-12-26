@@ -320,6 +320,9 @@ extension LibraryViewModel {
         case .card(let action):
             switch action {
             case .openPage(let page): openDevicePage(page, profileID: profileID)
+            case .openSetting(let id):
+                devicePages.bringUpSetting(id, profileID: profileID)
+                openDevicePage(.settings, profileID: profileID)
             case .firmware(let action): openFirmwareSheet(action, profileID: profileID)
             case .showFirmwareTry: showFirmwareTry(profileID: profileID)
             case .importPlays: importDevicePlays(profileID: profileID)

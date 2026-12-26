@@ -6,7 +6,8 @@ import Foundation
 /// values (`DeviceOverviewSample`; `fine` when none is named). `everything`,
 /// and a page that is not built yet, show the keys of all pages. The Firmware
 /// page has states of its own (`FirmwarePageSample`; `update` when none is
-/// named), as the Music page (`MusicPageSample`), which also gets made-up lists.
+/// named), as the Music page (`MusicPageSample`), which also gets made-up lists,
+/// and iPod Settings (`PlayerSettingsSample`; `changed`).
 ///
 /// No device is needed, and none is read: the made-up one is saved with a disk
 /// that does not exist, so nothing connected is taken for it. As it is saved,
@@ -19,17 +20,19 @@ extension LibraryViewModel {
         let page = parts.first.flatMap(DevicePage.init(rawValue:)), state = parts.count > 1 ? parts[1] : nil
         let firmware = page == .firmware ? FirmwarePageSample(rawValue: state ?? "update") : nil
         let music = page == .music ? MusicPageSample(rawValue: state ?? "fine") : nil
-        guard let page, let sample = Self.overview(page, state: state, firmware: firmware, music: music) else {
+        let settings = page == .settings ? PlayerSettingsSample(rawValue: state ?? "changed") : nil
+        guard let page, let sample = Self.overview(page, state: state, firmware: firmware, music: music, settings: settings) else {
             let pages = DevicePage.allCases.map(\.rawValue).joined(separator: ", ")
             let states = page == .firmware ? FirmwarePageSample.allCases.map(\.rawValue)
-                : page == .music ? MusicPageSample.allCases.map(\.rawValue) : DeviceOverviewSample.allCases.map(\.rawValue)
+                : page == .music ? MusicPageSample.allCases.map(\.rawValue)
+                : page == .settings ? PlayerSettingsSample.allCases.map(\.rawValue) : DeviceOverviewSample.allCases.map(\.rawValue)
             return NSLog("[device-page] expected <page>[:<state>]; pages: %@; states: %@", pages, states.joined(separator: ", "))
         }
         guard !Self.debugWritesRealPreferences, ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil else {
             return NSLog("[device-page] refusing: run a renamed copy of the debug binary with CFFIXED_USER_HOME set")
         }
 
-        let facts = music?.facts.device ?? sample.facts
+        let facts = music?.facts.device ?? settings?.facts.device ?? sample.facts
         var profile = Self.sampleProfile(kind: facts.kind, name: facts.deviceName)
         profile.podBox = facts.preferences
         PreferencesStore.shared.removeExternalDeviceProfile(id: profile.id)
@@ -39,8 +42,9 @@ extension LibraryViewModel {
             profile: profile, facts: facts,
             pageFacts: DevicePageFacts(kind: profile.kind, hasRockboxFolder: firmware != nil, hasFirmwareCopy: false,
                                        hasUnfinishedFirmware: false),
-            overview: music == nil ? sample.overview : DeviceOverview(facts))
+            overview: music == nil && settings == nil ? sample.overview : DeviceOverview(facts))
         values.music = music.map { MusicPageValues($0.facts) }
+        values.settings = settings.map { PlayerSettingsValues($0.facts) }
         if music != nil { showSampleLists() }
         values.firmware = firmware.map { FirmwarePageValues($0.facts) }
         devicePages.sample = values
@@ -49,10 +53,11 @@ extension LibraryViewModel {
     }
 
     private static func overview(_ page: DevicePage, state: String?, firmware: FirmwarePageSample?,
-                                 music: MusicPageSample?) -> DeviceOverviewSample? {
+                                 music: MusicPageSample?, settings: PlayerSettingsSample?) -> DeviceOverviewSample? {
         switch page {
         case .firmware: return firmware?.overview
         case .music: return music == nil ? nil : .fine
+        case .settings: return settings == nil ? nil : .fine
         default: return DeviceOverviewSample(rawValue: state ?? "fine")
         }
     }

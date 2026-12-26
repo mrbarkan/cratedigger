@@ -145,7 +145,7 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.text, "About playLogOff.")
         XCTAssertEqual(card.menuPath, "Settings ▸ Somewhere")
         XCTAssertEqual(card.key, "Open iPod Settings")
-        XCTAssertEqual(card.action, .openPage(.settings))
+        XCTAssertEqual(card.action, .openSetting("play log"))
         XCTAssertFalse(card.needsDevice)
     }
 

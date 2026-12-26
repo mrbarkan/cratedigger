@@ -12,6 +12,8 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
 
     public enum Action: Equatable, Sendable {
         case openPage(DevicePage)
+        /// The row of that name on the iPod Settings page (`PlayerSettingsValues.Row.id`).
+        case openSetting(String)
         case firmware(FirmwareAction)
         case showFirmwareTry, importPlays, cleanUpMacFiles, chooseRoot
     }
@@ -49,8 +51,11 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
         case .stepOnIPod: return .artwork
         case .featureStopped, .firstTry:
             // Mac files are cleared from the card itself; Setup has the same key.
-            guard case .openPage(let page)? = action else { return .setup }
-            return page
+            switch action {
+            case .openPage(let page): return page
+            case .openSetting: return .settings
+            default: return .setup
+            }
         }
     }
 }
@@ -245,10 +250,11 @@ public struct DeviceOverview: Equatable, Sendable {
         }.map { note in
             let isClearedHere = note.kind == .macFiles
             let page = DeviceNotePlaces.pages(note.kind)[0]
+            let open = DeviceNotePlaces.setting(note.kind).map(DeviceCard.Action.openSetting) ?? .openPage(page)
             return DeviceCard(id: "note.\(note.kind.rawValue)", level: .featureStopped,
                               title: title(note.kind, noun: facts.noun), text: note.text, menuPath: note.menuPath,
                               key: isClearedHere ? "Clear Now…" : "Open \(page.title)",
-                              action: isClearedHere ? .cleanUpMacFiles : .openPage(page),
+                              action: isClearedHere ? .cleanUpMacFiles : open,
                               needsDevice: isClearedHere)
         }
     }
@@ -350,6 +356,15 @@ public enum DeviceNotePlaces {
         case .artistArtOff: return preferences.artistPictures != .off
         case .embeddedArtOnly: return writesCoverJPG
         case .unnameableArtists, .symbolNamesNeedUpdate, .pathTooLong, .compilationWithoutAlbumArtist: return false
+        }
+    }
+
+    /// The row of the iPod Settings page that it is about.
+    static func setting(_ kind: PodBoxNote.Kind) -> String? {
+        switch kind {
+        case .musicNotScanned: return "database scan paths"
+        case .playLogOff: return "play log"
+        default: return nil
         }
     }
 

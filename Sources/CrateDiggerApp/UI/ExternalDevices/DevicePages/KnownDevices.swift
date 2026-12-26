@@ -100,6 +100,9 @@ struct KnownDevices {
         if values.pages.contains(.firmware) {
             values.firmware = FirmwarePageValues(firmwarePage(of: profile, on: device, lastSeen: lastSeen))
         }
+        if values.pages.contains(.settings) {
+            values.settings = PlayerSettingsValues(.init(device: facts, firmware: device.flatMap { firmware[$0.id] }))
+        }
         return values
     }
 

@@ -66,6 +66,13 @@ final class PodBoxAdvisorTests: XCTestCase {
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /Media\n"), music: "Media/Music")))
     }
 
+    func testAScanPathMayStartWithTheDisk() throws {
+        XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>/Music\n"))))
+        XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>\n"))))
+        XCTAssertEqual(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>/Pod\u{202E}casts/\n")))?.text,
+                       "This player only scans /Podcasts. Music in /Music will not appear.", "as the row names it")
+    }
+
     func testPlayLogOff() throws {
         let found = try XCTUnwrap(note(.playLogOff, in: notes(firmware("play log: off\n"))))
         XCTAssertEqual(found.text, "The play log is off on this player, so plays cannot be imported.")

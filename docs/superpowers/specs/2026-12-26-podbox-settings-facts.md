@@ -108,6 +108,23 @@ Menu paths start at the main menu row "Settings". **[E]** = the row is hidden un
 - Setting names are matched ignoring case; values are compared case-sensitively (ST string_to_cfg).
 - Loading a theme first resets every theme-owned setting to its compiled default (ST:805-850), then applies NAME.usercfg (the owner's own tweaks); config.cfg ends up with the result.
 
+### What a new iPod starts with
+
+Read 2026-12-26 for `PlayerSetting.firstSetting`. `themes/default-config.cfg` goes into the zip as `.rockbox/default-config.cfg` (bundle-theme.sh:49, 68), is read once on an iPod with no settings file, and what differs from the compiled defaults is then in `config.cfg` for good. Of the rows on the page it sets:
+
+| cfg name | First setting | Compiled default |
+|---|---|---|
+| `theme` | scrim | empty |
+| `font` | /.rockbox/fonts/18-noto-sans.fnt | `-` |
+| `dynamic colors` | on | off |
+| `database artist art` | on | off |
+| `database album art` | on | on |
+| `replaygain type` | off | track shuffle |
+
+- The same since 4ad0866ff0 (2026-11-14). The one later commit of the file (c547063c9d, 2026-12-17) only added `fms`.
+- That file is for `ipodvideo`, `ipod6g` and every model without one of its own. `ipod4g`, `ipodcolor` and `ipodmini1g` have their own (scrim160, scrim220, scrim138; bundle-theme.sh:39-47), which the page does not know.
+- **On the page (decided 2026-12-26):** a line with such a value is not marked as changed, since the owner did not choose it, and neither is the built-in default. The file outlives an update, so this holds for later builds too. Everything else in the file is marked as changed.
+
 ### Note on the Mac app as it is now
 
 PodBoxConfig reads config(.new), default-config.cfg and fixed.cfg, not .resume.cfg(.new). For volume that gives the possibly old copy.

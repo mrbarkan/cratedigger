@@ -110,6 +110,29 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertEqual(try row("eq enabled: on").mark, .changed)
     }
 
+    /// `themes/default-config.cfg` on a new PodBox, which it then writes into its own file.
+    func testWhatANewPodBoxStartsWithIsNoChange() throws {
+        let firsts = ["theme: /.rockbox/themes/scrim.cfg", "font: /.rockbox/fonts/18-noto-sans.fnt", "dynamic colors: on",
+                      "database artist art: on", "database album art: on", "replaygain type: off"]
+        for line in firsts {
+            // The file stays when PodBox is updated, so a later build does not matter.
+            for version in ["-261114", "-261225", "-270101", nil] {
+                XCTAssertEqual(try row(line, "ipod6g", version).mark, .usual, "\(line) \(version ?? "")")
+            }
+            XCTAssertEqual(try row(line, "ipodvideo", "-261113").mark, .changed, "\(line): not read")
+            XCTAssertEqual(try row(line, "ipodcolor").mark, .changed, "\(line): others start with other themes")
+        }
+        XCTAssertEqual(try row("theme: scrim").value, "scrim")
+        for line in ["theme: /.rockbox/themes/scrim160.cfg", "font: /.rockbox/fonts/20-noto-sans.fnt", "database album art: off",
+                     "replaygain type: album"] {
+            XCTAssertEqual(try row(line).mark, .changed, line)
+        }
+        // Without the line it is at its built-in default, which is as usual.
+        XCTAssertEqual(try row("replaygain type", in: values(firmware())).mark, .usual)
+        XCTAssertEqual(try row("replaygain type", in: values(firmware("replaygain type: off", flavour: .stockRockbox, layout: nil))).mark,
+                       .changed)
+    }
+
     func testAnUnknownValueIsShownAsItIs() throws {
         let later = try row("crossfeed: later")
         XCTAssertEqual(later.value, "later")
@@ -205,10 +228,50 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertTrue(found.filtered("nothing has this", onlyChanged: false).isEmpty)
     }
 
+    func testNothingFoundIsSaid() {
+        let found = values(firmware())
+        XCTAssertNil(found.nothingFound("", onlyChanged: false))
+        XCTAssertNil(found.nothingFound("bright", onlyChanged: false))
+        XCTAssertEqual(found.nothingFound(" ", onlyChanged: true), "Nothing is changed on this iPod.")
+        XCTAssertEqual(found.nothingFound(" xyz ", onlyChanged: false), "Nothing matches “xyz”.")
+        XCTAssertEqual(found.nothingFound("bright", onlyChanged: true), "Nothing that was changed matches “bright”.")
+        XCTAssertNil(values(nil).nothingFound("xyz", onlyChanged: true), "the message says why there is nothing")
+    }
+
+    func testTheGroupsShareTheColumns() {
+        func titles(_ groups: [Values.Group], _ count: Int) -> [[String]] {
+            Values.columns(groups, count: count).map { $0.map(\.title) }
+        }
+        let found = values(firmware())
+        XCTAssertEqual(titles(found.groups, 3), [["Sound"], ["Look and power", "Menus"], ["Music and plays"]])
+        XCTAssertEqual(titles(found.groups, 2), [["Sound", "Menus"], ["Look and power", "Music and plays"]])
+        XCTAssertEqual(titles(found.groups, 1), [found.groups.map(\.title)])
+        // A few that were found stay as wide as they were.
+        XCTAssertEqual(titles(found.filtered("playback", onlyChanged: false), 3), [["Sound"], ["Music and plays"], []])
+        XCTAssertEqual(titles([], 2), [[], []])
+    }
+
     // MARK: Around the rows
+
+    func testAdviceStandsInItsRow() throws {
+        let found = values(firmware("play log: off")) {
+            $0.notes = [PodBoxNote(kind: .playLogOff, text: "The log is off."), PodBoxNote(kind: .musicNotScanned, text: "Not scanned.")]
+        }
+        XCTAssertEqual(found.advice(for: try row("play log", in: found)), "The log is off.")
+        XCTAssertEqual(found.advice(for: try row("database scan paths", in: found)), "Not scanned.")
+        XCTAssertNil(found.advice(for: try row("shuffle", in: found)))
+        // Each has a row to stand in.
+        let ids = Set(rows(values(firmware())).map(\.id))
+        for kind in PodBoxNote.Kind.allCases where DeviceNotePlaces.pages(kind)[0] == .settings {
+            XCTAssertTrue(ids.contains(try XCTUnwrap(DeviceNotePlaces.setting(kind))), kind.rawValue)
+        }
+    }
+
 
     func testTheLinesAroundTheRows() {
         let found = values(firmware())
+        XCTAssertEqual(found.title, "Set on the iPod itself")
+        XCTAssertEqual(values(nil, isIPod: false).title, "Set on the device itself")
         XCTAssertEqual(found.lead, "You change these on the iPod. Open Settings there and follow the line under each one.")
         XCTAssertEqual(found.updateLine, "An update keeps your EQ presets and the themes you added. Another firmware has its own; "
             + "yours are there again when you switch back.")

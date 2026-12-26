@@ -25,6 +25,7 @@ struct DeviceOverviewValues: Equatable {
     /// nil for a device without that page.
     var firmware: FirmwarePageValues?
     var music: MusicPageValues?
+    var settings: PlayerSettingsValues?
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -86,6 +87,13 @@ enum DevicePagePress: Equatable {
     case openAddress(URL)
 }
 
+/// A row of the iPod Settings page of a saved device.
+struct DeviceSettingPlace: Equatable {
+    let profileID: UUID
+    /// `PlayerSettingsValues.Row.id`.
+    let id: String
+}
+
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
 /// playback does not draw the pages again. `LibraryViewModel+DevicePages` says
 /// which device is chosen and what is known of it.
@@ -116,6 +124,8 @@ final class DevicePagesModel: ObservableObject {
     /// The device whose Firmware page is bound for its try, until that has
     /// scrolled there.
     @Published private(set) var boundForFirmwareTry: UUID?
+    /// The row the iPod Settings page is bound for, until that has scrolled there.
+    @Published private(set) var boundForSetting: DeviceSettingPlace?
     /// How far the first try of the firmware is on each iPod.
     var openedTries = FirmwareTryOpened()
     /// By saved device: when the owner last asked for a look at new firmware.
@@ -173,6 +183,14 @@ final class DevicePagesModel: ObservableObject {
         if boundForFirmwareTry == profileID { boundForFirmwareTry = nil }
     }
 
+    func bringUpSetting(_ id: String, profileID: UUID) {
+        boundForSetting = DeviceSettingPlace(profileID: profileID, id: id)
+    }
+
+    func settingIsUp(profileID: UUID) {
+        if boundForSetting?.profileID == profileID { boundForSetting = nil }
+    }
+
     /// About the device on screen; with none, nothing changes.
     func handle(_ event: DevicePageEvent) {
         guard let overview else { return }
@@ -219,6 +237,7 @@ final class DevicePagesModel: ObservableObject {
         lastSeen = nil
         openedTries.startOver(profileID: profileID)
         firmwareTryIsUp(profileID: profileID)
+        settingIsUp(profileID: profileID)
         space[profileID] = nil
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil
