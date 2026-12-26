@@ -256,7 +256,7 @@ extension LibraryViewModel {
 - Whole suites on `62336407`: Core 4210 tests, App 495, no failures.
 - Run through on a FAT image in the app: choosing, the keys of the row and the cards, the name with Return, Esc and another device chosen, Type and Folder layout with Cancel, Import, SYNC and a cancelled SYNC, detach and attach at another path, Go to Current Song, Space, mini and compact, an Eject refused by an open file, + beside DEVICES, removing. `.rockbox` was unchanged by the SYNC. What it found is fixed in `62336407`.
 - 14,000 made-up tracks, longest pause, before (`33f3fc09`) and after: All Records 0.79 to 0.88 s in both, a search 0.42 to 0.50 s in both, 200 rows arrowed in 18 to 20 s in both. Saved devices in the list make no difference.
-- Not tried: a disk that hangs, VoiceOver by ear, a drag in the list of devices with the mouse.
+- Not tried: a disk that hangs, and VoiceOver by ear.
 
 ## For `.claude/rules` at the merge
 
