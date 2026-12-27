@@ -204,8 +204,7 @@ public struct DeviceTransferFilePlan: Sendable {
     public func coverFolders(after written: [Copy], hasCover: (URL) -> Bool) -> [URL: LoadedTrack] {
         var kindsByFolder: [URL: Set<Copy.Kind>] = [:]
         for copy in written {
-            kindsByFolder[copy.destinationURL.deletingLastPathComponent().standardizedFileURL, default: []]
-                .insert(copy.kind)
+            kindsByFolder[DeviceTransferResolver.folder(of: copy.destinationURL), default: []].insert(copy.kind)
         }
         return coverFolders.filter { folder, _ in
             guard let kinds = kindsByFolder[folder] else { return false }
@@ -511,8 +510,7 @@ public struct DeviceTransferResolver {
     /// not in `iPod_Control` (a stock iPod's own database and music).
     static func isMusic(_ url: URL, in musicFolder: URL, mountedAt root: URL) -> Bool {
         guard isStrictlyInside(url, musicFolder) else { return false }
-        let inner = url.standardizedFileURL.pathComponents
-            .dropFirst(musicFolder.standardizedFileURL.pathComponents.count)
+        let inner = components(of: url, below: musicFolder)
         let atVolumeRoot = key(musicFolder) == key(root)
         return !inner.contains { component in
             component.hasPrefix(".")
@@ -526,9 +524,22 @@ public struct DeviceTransferResolver {
         return writes.contains { !seen.insert(key($0.url)).inserted }
     }
 
-    /// A path as a case-insensitive volume sees it.
+    /// A path as a case-insensitive volume sees it, the same whether or not
+    /// anything is there yet.
     static func key(_ url: URL) -> String {
-        url.standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
+        DevicePlayResolver.plainPath(url).precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    /// The folder `file` is or will be in, spelled the same whether or not it
+    /// was made yet.
+    static func folder(of file: URL) -> URL {
+        URL(fileURLWithPath: DevicePlayResolver.plainPath(file.deletingLastPathComponent()), isDirectory: true)
+    }
+
+    /// The parts of `url` below `folder`, which it is known to lie in.
+    static func components(of url: URL, below folder: URL) -> ArraySlice<String> {
+        func parts(_ url: URL) -> [String] { URL(fileURLWithPath: DevicePlayResolver.plainPath(url)).pathComponents }
+        return parts(url).dropFirst(parts(folder).count)
     }
 
     /// `url` lies below `folder` (never `folder` itself).
@@ -683,8 +694,7 @@ private struct Layout {
             var target = version
             if let discFolder = deviceFolder(for: track, in: album),
                DeviceTransferResolver.isStrictlyInside(discFolder, folder) {
-                for component in discFolder.standardizedFileURL.pathComponents
-                    .dropFirst(folder.standardizedFileURL.pathComponents.count) {
+                for component in DeviceTransferResolver.components(of: discFolder, below: folder) {
                     target.appendPathComponent(component, isDirectory: true)
                 }
             }
@@ -817,7 +827,7 @@ private struct PlanBuilder {
     func coverFolders() -> [URL: LoadedTrack] {
         var result: [URL: LoadedTrack] = [:]
         for copy in copies {
-            let folder = copy.destinationURL.deletingLastPathComponent().standardizedFileURL
+            let folder = DeviceTransferResolver.folder(of: copy.destinationURL)
             if result[folder] == nil { result[folder] = copy.source }
         }
         return result
