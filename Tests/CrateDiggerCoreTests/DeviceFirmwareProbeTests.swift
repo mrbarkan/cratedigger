@@ -158,6 +158,13 @@ final class DeviceFirmwareProbeTests: XCTestCase {
                        .lastFM)
     }
 
+    /// PodBox scans nothing with an empty line, or one of colons only.
+    func testAnEmptyScanPathLineScansNothing() {
+        for line in ["database scan paths:", "database scan paths: :"] {
+            XCTAssertEqual(PodBoxConfig(defaultConfig: nil, config: line).scanPaths, [], line)
+        }
+    }
+
     func testPlaylistDirectoryFromConfigIsValidated() {
         func folder(_ value: String) -> String? {
             PodBoxConfig(defaultConfig: nil, config: "playlist catalog directory: \(value)\n").playlistDirectory

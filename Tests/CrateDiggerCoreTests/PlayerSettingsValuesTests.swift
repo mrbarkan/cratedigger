@@ -43,16 +43,18 @@ final class PlayerSettingsValuesTests: XCTestCase {
     func testValuesInPlainWords() throws {
         for (line, words) in [
             ("volume limit: -5", "−5 dB"), ("volume limit: 6", "+6 dB"), ("volume limit: 0", "0 dB"),
-            ("volume adjustment mode: direct", "The same size all the way"), ("eq enabled: on", "On"),
+            ("volume adjustment mode: direct", "The same number of dB per step"),
+            ("volume adjustment mode: perceptual", "Steps that sound equally big"), ("eq enabled: on", "On"),
             ("sound profile: Sennheiser", "Sennheiser"), ("eq headphone correction: Sennheiser HD 600.txt", "Sennheiser HD 600"),
             ("replaygain type: track shuffle", "Per song when shuffling"), ("replaygain type: off", "Off"),
             ("dock and car sound: same", "Same sound as headphones"), ("crossfade: auto track change", "When a song ends by itself"),
             ("hearing correction: medium", "Medium"), ("bass: 15", "+15 dB"), ("treble: -3", "−3 dB"),
             ("balance: 0", "In the middle"), ("balance: -20", "20% to the left"), ("balance: 100", "100% to the right"),
-            ("channels: swap", "Left and right swapped"), ("crossfeed: virtual", "Like speakers in front of you"),
+            ("channels: swap", "Left and right swapped"), ("channels: mono left", "Left channel only"),
+            ("channels: mono right", "Right channel only"), ("crossfeed: virtual", "Like speakers in front of you"),
             ("theme: /.rockbox/themes/scrim.cfg", "scrim"), ("theme: scrim", "scrim"),
             ("font: /.rockbox/fonts/18-noto-sans.fnt", "18-noto-sans"), ("font: -", "The built-in one"),
-            ("brightness: 20", "20 of 32"), ("brightness: 99", "99"),
+            ("brightness: 20", "20 of 32"),
             ("backlight timeout: on", "Always"), ("backlight timeout: off", "Never"), ("backlight timeout: 90", "1 min 30 s"),
             ("backlight timeout: 0", "Always"), ("backlight timeout: -1", "Never"), ("backlight timeout: 30", "30 s"),
             ("backlight timeout: 5400", "1 h 30 min"),
@@ -71,7 +73,7 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertEqual(try row("bass: 120", "ipod6g").value, "+12 dB")
         XCTAssertEqual(try row("volume limit: 12", "ipod6g").value, "+12 dB")
         XCTAssertEqual(try row("brightness: 20", "ipod6g").value, "20 of 63")
-        XCTAssertEqual(try row("bass: 15", "erosqnative").value, "15", "its unit is not known")
+        XCTAssertEqual(try row("bass: 15", "erosqnative").value, "+15 dB", "whole dB on every PodBox player but the Classic")
         XCTAssertEqual(try row("lang", in: values(firmware())).value, "English")
         XCTAssertEqual(try row("theme", in: values(firmware())).value, "None")
         XCTAssertEqual(try row("database scan paths", in: values(firmware("database scan paths: /"), isIPod: false) {
@@ -89,7 +91,7 @@ final class PlayerSettingsValuesTests: XCTestCase {
             XCTAssertEqual(row.value, value)
             XCTAssertEqual(row.mark, .usual)
         }
-        for (target, version) in [("ipodvideo", "-261226"), ("ipodvideo", "-261113"), ("ipodvideo", nil), ("ipodvideo", "v4.0"),
+        for (target, version) in [("ipodvideo", "-261113"), ("ipodvideo", nil), ("ipodvideo", "v4.0"),
                                   ("ipod4g", "-261223"), (nil, "-261223")] as [(String?, String?)] {
             let row = try limit(target, version)
             XCTAssertEqual(row.value, "Not changed", "\(target ?? "") \(version ?? "")")
@@ -133,22 +135,119 @@ final class PlayerSettingsValuesTests: XCTestCase {
                        .changed)
     }
 
-    func testAnUnknownValueIsShownAsItIs() throws {
-        let later = try row("crossfeed: later")
-        XCTAssertEqual(later.value, "later")
-        XCTAssertEqual(later.mark, .changed)
-        for (line, words) in [("brightness: bright", "bright"), ("backlight timeout: -7", "-7"),
-                              ("idle poweroff: 99999999999999999999", "99999999999999999999"),
-                              ("balance: 1.5", "1.5"), ("bass: 9223372036854775807", "9223372036854775807"),
-                              ("sound profile: **bold** [link](https://example.com)", "**bold** [link](https://example.com)"),
+    /// A choice it has no word for leaves the setting at what it was.
+    func testAWordTheIPodDoesNotKnowLeavesItsDefault() throws {
+        for (line, words) in [("crossfeed: later", "Off"), ("eq enabled: On", "Off"), ("repeat: forever", "Off"),
+                              ("volume adjustment mode: ", "Steps that sound equally big")] {
+            let row = try row(line)
+            XCTAssertEqual(row.value, words, line)
+            XCTAssertEqual(row.mark, .usual, line)
+        }
+        // A newer PodBox, another firmware and a build with no date may know more words than CrateDigger.
+        for version in ["-270101", nil] {
+            XCTAssertEqual(try row("crossfeed: later", "ipodvideo", version).value, "later")
+        }
+        let rockbox = values(firmware("crossfeed: later", flavour: .stockRockbox, layout: nil))
+        XCTAssertEqual(try row("crossfeed", in: rockbox).value, "later")
+        XCTAssertEqual(try row("crossfeed", in: rockbox).mark, .changed)
+        // A later line it does not know leaves the earlier one.
+        XCTAssertEqual(try row("replaygain type", in: values(firmware("replaygain type: album\nreplaygain type: loud"))).value,
+                       "Per album")
+        XCTAssertEqual(try row("eq enabled", in: values(firmware("eq enabled: on\neq enabled: yes"))).value, "On")
+    }
+
+    /// It reads a number as far as it goes, and holds all but the sound settings to their range.
+    func testNumbersAreReadAsTheIPodReadsThem() throws {
+        for (line, words) in [
+            ("brightness: 99", "32 of 32"), ("brightness: bright", "1 of 32"), ("idle poweroff: 99999999999999999999", "1 h"),
+            ("idle poweroff: -3", "Never"), ("volume limit: 40", "+6 dB"), ("volume limit: -200", "−90 dB"),
+            ("loudness reference: 20\nloudness: on", "+6 dB"), ("backlight timeout: -7", "Never"),
+            ("backlight timeout: soon", "Always"), ("balance: 1.5", "1% to the right"), ("balance: 500", "500% to the right"),
+            ("bass: 30", "+30 dB"), ("treble: loud", "0 dB"), ("bass:", "0 dB"),
+        ] {
+            let id = String(line.prefix { $0 != ":" })
+            let name = line.contains("loudness reference") ? "loudness reference" : id
+            XCTAssertEqual(try row(name, in: values(firmware(line))).value, words, line)
+        }
+        for (line, words) in [("brightness: 99", "63 of 63"), ("volume limit: 40", "+12 dB"), ("volume limit: -200", "−60 dB")] {
+            XCTAssertEqual(try row(line, "ipod6g").value, words, line)
+        }
+        XCTAssertEqual(try row("brightness: 99", "ipodvideo", "-270101").value, "99", "its range may be another")
+    }
+
+    func testAValueIsShownSoThatItCanBeRead() throws {
+        for (line, words) in [("sound profile: **bold** [link](https://example.com)", "**bold** [link](https://example.com)"),
                               ("sound profile: Lo\u{7}ud\u{202E}er now", "Louder now")] {
             XCTAssertEqual(try row(line).value, words, line)
         }
-        XCTAssertEqual(try row("bass: -2147483648").value, "−2147483648 dB")
         XCTAssertEqual(try row("sound profile: " + String(repeating: "a", count: 60)).value, String(repeating: "a", count: 60))
         XCTAssertEqual(try row("sound profile: " + String(repeating: "a", count: 5_000)).value,
                        String(repeating: "a", count: 59) + "…")
         XCTAssertNil(rows(values(firmware("sound profile: \u{7}"))).first { $0.id == "sound profile" }, "nothing is left of it")
+    }
+
+    /// Nothing is known of how another firmware's player counts its decibels.
+    func testOnAPlayerThatIsNotKnownNoUnitIsGuessed() throws {
+        func value(_ line: String) throws -> String {
+            let found = values(firmware(line, "sansaclipzip", flavour: .stockRockbox, layout: nil))
+            return try row(String(line.prefix { $0 != ":" }), in: found).value
+        }
+        XCTAssertEqual(try value("bass: 15"), "Turned up")
+        XCTAssertEqual(try value("treble: -15"), "Turned down")
+        XCTAssertEqual(try value("bass: 0"), "0 dB")
+        XCTAssertEqual(try value("volume limit: -60"), "Below full volume")
+        XCTAssertEqual(try value("volume limit: 6"), "Above full volume")
+        XCTAssertEqual(try value("volume limit: 0"), "0 dB")
+    }
+
+    // MARK: Kept from an earlier PodBox
+
+    /// CrateDigger writes an older build's defaults into the file when it updates it.
+    func testAnOlderDefaultIsNoChange() throws {
+        let kept = "Kept from your earlier PodBox."
+        for change in FirmwareDefaults.podBox {
+            let line = "\(change.setting): \(change.oldValue)"
+            for version in ["-261223", "-270101", nil] {
+                let row = try row(line, "ipodvideo", version)
+                XCTAssertEqual(row.mark, .usual, "\(line) \(version ?? "")")
+                XCTAssertEqual(row.note, kept, line)
+            }
+            // CrateDigger installs on the iPod Video only, so nothing was written for another.
+            XCTAssertEqual(try row(line, "ipod6g").mark, .changed, line)
+            XCTAssertNil(try row(line, "ipod6g").note, line)
+            let rockbox = values(firmware(line, flavour: .stockRockbox, layout: nil))
+            XCTAssertNil(rows(rockbox).first { $0.id == change.setting }?.note, line)
+        }
+        // On a build from before the default changed it is simply the default.
+        XCTAssertNil(try row("volume limit: 6", "ipodvideo", "-261130").note)
+        XCTAssertEqual(try row("volume limit: -5").mark, .changed)
+        let other = values(firmware("volume limit: 6")) { $0.kind = .sdCard }
+        XCTAssertEqual(try row("volume limit", in: other).mark, .changed, "no iPod, so nothing was installed")
+    }
+
+    // MARK: A PodBox newer than the table
+
+    func testANewerPodBoxKeepsTheLastKnownDefaults() throws {
+        let newer = values(firmware("eq enabled: on", "ipodvideo", "-270101"))
+        XCTAssertEqual(try row("volume limit", in: newer).value, "0 dB")
+        XCTAssertEqual(try row("volume limit", in: newer).mark, .usual)
+        XCTAssertFalse(rows(newer).contains { $0.mark == .notChanged })
+        XCTAssertEqual(newer.newerNote, "This PodBox is newer than the one CrateDigger knows. Where the iPod's settings "
+            + "do not say, this is what PodBox of 25 Dec 2026 starts with.")
+        XCTAssertEqual(newer.source, "Menus as in PodBox of 25 Dec 2026. A menu may have moved since.")
+        XCTAssertNil(values(firmware()).newerNote)
+        XCTAssertNil(values(firmware("", "ipodvideo", nil)).newerNote)
+        XCTAssertNil(values(firmware("", "erosqnative", "-270101")).newerNote, "its defaults are not known")
+        XCTAssertNil(values(firmware("", flavour: .stockRockbox, layout: nil)).newerNote)
+    }
+
+    // MARK: Notes under a value
+
+    func testSomeValuesSayWhatTheyMean() throws {
+        XCTAssertEqual(try row("volume limit", in: values(firmware())).note, "0 dB is full volume.")
+        XCTAssertNil(try row("volume limit: -5").note)
+        XCTAssertEqual(try row("crossfeed", in: values(firmware())).note,
+                       "Mixes a little of each side into the other, so headphones sound more like speakers.")
     }
 
     // MARK: Which rows
@@ -161,7 +260,15 @@ final class PlayerSettingsValuesTests: XCTestCase {
             + "Settings ▸ Settings Mode ▸ Everything first.")
         let everything = values(firmware("settings mode: everything"))
         XCTAssertFalse(rows(everything).contains(where: \.isHiddenInMenus))
+        XCTAssertNil(everything.menuNote(for: everything.groups))
         XCTAssertNil(everything.menuNote)
+    }
+
+    func testTheHiddenRowsAreOnlySpokenOfWhileOneIsShown() {
+        let found = values(firmware())
+        XCTAssertEqual(found.menuNote(for: found.filtered("logging", onlyChanged: false)), found.menuNote)
+        XCTAssertNil(found.menuNote(for: found.filtered("bright", onlyChanged: false)))
+        XCTAssertEqual(found.hiddenHint, "The iPod hides this one.")
     }
 
     func testHearingCorrectionAndReferenceAreOnlyThereWhenTheMenuHasThem() throws {
@@ -203,7 +310,7 @@ final class PlayerSettingsValuesTests: XCTestCase {
             XCTAssertEqual(try row("play log", in: found).value, "On")
             XCTAssertEqual(try row("play log", in: found).mark, .changed)
             XCTAssertEqual(try row("eq enabled", in: found).value, "Not changed")
-            XCTAssertEqual(found.lead, "You change these on the iPod itself, in its settings.")
+            XCTAssertEqual(found.lead, "To change one, open Settings there.")
             XCTAssertNil(found.menuNote)
             XCTAssertNil(found.source)
             XCTAssertEqual(found.groups.map(\.title), ["Sound", "Look and power", "Music and plays"])
@@ -228,6 +335,14 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertTrue(found.filtered("nothing has this", onlyChanged: false).isEmpty)
     }
 
+    func testTheFilterReadsTheNotesToo() {
+        let found = values(firmware("play log: off")) { $0.notes = [PodBoxNote(kind: .playLogOff, text: "Plays are lost.")] }
+        func ids(_ text: String) -> [String] { found.filtered(text, onlyChanged: false).flatMap(\.rows).map(\.id) }
+        XCTAssertEqual(ids("like speakers"), ["crossfeed"])
+        XCTAssertEqual(ids("plays are lost"), ["play log"])
+        XCTAssertEqual(ids("Manage ▸ Set As"), ["playlist catalog directory"])
+    }
+
     func testNothingFoundIsSaid() {
         let found = values(firmware())
         XCTAssertNil(found.nothingFound("", onlyChanged: false))
@@ -240,7 +355,7 @@ final class PlayerSettingsValuesTests: XCTestCase {
 
     func testTheGroupsShareTheColumns() {
         func titles(_ groups: [Values.Group], _ count: Int) -> [[String]] {
-            Values.columns(groups, count: count).map { $0.map(\.title) }
+            values(firmware()).columns(groups, count: count).map { $0.map(\.title) }
         }
         let found = values(firmware())
         XCTAssertEqual(titles(found.groups, 3), [["Sound"], ["Look and power", "Menus"], ["Music and plays"]])
@@ -251,6 +366,19 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertEqual(titles([], 2), [[], []])
     }
 
+    /// By how tall they are drawn, not by how many rows they have.
+    func testAColumnOfTallRowsGetsFewerGroups() {
+        func group(_ title: String, rows: Int, note: String? = nil) -> Values.Group {
+            Values.Group(title: title, rows: (0..<rows).map {
+                Values.Row(id: "\(title)\($0)", name: "Name", value: "On", mark: .usual, path: [], isHiddenInMenus: false,
+                           note: note)
+            })
+        }
+        let groups = [group("Tall", rows: 3, note: String(repeating: "words ", count: 60)), group("Short", rows: 5),
+                      group("Last", rows: 1)]
+        XCTAssertEqual(values(firmware()).columns(groups, count: 2).map { $0.map(\.title) }, [["Tall"], ["Short", "Last"]])
+    }
+
     // MARK: Around the rows
 
     func testAdviceStandsInItsRow() throws {
@@ -258,7 +386,9 @@ final class PlayerSettingsValuesTests: XCTestCase {
             $0.notes = [PodBoxNote(kind: .playLogOff, text: "The log is off."), PodBoxNote(kind: .musicNotScanned, text: "Not scanned.")]
         }
         XCTAssertEqual(found.advice(for: try row("play log", in: found)), "The log is off.")
-        XCTAssertEqual(found.advice(for: try row("database scan paths", in: found)), "Not scanned.")
+        // The row's value names the folders already.
+        XCTAssertEqual(found.advice(for: try row("database scan paths", in: found)),
+                       "Your music folder is not scanned, so your music will not appear.")
         XCTAssertNil(found.advice(for: try row("shuffle", in: found)))
         // Each has a row to stand in.
         let ids = Set(rows(values(firmware())).map(\.id))
@@ -277,15 +407,26 @@ final class PlayerSettingsValuesTests: XCTestCase {
             + "yours are there again when you switch back.")
         XCTAssertEqual(found.source, "Menus as in PodBox of 25 Dec 2026.")
         XCTAssertNil(found.message)
-        XCTAssertEqual(values(firmware("", "ipodvideo", "-261226")).source, "Menus as in PodBox of 25 Dec 2026. "
+        XCTAssertEqual(values(firmware("", "erosqnative", "-261226")).source, "Menus as in PodBox of 25 Dec 2026. "
             + "This PodBox is newer than the one CrateDigger knows, so a menu may have moved.")
         XCTAssertEqual(values(firmware("", "ipodvideo", nil)).source, "Menus as in PodBox of 25 Dec 2026.")
+    }
+
+    /// Only where CrateDigger is the one that would update it.
+    func testWhatAnUpdateKeepsIsSaidOnlyWhereCrateDiggerInstalls() {
+        XCTAssertNotNil(values(firmware("", flavour: .stockRockbox, layout: nil)).updateLine)
+        for target in ["ipod6g", "erosqnative", nil] as [String?] {
+            XCTAssertNil(values(firmware("", target)).updateLine, target ?? "no model")
+        }
+        XCTAssertNil(values(firmware()) { $0.kind = .sdCard }.updateLine)
+        XCTAssertNil(values(nil).updateLine)
     }
 
     private func assertNothing(_ values: Values, says text: String, key: DevicePageKey? = nil, line: UInt = #line) {
         XCTAssertEqual(values.groups, [], line: line)
         XCTAssertNil(values.menuNote, line: line)
         XCTAssertNil(values.source, line: line)
+        XCTAssertNil(values.updateLine, line: line)
         XCTAssertEqual(values.message, DevicePageMessage(text: text, key: key), line: line)
     }
 
@@ -376,7 +517,8 @@ final class PlayerSettingsValuesTests: XCTestCase {
             }
             all += [values(nil, isIPod: isIPod), values(nil, isIPod: isIPod) { $0.isConnected = false }]
             for found in all {
-                let lines = [found.message?.text, found.lead, found.menuNote, found.source].compactMap { $0 }
+                let lines = [found.message?.text, found.lead, found.menuNote, found.hiddenHint as String?, found.newerNote,
+                             found.updateLine, found.source].compactMap { $0 }
                     + rows(found).flatMap { [$0.name, $0.value, $0.note ?? ""] }
                 if !isIPod { XCTAssertFalse(lines.contains { $0.contains("iPod") }, lines.joined(separator: "\n")) }
                 texts += lines
@@ -407,7 +549,8 @@ final class PlayerSettingsValuesTests: XCTestCase {
         XCTAssertFalse(values(.changed).filtered("", onlyChanged: true).isEmpty)
         XCTAssertTrue(values(.usual).filtered("", onlyChanged: true).isEmpty)
         XCTAssertNil(values(.everything).menuNote)
-        XCTAssertTrue(values(.newer).source?.contains("newer") == true)
+        XCTAssertNotNil(values(.newer).newerNote)
+        XCTAssertTrue(rows(values(.changed)).contains { $0.note == "Kept from your earlier PodBox." })
         XCTAssertNil(values(.rockbox).source)
     }
     #endif

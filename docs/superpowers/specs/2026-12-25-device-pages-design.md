@@ -182,17 +182,17 @@ so, until there are photos of the owner's own iPod.
 What is set on the iPod itself, read only: sound (volume limit, EQ, replaygain, dock and
 car), look (theme, colours, font, brightness, language), music and plays (play log, playlist
 engine, folders it scans). Each has a plain name, its value and the menu path on the iPod,
-with All or Changed and a filter. One line at the top: "An update keeps your EQ presets and
-the themes you added. Another firmware has its own; yours are there again when you switch
-back."
+with All or Changed and a filter. One line at the end, only where CrateDigger can install
+firmware on that player: "An update keeps your EQ presets and the themes you added. Another
+firmware has its own; yours are there again when you switch back."
 
 - It shows what is read when the iPod connects, so it reads nothing more. The current volume
   is not shown: PodBox keeps it in another file and `config.cfg` holds an old one (seen in
   the owner's folder) **(my call)**. A setting PodBox's source shows to be in a file that is
   not read today is left out too.
 - A setting missing from the file is at the firmware's own default. The page names that
-  default only for PodBox, and only for builds whose source was read; otherwise it says "Not
-  changed". Menu paths are from the newest build read, named at the bottom. Other firmwares
+  default only for PodBox, and only for builds whose source was read; on a newer PodBox it
+  names the last one read and says so at the top; otherwise it says "Not changed". Menu paths are from the newest build read, named at the bottom. Other firmwares
   get names and values, no paths **(my call)**.
 - If the file cannot be read, or the firmware has not started yet, the page shows no values
   and says what to do.

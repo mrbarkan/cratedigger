@@ -40,6 +40,8 @@ public enum PlayerSettingsSample: String, CaseIterable, Sendable {
         switch self {
         case .usual: return Self.firstLines
         case .everything: return Self.lines + "\nsettings mode: everything"
+        // The Classic writes tenths.
+        case .classic: return Self.lines.replacingOccurrences(of: "bass: 6", with: "bass: 60")
         default: return Self.lines
         }
     }
@@ -57,11 +59,12 @@ public enum PlayerSettingsSample: String, CaseIterable, Sendable {
         eq enabled: on
         sound profile: Sennheiser HD 600
         loudness: on
-        bass: 15
+        bass: 6
         theme: /.rockbox/themes/iclassic_square.cfg
         dynamic colors: on
         font: /.rockbox/fonts/18-noto-sans.fnt
         backlight timeout: 90
+        idle poweroff: 10
         play log: off
         database scan paths: /Music:/Podcasts
         shuffle: on

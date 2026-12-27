@@ -122,8 +122,26 @@ Read 2026-12-26 for `PlayerSetting.firstSetting`. `themes/default-config.cfg` go
 | `replaygain type` | off | track shuffle |
 
 - The same since 4ad0866ff0 (2026-11-14). The one later commit of the file (c547063c9d, 2026-12-17) only added `fms`.
+- **Not marked (decided 2026-12-26):** a row with no line in the file is shown at the built-in default and unmarked, also where a new iPod starts otherwise. An older iPod that never had the line cannot be told from a new one whose owner put the value back.
 - That file is for `ipodvideo`, `ipod6g` and every model without one of its own. `ipod4g`, `ipodcolor` and `ipodmini1g` have their own (scrim160, scrim220, scrim138; bundle-theme.sh:39-47), which the page does not know.
 - **On the page (decided 2026-12-26):** a line with such a value is not marked as changed, since the owner did not choose it, and neither is the built-in default. The file outlives an update, so this holds for later builds too. Everything else in the file is marked as changed.
+
+### How the iPod reads a line (settings.c `string_to_cfg`, read 2026-12-26)
+
+The page shows what the iPod uses, for a PodBox that is not newer than the source read. Other firmwares, newer builds and builds with no date are shown as written.
+
+- A choice or on/off setting given a word it does not know is left as it was. Words are compared with their case.
+- A whole number is read with `atoi` (0 without digits) and held to its range: `brightness` V 1..32, C 1..63; `idle poweroff` 0..60; `loudness reference` V -60..6, C -60..12.
+- Sound settings (`balance`, `bass`, `treble`) are read with `atoi` and not held.
+- `volume limit` is read with `atoi`; `system/volume.c` takes the smaller of it and the codec's greatest volume.
+- `backlight timeout` takes `off`, `on`, else `atoi`; anything below 0 is never on.
+- An empty `database scan paths` line stays empty: `tagcache.c` then scans nothing.
+- Volume, bass and treble are whole dB on `ipodvideo`, `ipod4g`, `ipodcolor`, `ipodmini1g` and `erosqnative`; the Classic writes bass and treble in tenths (release.sh TARGETS; the codec headers).
+
+### Older defaults and newer builds on the page
+
+- A value equal to an older default in `FirmwareDefaults`, on a player CrateDigger installs on, is not marked as changed: CrateDigger writes it down when it updates PodBox.
+- On a PodBox newer than the source read, a row with no line shows the last default read, and the page says so.
 
 ### Note on the Mac app as it is now
 

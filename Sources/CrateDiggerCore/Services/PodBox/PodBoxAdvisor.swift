@@ -41,8 +41,10 @@ public enum PodBoxAdvisor {
         }
         let music = "/" + DeviceArtTree.trimmedSlashes(musicSubpath)
         if podBox, !config.scanPaths.contains(where: { covers($0, music) }) {
+            let scans = config.scanPaths.isEmpty ? "scans no folder"
+                : "only scans \(config.scanPaths.joined(separator: ", "))"
             notes.append(PodBoxNote(kind: .musicNotScanned,
-                                    text: "This player only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear.",
+                                    text: "This player \(scans). Music in \(music) will not appear.",
                                     menuPath: PlayerSettingsTable.menuPath("database scan paths")))
         }
         if podBox, config.playLogMode == .off {

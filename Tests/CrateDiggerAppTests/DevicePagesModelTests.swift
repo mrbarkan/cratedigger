@@ -143,7 +143,7 @@ final class DevicePagesModelTests: XCTestCase {
         let second = MountedDevice(name: "IPOD", volumeURL: URL(fileURLWithPath: "/Volumes/TWO"), volumeUUID: "B")
         func firmware(_ version: String, target: String) -> DeviceFirmware {
             DeviceFirmware(flavour: .podBox, layout: 5, build: RockboxBuildInfo(target: target, version: version),
-                           config: PodBoxConfig(defaultConfig: nil, config: "volume limit: \(target)"))
+                           config: PodBoxConfig(defaultConfig: nil, config: "theme: \(target)"))
         }
         let calm = FirmwareSituation.decide(.init(hasLive: true), record: nil)
         let cutOff = FirmwareSituation.decide(.init(hasLive: true, hasNew: true), record: nil)
@@ -194,21 +194,21 @@ final class DevicePagesModelTests: XCTestCase {
 
     func testEachOfTwoDevicesShowsItsOwnSettings() throws {
         var (one, two, known) = twoIPods()
-        func limit(_ profile: ExternalDeviceProfile, _ seen: DeviceLastSeen = DeviceLastSeen()) -> String? {
-            known.values(of: profile, lastSeen: seen).settings?.groups.flatMap(\.rows).first { $0.id == "volume limit" }?.value
+        func theme(_ profile: ExternalDeviceProfile, _ seen: DeviceLastSeen = DeviceLastSeen()) -> String? {
+            known.values(of: profile, lastSeen: seen).settings?.groups.flatMap(\.rows).first { $0.id == "theme" }?.value
         }
-        XCTAssertEqual(limit(one), "ipodvideo")
-        XCTAssertEqual(limit(two), "ipod6g")
+        XCTAssertEqual(theme(one), "ipodvideo")
+        XCTAssertEqual(theme(two), "ipod6g")
         XCTAssertEqual(known.values(of: two, lastSeen: DeviceLastSeen()).settings?.notes.map(\.kind), [.playLogOff])
 
         // The iPod at that path is another one now, whose settings were not read yet.
         var seen = DeviceLastSeen()
         try XCTUnwrap(known.connectionNote(of: two, at: Date()))(&seen)
         known.firmware = [:]
-        XCTAssertNil(limit(two, seen))
+        XCTAssertNil(theme(two, seen))
         XCTAssertNotNil(known.values(of: two, lastSeen: seen).settings?.message)
         known.mounted[two.id] = nil
-        XCTAssertEqual(limit(two, seen), "ipod6g", "it is away, so what was last seen counts")
+        XCTAssertEqual(theme(two, seen), "ipod6g", "it is away, so what was last seen counts")
 
         one = .init(id: UUID(), name: "CARD", kind: .sdCard)
         XCTAssertNil(known.values(of: one, lastSeen: DeviceLastSeen()).settings, "it has no such page")
@@ -270,7 +270,7 @@ final class DevicePagesModelTests: XCTestCase {
         try XCTUnwrap(known.connectionNote(of: two, at: day))(&seen)
         try XCTUnwrap(known.connectionNote(of: one, at: day))(&others)
         XCTAssertEqual(others.connected?.value.notes, [])
-        XCTAssertEqual(others.settings?.value.values, ["volume limit": "ipodvideo"])
+        XCTAssertEqual(others.settings?.value.values, ["theme": "ipodvideo"])
         XCTAssertEqual(others.settings?.volumeUUID, "A")
 
         known.mounted[two.id] = nil

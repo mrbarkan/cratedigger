@@ -66,15 +66,19 @@ private struct IPodSettingsContent: View {
     }
 
     private func page(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let note = settings.menuNote {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        IPodHiddenMark()
-                        DeviceNote(note)
+        let shown = settings.filtered(filter, onlyChanged: onlyChanged)
+        let menuNote = settings.menuNote(for: shown)
+        return VStack(alignment: .leading, spacing: 14) {
+            if settings.newerNote != nil || menuNote != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let newer = settings.newerNote { DeviceNote(newer) }
+                    if let menuNote {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            IPodHiddenMark()
+                            DeviceNote(menuNote)
+                        }
                     }
                 }
-                DeviceNote(settings.updateLine)
             }
             if let line = settings.nothingFound(filter, onlyChanged: onlyChanged) {
                 HStack(spacing: 14) {
@@ -83,8 +87,11 @@ private struct IPodSettingsContent: View {
                 }
                 .padding(.top, 6)
             } else {
-                boards(columns: width >= Self.wide ? 3 : 2)
-                if let source = settings.source { DeviceNote(source, size: 11) }
+                boards(shown, columns: width >= Self.wide ? 3 : 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    if let update = settings.updateLine { DeviceNote(update, size: 11) }
+                    if let source = settings.source { DeviceNote(source, size: 11) }
+                }
             }
         }
         .padding(.bottom, 18)
@@ -93,8 +100,8 @@ private struct IPodSettingsContent: View {
     /// Three columns, as in a window of 1200.
     private static let wide: CGFloat = 800
 
-    private func boards(columns count: Int) -> some View {
-        let columns = PlayerSettingsValues.columns(settings.filtered(filter, onlyChanged: onlyChanged), count: count)
+    private func boards(_ shown: [PlayerSettingsValues.Group], columns count: Int) -> some View {
+        let columns = settings.columns(shown, count: count)
         return HStack(alignment: .top, spacing: 20) {
             ForEach(Array(columns.enumerated()), id: \.offset) { _, groups in
                 VStack(spacing: 16) { ForEach(groups, content: board) }
@@ -109,7 +116,8 @@ private struct IPodSettingsContent: View {
         DeviceBoard(title: group.title) {
             ForEach(group.rows) { row in
                 if row.id != group.rows.first?.id { DeviceRowLine(inset: 14) }
-                IPodSettingRow(row: row, advice: settings.advice(for: row), whyHidden: row.isHiddenInMenus ? settings.menuNote : nil)
+                IPodSettingRow(row: row, advice: settings.advice(for: row),
+                               howToSee: row.isHiddenInMenus ? settings.menuNote : nil, hiddenHint: settings.hiddenHint)
                     .id(row.id)
             }
         }
@@ -138,12 +146,12 @@ private struct IPodSettingRow: View {
     let row: PlayerSettingsValues.Row
     /// Why it stops something from working.
     let advice: String?
-    let whyHidden: String?
+    /// Where the iPod hides the row: under the pointer, and aloud.
+    let howToSee: String?
+    let hiddenHint: String
 
-    /// The page says to open Settings first. A line breaks between two steps, not inside one.
-    private var path: String {
-        row.path.dropFirst().map { $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: " ▸ ")
-    }
+    /// The page says to open Settings first.
+    private var path: String { row.path.dropFirst().joined(separator: " ▸ ") }
     private var spokenPath: String? { row.path.isEmpty ? nil : row.path.joined(separator: ", then ") + "." }
     private var isChanged: Bool { row.mark == .changed }
 
@@ -154,16 +162,18 @@ private struct IPodSettingRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     name.lineLimit(1)
                     Spacer(minLength: 0)
+                    if isChanged { changedWord.lineLimit(1) }
                     value.lineLimit(1)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     name
                     value
+                    if isChanged { changedWord }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let whyHidden { IPodHiddenMark().help(whyHidden) }
+                if let howToSee { IPodHiddenMark().help(howToSee) }
                 if !path.isEmpty { DeviceMenuPath(path: path) }
             }
             if let note = row.note { DeviceNote(note, size: 11) }
@@ -186,12 +196,17 @@ private struct IPodSettingRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([row.name, row.value, isChanged ? "changed" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue([advice, spokenPath, row.note].compactMap { $0 }.joined(separator: " "))
-        .accessibilityHint(whyHidden ?? "")
+        .accessibilityHint(howToSee == nil ? "" : hiddenHint)
         .accessibilityAddTraits(.isStaticText)
     }
 
     private var name: some View {
         Text(verbatim: row.name).font(CarbonFont.sans(12.5, weight: .medium)).foregroundStyle(theme.ink)
+    }
+
+    /// Some themes' fonts have no bold to see, so a changed value says it.
+    private var changedWord: some View {
+        Text(verbatim: "changed").font(CarbonFont.sans(10)).foregroundStyle(theme.pageInks.quiet)
     }
 
     private var value: some View {
