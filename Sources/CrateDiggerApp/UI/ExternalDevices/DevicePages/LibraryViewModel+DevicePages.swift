@@ -330,6 +330,8 @@ extension LibraryViewModel {
             case .importPlays: importDevicePlays(profileID: profileID)
             case .cleanUpMacFiles: if let device { cleanUpMacFiles(device: device, scope: nil) }
             case .chooseRoot: chooseMountedRoot(profileID: profileID)
+            case .openPlace: openDevicePage(.setup, profileID: profileID)
+            case .showTry(let first): openDevicePage(first == .picture ? .artwork : .music, profileID: profileID)
             }
         }
     }

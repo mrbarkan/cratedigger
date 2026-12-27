@@ -16,6 +16,10 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
         case openSetting(String)
         case firmware(FirmwareAction)
         case showFirmwareTry, importPlays, cleanUpMacFiles, chooseRoot
+        /// The Setup page at Where it is.
+        case openPlace
+        /// The card of that try, on its page.
+        case showTry(DeviceFirstTry)
     }
 
     public let id: String
@@ -219,13 +223,13 @@ public struct DeviceOverview: Equatable, Sendable {
             guard !facts.hasPlace else { return nil }
             return DeviceCard(id: "knownByName", level: .knownByName, title: "Choose where it is",
                               text: "Connect the \(facts.noun) to this Mac, then choose its disk.",
-                              key: "Choose…", action: .chooseRoot)
+                              key: "Open \(DevicePage.setup.title)", action: .openPlace)
         }
         guard !facts.isMatchedByUUID else { return nil }
         return DeviceCard(id: "knownByName", level: .knownByName, title: "Known only by its name",
                           text: "CrateDigger knows this \(facts.noun) only by its name, so it changes little on it. "
                               + "Choose where it is again.",
-                          key: "Choose…", action: .chooseRoot, needsDevice: true)
+                          key: "Open \(DevicePage.setup.title)", action: .openPlace)
     }
 
     private static func syncCannotRemove(_ facts: DeviceOverviewFacts) -> DeviceCard? {

@@ -53,6 +53,8 @@ extension LibraryViewModel {
         case .passTry(let first): passTry(first, profileID: profileID)
         case .tryAgain(let first): prefs.changeExternalDeviceProfile(profileID) { $0.takeBack(first) }
         case .openSetup: openDevicePage(.setup, profileID: profileID)
+        // Keys of the Setup page, which is not built yet.
+        case .clearMacFiles, .convertAgain, .askAgainAboutAlbums, .remove: break
         case .openPictures: showArtistPictures(profileID: profileID)
         case .removeAddedPictures: askToRemoveAddedPictures(profileID: profileID)
         case .startTry(.picture): sendOnePicture(profileID: profileID)

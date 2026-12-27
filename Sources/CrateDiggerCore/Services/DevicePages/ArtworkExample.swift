@@ -45,7 +45,7 @@ extension ArtworkExampleRow {
 
     /// From the device's root. Planned as a transfer plans it, for a mount
     /// that does not exist; natural names look at no file.
-    private static func songPath(_ facts: ArtworkPageFacts) -> [String] {
+    static func songPath(_ facts: ArtworkPageFacts) -> [String] {
         let root = URL(fileURLWithPath: "/CrateDigger Example")
         let profile = ExternalDeviceProfile(name: facts.device.deviceName, kind: facts.device.kind,
                                             musicDirectorySubpath: facts.musicFolder, transferSettings: facts.settings)

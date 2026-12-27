@@ -232,6 +232,28 @@ public extension DeviceSyncQueuePlanner {
             .appendingPathComponent(copy.destinationURL.lastPathComponent)
     }
 
+    /// The queue with what was converted for it thrown away, so that the next
+    /// Sync or Convert Now makes it with the settings of then. `trackIDs` nil is
+    /// the whole queue. A song whose original is not there now keeps the converted
+    /// file: it is all there is of it.
+    static func madeAnew(_ entries: [DeviceSyncQueueEntry], only trackIDs: Set<UUID>? = nil,
+                         hasOriginal: (DeviceSyncQueueEntry) -> Bool)
+        -> (entries: [DeviceSyncQueueEntry], thrownAway: [DeviceSyncQueueEntry], kept: Int) {
+        var entries = entries, thrownAway: [DeviceSyncQueueEntry] = [], kept = 0
+        for index in entries.indices where entries[index].isStaged {
+            let entry = entries[index]
+            guard trackIDs?.contains(entry.track.track.id) != false else { continue }
+            guard hasOriginal(entry) else {
+                kept += 1
+                continue
+            }
+            thrownAway.append(entry)
+            entries[index].isStaged = false
+            entries[index].sourceModifiedAt = .distantPast
+        }
+        return (entries, thrownAway, kept)
+    }
+
     /// The queue with every unbaked entry's path under `ext`, the extension
     /// the device's current format writes. The path is set when queuing and
     /// ffmpeg picks its muxer from it, so a format changed since would fail

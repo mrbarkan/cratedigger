@@ -91,9 +91,9 @@ final class DeviceOverviewTests: XCTestCase {
     func testAnIPodKnownByNameOnly() throws {
         let card = try onlyCard(facts(matched: false))
         XCTAssertEqual(card.level, .knownByName)
-        XCTAssertEqual(card.key, "Choose…")
-        XCTAssertEqual(card.action, .chooseRoot)
-        XCTAssertTrue(card.needsDevice)
+        XCTAssertEqual(card.key, "Open Setup")
+        XCTAssertEqual(card.action, .openPlace)
+        XCTAssertFalse(card.needsDevice)
     }
 
     func testSyncThatCannotRemoveGivesTheFirstReasonAndCountsTheOthers() throws {
@@ -524,7 +524,7 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.level, .knownByName)
         XCTAssertEqual(card.title, "Choose where it is")
         XCTAssertEqual(card.text, "Connect the iPod to this Mac, then choose its disk.")
-        XCTAssertEqual(card.action, .chooseRoot)
+        XCTAssertEqual(card.action, .openPlace)
         XCTAssertFalse(card.needsDevice)
         facts.isConnected = true
         XCTAssertEqual(cards(facts), [], "its name was enough, and its ID is known")

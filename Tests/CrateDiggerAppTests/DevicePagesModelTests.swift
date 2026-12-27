@@ -298,7 +298,7 @@ final class DevicePagesModelTests: XCTestCase {
     /// Added by hand, with nothing connected to know it by.
     func testADeviceWithoutAPlaceCanBeGivenOneWhileItIsAway() throws {
         let never = KnownDevices().values(of: iPod, lastSeen: DeviceLastSeen())
-        XCTAssertTrue(never.isLive(try XCTUnwrap(never.overview.cards.first { $0.action == .chooseRoot })))
+        XCTAssertTrue(never.isLive(try XCTUnwrap(never.overview.cards.first { $0.action == .openPlace })))
     }
 
     // MARK: The Firmware page

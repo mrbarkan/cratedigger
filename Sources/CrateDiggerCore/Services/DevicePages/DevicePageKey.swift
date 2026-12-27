@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a key on the Music and Artwork pages asks for.
+/// What a key on the Music, Artwork and Setup pages asks for.
 public enum DevicePageAction: Equatable, Sendable {
     /// The owner has checked the ticks (`PodBoxPreferences.keptListsAreIncomplete`).
     case ticksAreRight
@@ -11,6 +11,13 @@ public enum DevicePageAction: Equatable, Sendable {
     case importPlaylist(DevicePlaylistFile)
     /// Setup, for what is chosen there.
     case openSetup
+    /// Asks first, with what was found.
+    case clearMacFiles
+    /// The songs that wait converted are made anew (`DeviceSyncQueuePlanner.madeAnew`).
+    case convertAgain
+    case askAgainAboutAlbums
+    /// Asks first: `SetupPageValues.Upkeep.removeQuestion`.
+    case remove
     case openPictures
     /// Asks first: `ArtworkPageValues.Pictures.removeQuestion`.
     case removeAddedPictures
