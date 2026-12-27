@@ -254,6 +254,16 @@ public extension DeviceSyncQueuePlanner {
         return (entries, thrownAway, kept)
     }
 
+    /// What `madeAnew` did, for the display. A device that takes songs as they
+    /// are gets the originals.
+    public static func madeAnewNotice(count: Int, kept: Int, converts: Bool) -> String {
+        let made = converts ? "\(count) SONG\(count == 1 ? "" : "S") TO CONVERT AGAIN"
+            : "\(count) ORIGINAL\(count == 1 ? "" : "S") TO SEND"
+        guard kept > 0 else { return made }
+        let missing = "\(kept) ORIGINAL\(kept == 1 ? "" : "S") NOT FOUND"
+        return count == 0 ? missing : made + ", " + missing
+    }
+
     /// The queue with every unbaked entry's path under `ext`, the extension
     /// the device's current format writes. The path is set when queuing and
     /// ffmpeg picks its muxer from it, so a format changed since would fail

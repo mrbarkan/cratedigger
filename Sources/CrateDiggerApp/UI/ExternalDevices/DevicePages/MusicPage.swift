@@ -11,7 +11,9 @@ struct MusicPage: View {
             GeometryReader { room in
                 MusicPageContent(music: music, rules: values.profile.podBoxPreferences.keepRules,
                                  noun: values.profile.kind == .rockboxIPod ? "iPod" : "device",
-                                 library: pages.musicLists, room: room.size, press: pages.press)
+                                 library: pages.musicLists, room: room.size,
+                                 boundFor: pages.boundForSpot.flatMap { $0.profileID == values.profile.id ? $0.part : nil },
+                                 isUp: { pages.spotIsUp(profileID: values.profile.id) }, press: pages.press)
             }
             // The filter and what is opened belong to one device.
             .id(values.profile.id)
@@ -25,6 +27,8 @@ private struct MusicPageContent: View {
     let noun: String
     let library: MusicListsModel
     let room: CGSize
+    let boundFor: DevicePageSpot.Part?
+    let isUp: () -> Void
     let press: (DevicePagePress) -> Void
 
     private static let top: CGFloat = 18, messageHeight: CGFloat = 54, boardsWidth: CGFloat = 372
@@ -34,6 +38,10 @@ private struct MusicPageContent: View {
     private func pressPage(_ action: DevicePageAction) { press(.page(action)) }
 
     var body: some View {
+        ScrollViewReader { scroller in page.bringsUp(boundFor, in: scroller, isUp: isUp) }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             if let message = music.message {
                 DeviceMessageBoard(message: message, main: music.mainKey, press: pressPage)
@@ -71,6 +79,7 @@ private struct MusicPageContent: View {
             if arePlaysWaiting { plays(isReasonSaid) }
             ForEach(music.tries.filter { !$0.isPassed }) { card in
                 DeviceTryCardView(card: card, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
+                    .id(DevicePageSpot.Part.firstTry(card.id))
             }
             if !arePlaysWaiting { plays(isReasonSaid) }
             if let playlists = music.playlists {
@@ -79,6 +88,7 @@ private struct MusicPageContent: View {
             if !music.notes.isEmpty { DeviceNotesBoard(notes: music.notes) }
             ForEach(music.tries.filter(\.isPassed)) { card in
                 DeviceTryCardView(card: card, main: nil, isReasonSaid: isReasonSaid, press: pressPage)
+                    .id(DevicePageSpot.Part.firstTry(card.id))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

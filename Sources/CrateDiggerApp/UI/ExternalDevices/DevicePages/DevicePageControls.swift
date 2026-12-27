@@ -54,8 +54,10 @@ struct DeviceSwitch: View {
         }
         .buttonStyle(.carbonHover)
         .disabled(!canChange)
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn ? "On" : "Off")
+        // A button that only says "On" is not known as something to switch.
+        .accessibilityRepresentation {
+            Toggle(label, isOn: Binding(get: { isOn }, set: set)).disabled(!canChange)
+        }
     }
 }
 
@@ -123,6 +125,7 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
     let label: String
     let options: [DevicePageChoice<Value>]
     let selection: Value
+    var canChange = true
     let choose: (Value) -> Void
 
     private var chosen: String { options.first { $0.value == selection }?.title ?? "" }
@@ -155,16 +158,28 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
         .buttonStyle(.carbonHover)
         .menuIndicator(.hidden)
         .fixedSize()
+        .opacity(canChange ? 1 : 0.5)
+        .disabled(!canChange)
     }
 }
 
-/// A field to type in. Escape empties it.
+/// A field to type in. Escape empties it, unless it holds something saved.
 struct DeviceField: View {
+    /// For a text that is saved: Escape puts it back as it was, and leaving
+    /// the field saves it, as Return does.
+    struct Saved {
+        let restore: () -> Void
+        let commit: () -> Void
+    }
+
     @Environment(\.carbon) private var theme
     @Environment(\.interfaceStyle) private var interfaceStyle
     let prompt: String
     var icon: String?
     @Binding var text: String
+    var saved: Saved?
+    var canChange = true
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         let shape = CarbonGeometry.styledShape(6, for: interfaceStyle)
@@ -180,7 +195,10 @@ struct DeviceField: View {
                 .font(CarbonFont.sans(12))
                 .foregroundStyle(theme.ink)
                 .accessibilityLabel(prompt)
-                .onExitCommand { text = "" }
+                .focused($isFocused)
+                .onExitCommand { if let saved { saved.restore() } else { text = "" } }
+                .onSubmit { saved?.commit() }
+                .onChange(of: isFocused) { isIn in if !isIn { saved?.commit() } }
                 // The system draws its own prompt too faint to read.
                 .overlay(alignment: .leading) {
                     if text.isEmpty {
@@ -192,7 +210,7 @@ struct DeviceField: View {
                             .accessibilityHidden(true)
                     }
                 }
-            if !text.isEmpty {
+            if !text.isEmpty, saved == nil {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
@@ -207,6 +225,8 @@ struct DeviceField: View {
         .frame(height: 26)
         .background(shape.fill(theme.paper))
         .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(0.6), lineWidth: 1))
+        .opacity(canChange ? 1 : 0.5)
+        .disabled(!canChange)
     }
 }
 

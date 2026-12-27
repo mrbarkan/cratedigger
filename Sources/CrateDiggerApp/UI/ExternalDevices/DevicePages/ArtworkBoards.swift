@@ -173,7 +173,10 @@ struct ArtworkPicturesView: View {
 
     @ViewBuilder
     private var card: some View {
-        if let firstTry { DeviceTryCardView(card: firstTry, main: main, isReasonSaid: isReasonSaid, press: pressPage) }
+        if let firstTry {
+            DeviceTryCardView(card: firstTry, main: main, isReasonSaid: isReasonSaid, press: pressPage)
+                .id(DevicePageSpot.Part.firstTry(.picture))
+        }
     }
 
     private var board: some View {

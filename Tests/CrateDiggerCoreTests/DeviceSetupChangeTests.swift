@@ -136,6 +136,17 @@ final class DeviceSetupChangeTests: XCTestCase {
         XCTAssertEqual(again.kept, 1)
     }
 
+    func testWhatConvertAgainDidIsSaidInOneLine() {
+        func said(_ count: Int, kept: Int = 0, converts: Bool = true) -> String {
+            DeviceSyncQueuePlanner.madeAnewNotice(count: count, kept: kept, converts: converts)
+        }
+        XCTAssertEqual(said(12), "12 SONGS TO CONVERT AGAIN")
+        XCTAssertEqual(said(1), "1 SONG TO CONVERT AGAIN")
+        XCTAssertEqual(said(10, kept: 2), "10 SONGS TO CONVERT AGAIN, 2 ORIGINALS NOT FOUND")
+        XCTAssertEqual(said(0, kept: 1), "1 ORIGINAL NOT FOUND")
+        XCTAssertEqual(said(3, converts: false), "3 ORIGINALS TO SEND")
+    }
+
     func testConvertAgainForSomeSongs() {
         let queue = [entry("One", converted: true), entry("Two", converted: true)]
         let again = DeviceSyncQueuePlanner.madeAnew(queue, only: [queue[1].track.track.id]) { _ in true }

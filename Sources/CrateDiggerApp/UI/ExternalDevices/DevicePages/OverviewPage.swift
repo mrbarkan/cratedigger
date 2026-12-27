@@ -148,7 +148,7 @@ private struct OverviewDevice: View {
 }
 
 /// The picture the owner chose, else the one of its kind.
-private struct DevicePicture: View {
+struct DevicePicture: View {
     @Environment(\.carbon) private var theme
     let profile: ExternalDeviceProfile
     let height: CGFloat

@@ -320,6 +320,8 @@ extension LibraryViewModel {
                 return
             }
             guard !plan.candidates.isEmpty else {
+                // Looked at, so it can go by itself after each transfer.
+                if scope == nil { devicePages.foundNoMacFiles[profile.id] = device }
                 appAlert = .info(title: DeviceCleanupSummary.nothingFound,
                                  message: DeviceCleanupSummary.nothingFoundDetail(deviceName: name(of: device),
                                                                                   leftAlone: plan.leftAlone))

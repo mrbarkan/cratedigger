@@ -128,4 +128,39 @@ final class DeviceTextFieldsTests: XCTestCase {
         XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Music")
         XCTAssertEqual(fields.musicFolder, "Music")
     }
+
+    // MARK: Why it was not taken
+
+    func testARefusedTextSaysWhyUntilSomethingElseIsTyped() {
+        let fields = fields(iPod)
+        fields.name = "  "
+        fields.musicFolder = "../Other"
+        fields.commit()
+        XCTAssertNotNil(fields.nameRefusal)
+        XCTAssertNotNil(fields.musicFolderRefusal)
+        fields.commit()
+        XCTAssertNotNil(fields.nameRefusal, "leaving the field takes it a second time")
+        fields.name = "K"
+        XCTAssertNil(fields.nameRefusal)
+        XCTAssertNotNil(fields.musicFolderRefusal)
+        fields.restoreMusicFolder()
+        XCTAssertNil(fields.musicFolderRefusal)
+        XCTAssertEqual(fields.name, "K", "Escape in one field leaves the other")
+    }
+
+    func testAMusicFolderTypedDuringASyncSaysWhyItIsBack() {
+        let fields = fields(iPod, isSyncing: true)
+        fields.musicFolder = "Songs"
+        fields.commit()
+        XCTAssertNotNil(fields.musicFolderRefusal)
+        XCTAssertNil(fields.nameRefusal)
+    }
+
+    func testAReasonIsNotShownForAnotherDevice() {
+        let fields = fields(iPod)
+        fields.name = ""
+        fields.show(player)
+        XCTAssertNil(fields.nameRefusal)
+        XCTAssertEqual(saved(iPod)?.name, "IPOD")
+    }
 }

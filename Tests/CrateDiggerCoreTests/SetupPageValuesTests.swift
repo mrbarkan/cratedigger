@@ -74,7 +74,7 @@ final class SetupPageValuesTests: XCTestCase {
         XCTAssertEqual(sending.bitrates.first?.title, "64 kbps", "in its place among the others")
         XCTAssertEqual(sending.layout, .custom)
         XCTAssertEqual(sending.layouts.map(\.title), ["With year", "Without", "My own"])
-        XCTAssertEqual(sending.layoutNote, "1965, then Pastel Blues. Set in CNVRT. Another choice here replaces it.")
+        XCTAssertEqual(sending.layoutNote, "1965, then Pastel Blues. Set in CNVRT. Choosing here replaces it.")
         XCTAssertEqual(sending.setInConversion.first?.value, "48 kHz")
 
         let none = SetupPageValues(facts { $0.bitrateKbps = nil }).sending
@@ -90,9 +90,9 @@ final class SetupPageValuesTests: XCTestCase {
             XCTAssertTrue(sending.layouts.contains { $0.value == .custom })
         }
         XCTAssertEqual(SetupPageValues(facts { $0.folderStructureMode = .flat }).sending.layoutNote,
-                       "No folders. Set in CNVRT. Another choice here replaces it.")
+                       "No folders. Set in CNVRT. Choosing here replaces it.")
         XCTAssertEqual(SetupPageValues(facts { $0.folderStructureMode = .sourceRelative }).sending.layoutNote,
-                       "As in your library. Set in CNVRT. Another choice here replaces it.")
+                       "As in your library. Set in CNVRT. Choosing here replaces it.")
     }
 
     func testTheSampleRateSaysWhereItIsSet() {
@@ -250,13 +250,24 @@ final class SetupPageValuesTests: XCTestCase {
         XCTAssertFalse(values.upkeep.remove.isOn)
         XCTAssertFalse(values.upkeep.clearNow.isOn)
         XCTAssertNil(values.mainKey)
-        XCTAssertEqual(values.device.lead, "How CrateDigger knows it.")
+        XCTAssertEqual(values.device.lead, "Kind, place, music folder, Clear Now… and Remove are off until its firmware is done.")
+    }
+
+    /// Nothing on this page has to be read from the iPod.
+    func testUnpluggedItCanStillBeChanged() {
+        let values = SetupPageValues(facts(connected: false))
+        XCTAssertEqual(values.message, DevicePageMessage(
+            text: "Your iPod is not connected. What you change here is saved all the same.", key: nil))
+        XCTAssertTrue(values.device.canChange)
+        XCTAssertTrue(values.upkeep.remove.isOn)
+        XCTAssertFalse(values.upkeep.clearNow.isOn)
+        XCTAssertNil(values.mainKey)
     }
 
     func testAnEmptyMusicFolderIsTheTopOfTheDisk() {
         let values = with(facts()) { $0.profile.musicDirectorySubpath = "" }
         XCTAssertEqual(values.device.musicFolder, "")
-        XCTAssertEqual(values.device.musicFolderNote, "Empty is the top of its disk. Music that is there already stays where it is.")
+        XCTAssertEqual(values.device.musicFolderNote, "Empty is the top of its disk. Music already there is not moved.")
     }
 
     // MARK: Upkeep

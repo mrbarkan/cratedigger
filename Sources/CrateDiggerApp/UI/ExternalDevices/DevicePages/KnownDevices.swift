@@ -47,6 +47,11 @@ struct KnownDevices {
     /// Kept by `DevicePagesModel`.
     var pictureArtists: [UUID: DevicePictureArtist] = [:]
 
+    var leftAlone: [UUID: Int] = [:]
+    /// As kept by `DevicePagesModel`.
+    var foundNoMacFiles: [UUID: MountedDevice] = [:]
+    var looksDailyForFirmware = true
+
     // MARK: - For the pages
 
     func values(of profile: ExternalDeviceProfile, lastSeen: DeviceLastSeen) -> DeviceOverviewValues {
@@ -100,6 +105,7 @@ struct KnownDevices {
         values.device = device
         values.music = MusicPageValues(musicPage(of: profile, facts: facts))
         values.artwork = ArtworkPageValues(artworkPage(of: profile, facts: facts))
+        values.setup = SetupPageValues(setupPage(of: profile, facts: facts))
         if values.pages.contains(.firmware) {
             values.firmware = FirmwarePageValues(firmwarePage(of: profile, on: device, lastSeen: lastSeen))
         }

@@ -41,6 +41,9 @@ final class DevicePageRowsTests: XCTestCase {
         facts.device.job = .sync(of: nil, .starting)
         let syncing = MusicPageValues(facts)
         let art = ArtworkPageValues(ArtworkPageFacts(device: device, settings: ExternalDeviceTransferSettings(), musicFolder: "Music"))
+        var setupFacts = SetupPageFacts(device: device, profile: .rockboxIPod(name: "IPOD"))
+        setupFacts.leftAloneCount = 3
+        let setup = SetupPageValues(setupFacts).sending
         let ticks = DeviceKeepChoices(playlists: [], crates: ["Jazz"], smartCrates: [], artists: [], rules: device.preferences.keepRules)
         let noTicks = DeviceKeepChoices(playlists: [], crates: [], smartCrates: [], artists: [], rules: DeviceKeepRules())
         func card(_ id: DeviceFirstTry) -> DeviceTryCard? { music.tries.first { $0.id == id } }
@@ -107,11 +110,11 @@ final class DevicePageRowsTests: XCTestCase {
             Place("verbatim: size", "Artwork, Album covers", art.covers.sizes.first),
             Place("Folder art (cover.jpg)", "Artwork, Album covers", art.covers.coverFile),
             Place("folderArtCaption", "Artwork, Album covers", art.covers.coverFile.caption),
-            // Setup has them once it is built; until then they stay in Preferences.
-            Place("Albums left alone", "Setup, Ask Again", DevicePage.setup),
-            Place("verbatim: leftAloneCount", "Setup, Ask Again", DevicePage.setup),
-            Place("Forget albums left alone", "Setup, Ask Again", DevicePage.setup),
-            Place("Albums you chose to leave alone", "Setup, Ask Again", DevicePage.setup),
+            // Setup
+            Place("Albums left alone", "Setup, Albums left alone", setup.leftAloneNote),
+            Place("verbatim: leftAloneCount", "Setup, Albums left alone", setup.leftAloneNote.contains("3") ? setup.leftAloneNote : nil),
+            Place("Forget albums left alone", "Setup, Albums left alone", setup.askAgain),
+            Place("Albums you chose to leave alone", "Setup, Albums left alone", setup.leftAloneNote),
         ]
     }
 

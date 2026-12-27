@@ -87,6 +87,8 @@ extension LibraryViewModel {
         syncQueueStore.remove(profileID: id)
         refreshSyncQueueCounts()
         DeviceLeftAloneStore().clear(profileID: id)
+        // What waits in CNVRT to be sent to it has nowhere to go.
+        if pendingDeviceConversion?.profileID == id { clearPendingDeviceConversion() }
         devicePages.forget(profileID: id)
     }
 
@@ -96,6 +98,7 @@ extension LibraryViewModel {
     func wireDevicePages() {
         devicePages.press = { [weak self] in self?.press($0) }
         devicePages.releases = prefs.firmwareGuideReleases
+        devicePages.textFields.isSyncing = { [weak self] in self?.isDeviceHeldStill($0) ?? false }
         wireMusicPage()
         let known = [
             $mountedDevices.map { _ in }.eraseToAnyPublisher(),
@@ -149,6 +152,9 @@ extension LibraryViewModel {
         if let sample = devicePages.sample, sample.profile.id == browsedDeviceID { return devicePages.show(sample) }
         #endif
         let before = devicePages.overview
+        if let profileID = browsedDeviceID, devicePages.leftAlone[profileID] == nil {
+            devicePages.leftAlone[profileID] = DeviceLeftAloneStore().load(profileID: profileID).count
+        }
         devicePages.show(browsedDeviceProfile.map(deviceOverviewValues))
         if let now = devicePages.overview, now.isSpaceDue(after: before) { lookAtDeviceSpace() }
         if let now = devicePages.overview, now.isDoneDue(after: before) { lookAtWhatWasDone() }
@@ -189,6 +195,9 @@ extension LibraryViewModel {
         known.done = devicePages.done
         known.foundRight = devicePages.foundRight
         known.pictureArtists = devicePages.pictureArtists
+        known.leftAlone = devicePages.leftAlone
+        known.foundNoMacFiles = devicePages.foundNoMacFiles
+        known.looksDailyForFirmware = prefs.checksForFirmware
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)
             return (profile?.id, profile?.name ?? $0.name,
@@ -296,6 +305,9 @@ extension LibraryViewModel {
 
     private func press(_ key: DevicePagePress) {
         guard let profileID = devicePages.overview?.profile.id else { return }
+        // A key does not take the focus from a field, and a Sync goes by the
+        // music folder that is on screen.
+        devicePages.textFields.commit()
         let device = mountedDevice(forProfileID: profileID)
         switch key {
         case .lookForFirmware: checkFirmware(profileID: profileID)
@@ -308,6 +320,8 @@ extension LibraryViewModel {
         case .tick(let row, let isKept): tick(row, isKept, profileID: profileID)
         case .bringPlaysBackOnSync(let isOn): bringPlaysBackOnSync(isOn, profileID: profileID)
         case .artwork(let change): prefs.changeExternalDeviceProfile(profileID) { $0.apply(change) }
+        case .setup(let change): setupKeys.make(change, profileID: profileID)
+        case .looksDailyForFirmware(let isOn): lookDailyForFirmware(isOn)
         case .readArtists: readArtistsForTicks()
         case .openAddress(let address): NSWorkspace.shared.open(address)
         case .sendVideos: device.map(sendVideos(to:))
@@ -330,8 +344,12 @@ extension LibraryViewModel {
             case .importPlays: importDevicePlays(profileID: profileID)
             case .cleanUpMacFiles: if let device { cleanUpMacFiles(device: device, scope: nil) }
             case .chooseRoot: chooseMountedRoot(profileID: profileID)
-            case .openPlace: openDevicePage(.setup, profileID: profileID)
-            case .showTry(let first): openDevicePage(first == .picture ? .artwork : .music, profileID: profileID)
+            case .openPlace:
+                devicePages.bringUp(.place, profileID: profileID)
+                openDevicePage(.setup, profileID: profileID)
+            case .showTry(let first):
+                devicePages.bringUp(.firstTry(first), profileID: profileID)
+                openDevicePage(first == .picture ? .artwork : .music, profileID: profileID)
             }
         }
     }

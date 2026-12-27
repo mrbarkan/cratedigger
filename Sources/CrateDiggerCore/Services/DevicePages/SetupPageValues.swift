@@ -124,8 +124,13 @@ public struct SetupPageValues: Equatable, Sendable {
 
     public init(_ facts: SetupPageFacts) {
         let device = facts.device
-        // Its key is at Where it is.
-        message = device.pageMessage.map { DevicePageMessage(text: $0.text, key: nil) }
+        if !device.isConnected, device.hasPlace, device.firmwareHoldLine == nil {
+            message = DevicePageMessage(
+                text: "Your \(device.noun) is not connected. What you change here is saved all the same.", key: nil)
+        } else {
+            // Its key is at Where it is.
+            message = device.pageMessage.map { DevicePageMessage(text: $0.text, key: nil) }
+        }
         sending = Sending(facts)
         tries = TryRow.rows(device)
         self.device = Device(facts)
@@ -139,7 +144,7 @@ public struct SetupPageValues: Equatable, Sendable {
 }
 
 extension SetupPageValues.Sending {
-    public static let lead = "Changes count at once, for the next music you send."
+    public static let lead = "Counts for what you send next."
 
     init(_ facts: SetupPageFacts) {
         let settings = facts.profile.transferSettings, converts = settings.mode == .convertDuringTransfer
@@ -171,7 +176,7 @@ extension SetupPageValues.Sending {
         } else {
             layouts = []
         }
-        layoutNote = layout == .custom ? "\(folders). Set in CNVRT. Another choice here replaces it." : folders
+        layoutNote = layout == .custom ? "\(folders). Set in CNVRT. Choosing here replaces it." : folders
 
         var lines: [SetupPageValues.Line] = []
         if layouts.isEmpty {
@@ -238,7 +243,9 @@ extension SetupPageValues.Device {
     init(_ facts: SetupPageFacts) {
         let device = facts.device, profile = facts.profile, isHeld = device.firmwareHoldLine != nil
         title = "This \(device.noun)"
-        if isHeld || device.job == nil {
+        if isHeld {
+            lead = "Kind, place, music folder, Clear Now… and Remove are off until its firmware is done."
+        } else if device.job == nil {
             lead = "How CrateDigger knows it."
         } else if device.isSyncing {
             lead = "Kind, place, music folder and Remove are off while this \(device.noun) syncs. Other changes count from the next Sync."
@@ -254,7 +261,7 @@ extension SetupPageValues.Device {
         place = profile.rootDisplayPath ?? "Not chosen yet"
         choosePlace = DevicePageKey(title: "Choose…", action: .chooseRoot, isOn: canChange)
         musicFolder = profile.musicDirectorySubpath
-        musicFolderNote = "Empty is the top of its disk. Music that is there already stays where it is."
+        musicFolderNote = "Empty is the top of its disk. Music already there is not moved."
     }
 }
 
@@ -265,7 +272,7 @@ extension SetupPageValues.Upkeep {
         macFiles = device.isConnected ? device.notes(on: .setup).first { $0.kind == .macFiles }?.text : nil
         let hasOtherDisk = device.isConnected && !facts.collectsMacFiles
         clears = DevicePageSwitch(
-            title: "Clear Mac leftovers after each sync", isOn: isOn,
+            title: "Clear Mac leftovers after each Sync", isOn: isOn,
             canChange: isOn || (device.isMatchedByUUID && facts.collectsMacFiles && facts.isClearingChecked),
             caption: hasOtherDisk ? "macOS leaves them only on disks in the FAT or exFAT format. This one has another."
                 : "Small hidden files, in the folders music was sent to. A copy is kept on this Mac.")

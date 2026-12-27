@@ -470,47 +470,45 @@ extension LibraryViewModel {
         Task { @MainActor in
             guard let chosen = await promptForMountedDeviceRoot(profileName: asked.name, presentingFrom: host),
                   let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
-            guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Choose where it is") }
+            guard !isDeviceHeldStill(profileID) else { return showDeviceBusyAlert("Choose where it is") }
             guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else {
                 appAlert = .error(title: "CrateDigger cannot keep that folder",
                                   message: "Nothing was changed. Check that \(profile.name) is still connected and choose it again.")
                 return
             }
             _ = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: DeviceFileExecutor.systemVolumeUUID(chosen),
-                                      of: profile, presentingFrom: host)
+                                      of: profile, presentingFrom: host) { [self] in
+                guard isDeviceHeldStill(profileID) else { return true }
+                showDeviceBusyAlert("Choose where it is")
+                return false
+            }
         }
     }
 
     /// Asks first when the new place loses something. nil when the owner says
     /// no, or the device was removed meanwhile.
+    ///
+    /// `mayStill`: asked once the question is answered, as a Sync can begin
+    /// behind it. The Sync that asks itself says yes.
     @MainActor
     private func saveMountedRoot(_ chosen: URL, bookmark: Data, volumeUUID uuid: String?, of profile: ExternalDeviceProfile,
-                                 presentingFrom host: NSViewController) async -> ExternalDeviceProfile? {
+                                 presentingFrom host: NSViewController,
+                                 mayStill: () -> Bool = { true }) async -> ExternalDeviceProfile? {
         if let question = Self.newDiskQuestion(for: profile, volumeUUID: uuid) {
-            guard await confirmNewDisk(question, presentingFrom: host) else { return nil }
+            guard await confirmNewDisk(question, presentingFrom: host), mayStill() else { return nil }
         }
         return prefs.changeExternalDeviceProfile(profile.id) {
             $0.bind(bookmark: bookmark, path: chosen.path, volumeUUID: uuid)
         }
     }
 
-    /// Asked before a place is taken that forgets what was tried or the disk's
-    /// ID, here and in Preferences ▸ Devices. nil when neither is lost.
-    static func newDiskQuestion(for profile: ExternalDeviceProfile, volumeUUID: String?)
-        -> (title: String, message: String, key: String)? {
-        var losses: [String] = []
-        if profile.losesDiskID(ifVolume: volumeUUID) {
-            losses.append("This disk gives no ID, so CrateDigger will know \(profile.name) only by its name and can do less with it.")
-        }
-        if profile.forgetsTries(ifVolume: volumeUUID) {
-            losses.append("What you tried on the last one has to be tried again.")
-        }
-        guard !losses.isEmpty else { return nil }
-        return ("Use this disk for \(profile.name)?", losses.joined(separator: " "), "Use This Disk")
+    /// Asked here and in Preferences ▸ Devices.
+    static func newDiskQuestion(for profile: ExternalDeviceProfile, volumeUUID: String?) -> DeviceSetupChange.Question? {
+        DeviceSetupChange.anotherDisk(for: profile, volumeUUID: volumeUUID)
     }
 
     @MainActor
-    private func confirmNewDisk(_ question: (title: String, message: String, key: String),
+    private func confirmNewDisk(_ question: DeviceSetupChange.Question,
                                 presentingFrom host: NSViewController) async -> Bool {
         let alert = NSAlert()
         alert.messageText = question.title

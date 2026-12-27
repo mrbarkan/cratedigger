@@ -226,6 +226,8 @@ struct DeviceLinkKey: View {
     let title: String
     var icon: String?
     var isOn = true
+    /// Said in place of the title, where several keys have the same.
+    var spoken: String?
     let action: () -> Void
 
     var body: some View {
@@ -247,7 +249,7 @@ struct DeviceLinkKey: View {
         }
         .buttonStyle(.carbonHover)
         .disabled(!isOn)
-        .accessibilityLabel(title)
+        .accessibilityLabel(spoken ?? title)
     }
 }
 

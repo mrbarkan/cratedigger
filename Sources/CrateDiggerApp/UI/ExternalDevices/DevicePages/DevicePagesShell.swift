@@ -14,8 +14,9 @@ struct DevicePageContent: View {
         case .artwork: DeviceArtworkPage()
         case .firmware: FirmwarePage()
         case .settings: IPodSettingsPage()
-        // Browse is the browser itself; the others are not built yet.
-        case .browse, .setup: EmptyView()
+        case .setup: SetupPage()
+        // The browser itself.
+        case .browse: EmptyView()
         }
     }
 }

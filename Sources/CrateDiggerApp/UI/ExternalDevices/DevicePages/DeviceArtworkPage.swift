@@ -10,7 +10,9 @@ struct DeviceArtworkPage: View {
         if let values = pages.overview, let artwork = values.artwork {
             GeometryReader { room in
                 ArtworkPageContent(artwork: artwork, noun: values.profile.kind == .rockboxIPod ? "iPod" : "device",
-                                   room: room.size, press: pages.press)
+                                   room: room.size,
+                                   boundFor: pages.boundForSpot.flatMap { $0.profileID == values.profile.id ? $0.part : nil },
+                                   isUp: { pages.spotIsUp(profileID: values.profile.id) }, press: pages.press)
             }
             // What is opened belongs to one device.
             .id(values.profile.id)
@@ -22,6 +24,8 @@ private struct ArtworkPageContent: View {
     let artwork: ArtworkPageValues
     let noun: String
     let room: CGSize
+    let boundFor: DevicePageSpot.Part?
+    let isUp: () -> Void
     let press: (DevicePagePress) -> Void
 
     private static let messageHeight: CGFloat = 54
@@ -30,6 +34,10 @@ private struct ArtworkPageContent: View {
     private func pressPage(_ action: DevicePageAction) { press(.page(action)) }
 
     var body: some View {
+        ScrollViewReader { scroller in page.bringsUp(boundFor, in: scroller, isUp: isUp) }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             if let message = artwork.message {
                 DeviceMessageBoard(message: message, main: artwork.mainKey, press: pressPage)

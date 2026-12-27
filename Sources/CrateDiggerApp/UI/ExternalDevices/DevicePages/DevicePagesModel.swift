@@ -27,6 +27,7 @@ struct DeviceOverviewValues: Equatable {
     var music: MusicPageValues?
     var artwork: ArtworkPageValues?
     var settings: PlayerSettingsValues?
+    var setup: SetupPageValues?
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -83,6 +84,8 @@ enum DevicePagePress: Equatable {
     case tick(DeviceKeepChoices.Row, Bool)
     case bringPlaysBackOnSync(Bool)
     case artwork(ArtworkPageChange)
+    case setup(DeviceSetupChange)
+    case looksDailyForFirmware(Bool)
     /// The ticks came on screen, or the library changed under them.
     case readArtists
     /// Only an address from Core's catalogue or its guide.
@@ -94,6 +97,19 @@ struct DeviceSettingPlace: Equatable {
     let profileID: UUID
     /// `PlayerSettingsValues.Row.id`.
     let id: String
+}
+
+/// A part of a page of a saved device that something leads to.
+struct DevicePageSpot: Equatable {
+    enum Part: Hashable {
+        /// Where it is, on Setup.
+        case place
+        /// Its card, on Music or Artwork.
+        case firstTry(DeviceFirstTry)
+    }
+
+    let profileID: UUID
+    let part: Part
 }
 
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
@@ -128,6 +144,8 @@ final class DevicePagesModel: ObservableObject {
     @Published private(set) var boundForFirmwareTry: UUID?
     /// The row the iPod Settings page is bound for, until that has scrolled there.
     @Published private(set) var boundForSetting: DeviceSettingPlace?
+    /// What a page is bound for, until it has scrolled there.
+    @Published private(set) var boundForSpot: DevicePageSpot?
     /// How far the first try of the firmware is on each iPod.
     var openedTries = FirmwareTryOpened()
     /// By saved device: when the owner last asked for a look at new firmware.
@@ -147,6 +165,13 @@ final class DevicePagesModel: ObservableObject {
     /// By saved device: whose picture goes first, once that was worked out.
     var pictureArtists: [UUID: DevicePictureArtist] = [:]
     let musicLists = MusicListsModel()
+    /// By saved device: the albums the owner said to leave alone, once read.
+    var leftAlone: [UUID: Int] = [:]
+    /// By saved device: the disk Clear Now… found nothing on.
+    var foundNoMacFiles: [UUID: MountedDevice] = [:]
+    /// The name and the music folder on Setup while they are being typed. Not
+    /// the page's own, so that a text is saved when the page or the app goes.
+    let textFields: DeviceTextFields
 
     /// Something was noted, so what is shown may have changed.
     let noted = PassthroughSubject<Void, Never>()
@@ -157,8 +182,9 @@ final class DevicePagesModel: ObservableObject {
     /// Read once for each device chosen.
     private var lastSeen: (profileID: UUID, volumeUUID: String?, seen: DeviceLastSeen)?
 
-    init(lastSeenStore: DeviceLastSeenStore = DeviceLastSeenStore()) {
+    init(lastSeenStore: DeviceLastSeenStore = DeviceLastSeenStore(), prefs: PreferencesStore = .shared) {
         self.lastSeenStore = lastSeenStore
+        textFields = DeviceTextFields(prefs: prefs)
     }
 
     /// The keys of the device on screen.
@@ -176,6 +202,7 @@ final class DevicePagesModel: ObservableObject {
         // The try goes with the plug: it is not to scroll by itself later.
         if let values, !values.isConnected, values.profile.id == boundForFirmwareTry { boundForFirmwareTry = nil }
         if values != overview { overview = values }
+        textFields.show(values?.profile)
     }
 
     /// Nothing for a device that is away: its try is not on the page.
@@ -193,6 +220,14 @@ final class DevicePagesModel: ObservableObject {
 
     func settingIsUp(profileID: UUID) {
         if boundForSetting?.profileID == profileID { boundForSetting = nil }
+    }
+
+    func bringUp(_ part: DevicePageSpot.Part, profileID: UUID) {
+        boundForSpot = DevicePageSpot(profileID: profileID, part: part)
+    }
+
+    func spotIsUp(profileID: UUID) {
+        if boundForSpot?.profileID == profileID { boundForSpot = nil }
     }
 
     /// About the device on screen; with none, nothing changes.
@@ -242,12 +277,15 @@ final class DevicePagesModel: ObservableObject {
         openedTries.startOver(profileID: profileID)
         firmwareTryIsUp(profileID: profileID)
         settingIsUp(profileID: profileID)
+        spotIsUp(profileID: profileID)
         space[profileID] = nil
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil
         done[profileID] = nil
         pictureArtists[profileID] = nil
-        if overview?.profile.id == profileID { overview = nil }
+        leftAlone[profileID] = nil
+        foundNoMacFiles[profileID] = nil
+        if overview?.profile.id == profileID { show(nil) }
     }
 }
 

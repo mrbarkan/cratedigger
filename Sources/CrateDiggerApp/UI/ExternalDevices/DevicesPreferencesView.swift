@@ -594,6 +594,7 @@ struct DevicesPreferencesView: View {
     private func forgetLeftAlone(_ id: UUID) {
         DeviceLeftAloneStore().clear(profileID: id)
         leftAloneCount = 0
+        model?.devicePages.leftAlone[id] = nil
     }
 
     private func iconLabel(_ profile: ExternalDeviceProfile) -> String {

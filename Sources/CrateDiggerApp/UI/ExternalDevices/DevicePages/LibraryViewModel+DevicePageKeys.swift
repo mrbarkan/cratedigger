@@ -21,17 +21,18 @@ extension LibraryViewModel {
         let look = devicePages.doneLook
         Task { @MainActor in
             let journal = await Self.sharedJournal(for: profileID)
-            let (tried, lastPicture) = await Task.detached(priority: .utility) {
+            let (tried, lastPicture, hasCleared) = await Task.detached(priority: .utility) {
                 let records = journal.records
                 return (DeviceFirstTry.done(in: records, volumeUUID: device.volumeUUID),
-                        DeviceFirstTry.lastPicture(in: records, volumeUUID: device.volumeUUID))
+                        DeviceFirstTry.lastPicture(in: records, volumeUUID: device.volumeUUID),
+                        MacFilesCleared.wasDone(in: records, volumeUUID: device.volumeUUID))
             }.value
             // A job that began meanwhile has the device, and its end looks again.
             guard !isDeviceBusy, syncingQueueProfileID == nil else { return }
             let playersOwn = await playersOwnPlaylists(profileID: profileID)
             guard look == devicePages.doneLook, mountedDevice(forProfileID: profileID) == device else { return }
             devicePages.done[profileID] = DeviceDoneNow(device: device, tried: tried, lastPicture: lastPicture,
-                                                        playersOwn: playersOwn)
+                                                        playersOwn: playersOwn, hasClearedMacFiles: hasCleared)
             refreshDevicePages()
         }
     }
@@ -53,8 +54,10 @@ extension LibraryViewModel {
         case .passTry(let first): passTry(first, profileID: profileID)
         case .tryAgain(let first): prefs.changeExternalDeviceProfile(profileID) { $0.takeBack(first) }
         case .openSetup: openDevicePage(.setup, profileID: profileID)
-        // Keys of the Setup page, which is not built yet.
-        case .clearMacFiles, .convertAgain, .askAgainAboutAlbums, .remove: break
+        case .clearMacFiles: if let device = mountedDevice(forProfileID: profileID) { cleanUpMacFiles(device: device, scope: nil) }
+        case .convertAgain: convertQueueAgain(profileID: profileID)
+        case .askAgainAboutAlbums: askAgainAboutAlbums(profileID: profileID)
+        case .remove: askToRemoveDevice(profileID: profileID)
         case .openPictures: showArtistPictures(profileID: profileID)
         case .removeAddedPictures: askToRemoveAddedPictures(profileID: profileID)
         case .startTry(.picture): sendOnePicture(profileID: profileID)

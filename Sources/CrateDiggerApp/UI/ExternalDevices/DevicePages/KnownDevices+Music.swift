@@ -9,6 +9,8 @@ struct DeviceDoneNow: Equatable {
     /// Whose picture was sent last.
     var lastPicture: String?
     let playersOwn: [DevicePlaylistFile]
+    /// Clear Now… removed something on it.
+    var hasClearedMacFiles = false
 }
 
 extension KnownDevices {

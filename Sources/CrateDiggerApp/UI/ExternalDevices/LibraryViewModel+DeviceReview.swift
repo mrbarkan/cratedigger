@@ -154,5 +154,7 @@ extension LibraryViewModel {
     ) {
         DeviceKeepMemoryStore().release(sentByHand, comparedIn: review, profileID: profileID)
         DeviceLeftAloneStore().record(answers, kinds: review.differenceKinds, profileID: profileID)
+        // Read again for the Setup page.
+        devicePages.leftAlone[profileID] = nil
     }
 }

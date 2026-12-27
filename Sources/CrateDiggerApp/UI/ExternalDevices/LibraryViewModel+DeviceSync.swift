@@ -137,19 +137,27 @@ extension LibraryViewModel {
     @MainActor
     func restageWithCurrentSettings(trackIDs: Set<UUID>) {
         guard case .offlineDevice(let profileID) = currentSource else { return }
-        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Convert the tracks again") }
-        var entries = syncQueueStore.load(profileID: profileID)
-        var changed = false
-        for i in entries.indices where trackIDs.contains(entries[i].track.track.id) && entries[i].isStaged {
-            syncQueueStore.removeStagedFile(for: entries[i], profileID: profileID)
-            entries[i].isStaged = false
-            entries[i].sourceModifiedAt = .distantPast
-            changed = true
+        convertQueueAgain(profileID: profileID, only: trackIDs)
+    }
+
+    /// The same for the whole queue of a device, whichever source is shown.
+    func convertQueueAgain(profileID: UUID, only trackIDs: Set<UUID>? = nil) {
+        // A conversion marks what it made once it is through.
+        guard syncingQueueProfileID != profileID, !isConversionRunning, !isPreparingConversion,
+              deviceSyncProgress?.isRunning != true else { return showDeviceBusyAlert("Convert the songs again") }
+        let again = DeviceSyncQueuePlanner.madeAnew(syncQueueStore.load(profileID: profileID), only: trackIDs) {
+            FileManager.default.fileExists(atPath: $0.track.track.fileURL.path)
         }
-        guard changed else { return }
-        syncQueueStore.save(entries, profileID: profileID)
-        refreshSyncQueueCounts()
-        showOLEDNotice("RE-CONVERT QUEUED")
+        guard !again.thrownAway.isEmpty || again.kept > 0 else { return }
+        if !again.thrownAway.isEmpty {
+            // Before their files go: a queue that names one that is gone is worse than a file nobody needs.
+            syncQueueStore.save(again.entries, profileID: profileID)
+            again.thrownAway.forEach { syncQueueStore.removeStagedFile(for: $0, profileID: profileID) }
+            refreshSyncQueueCounts()
+        }
+        let converts = prefs.savedExternalDeviceProfiles.first { $0.id == profileID }?.transferSettings.mode != .copyOriginals
+        showOLEDNotice(DeviceSyncQueuePlanner.madeAnewNotice(count: again.thrownAway.count, kept: again.kept, converts: converts),
+                       seconds: 4)
     }
 
     /// True when any of these queued tracks carries staged (baked) bytes —
