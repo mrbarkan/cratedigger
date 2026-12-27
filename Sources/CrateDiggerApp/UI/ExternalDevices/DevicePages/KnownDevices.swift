@@ -43,7 +43,7 @@ struct KnownDevices {
     /// By saved device: the last import of plays.
     var lastImports: [UUID: MusicPageFacts.LastImport] = [:]
     var done: [UUID: DeviceDoneNow] = [:]
-    var foundRight = DeviceTriesFoundRight()
+    var unproven = DeviceTriesUnproven()
     /// Kept by `DevicePagesModel`.
     var pictureArtists: [UUID: DevicePictureArtist] = [:]
 

@@ -11,6 +11,26 @@ public struct DeviceKeepAddition: Equatable, Sendable {
     }
 }
 
+/// Ticked songs that are not on the device and that no Sync can send as things
+/// are now, by cause: each has another remedy (`DeviceKeepText.unsent`).
+public struct DeviceKeepUnsent: Equatable, Sendable {
+    public var missingOnMac = 0
+    public var copyProtected = 0
+    public var notInLibrary = 0
+    public var waiting = 0
+
+    public init() {}
+
+    public init(_ plan: DeviceKeepPlan) {
+        missingOnMac = plan.missingOnMac.count
+        copyProtected = plan.copyProtected.count
+        notInLibrary = plan.notInLibrary.count
+        waiting = plan.waiting.count
+    }
+
+    public var count: Int { missingOnMac + copyProtected + notInLibrary + waiting }
+}
+
 /// What pressing SYNC would do for one connected device, as far as it is known
 /// without writing or walking anything twice.
 public struct DeviceSyncWork: Equatable, Sendable {
@@ -25,6 +45,9 @@ public struct DeviceSyncWork: Equatable, Sendable {
     public var additions: [DeviceKeepAddition] = []
     /// `toRemove` by album.
     public var removals: [DeviceKeepAlbum] = []
+    /// Ticked, not on it, and in its queue already, so not in `toAdd`.
+    public var tickedInQueue = 0
+    public var unsent = DeviceKeepUnsent()
     /// Songs that would go too, and wait for the first try of a removal.
     public var heldBack = 0
     /// Plays in its log that were never imported.
@@ -34,6 +57,9 @@ public struct DeviceSyncWork: Equatable, Sendable {
     /// Something is ticked for it and its files have never been read, or are
     /// not the ones that were, so there is no telling yet: SYNC reads them first.
     public var isUnread = false
+    /// With `isUnread`: CrateDigger does not read this device by itself, so
+    /// only SYNC compares it.
+    public var isLeftToSync = false
     /// Nothing to copy or remove, but the ticks changed since the last sync.
     public var hasUnnotedTicks = false
     /// Why SYNC would remove nothing.
@@ -57,6 +83,8 @@ public struct DeviceSyncWork: Equatable, Sendable {
         let songs = Dictionary(asked.map { ($0, 1) }, uniquingKeysWith: +)
         additions = rules.sources.compactMap { source in songs[source].map { DeviceKeepAddition(source: source, songs: $0) } }
         removals = summary.removing
+        tickedInQueue = plan.inQueue
+        unsent = DeviceKeepUnsent(plan)
         heldBack = plan.heldBack
         hasUnnotedTicks = plan.changesMemory
         stops = plan.stops

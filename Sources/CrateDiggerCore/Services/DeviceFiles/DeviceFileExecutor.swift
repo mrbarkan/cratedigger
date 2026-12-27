@@ -170,6 +170,12 @@ public struct DeviceFileExecutor {
         return mountedOn == path
     }
 
+    /// Whether the volume mounted at `root` now is the one with `uuid`, or
+    /// any volume at all when that is not known. Read fresh; off the main actor.
+    public static func isVolume(_ uuid: String?, mountedAt root: URL) -> Bool {
+        isMountPoint(root) && (uuid == nil || systemVolumeUUID(root) == uuid)
+    }
+
     /// Applies `ops` in order. The outcomes are index-aligned with `ops`.
     /// `progress` gets (operations done, total) after each one.
     public func apply(_ ops: [DeviceFileOperation], sessionID: UUID,

@@ -18,6 +18,8 @@ public enum ArtworkPageSample: String, CaseIterable, Sendable {
     case byArtist = "by-artist"
     /// One was sent, and it showed up.
     case sent, passed
+    /// The pictures that are there are all the owner's.
+    case owners
     /// Notes of PodBox, and covers it has still to draw again.
     case notes
     case noPodBox = "no-podbox"
@@ -57,7 +59,8 @@ public enum ArtworkPageSample: String, CaseIterable, Sendable {
 
         var facts = ArtworkPageFacts(device: device, settings: settings, musicFolder: "Music")
         if [.sent, .passed].contains(self) { facts.tried = [.picture] }
-        if ![.off, .neverSeen].contains(self) { facts.firstArtist = "Nina Simone" }
+        if self == .owners { facts.unproven = [.picture] }
+        if ![.off, .owners, .neverSeen].contains(self) { facts.firstArtist = "Nina Simone" }
         return facts
     }
 

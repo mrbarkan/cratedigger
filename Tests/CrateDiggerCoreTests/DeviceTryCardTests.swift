@@ -16,8 +16,22 @@ final class DeviceTryCardTests: XCTestCase {
     }
 
     private func card(_ id: DeviceFirstTry, _ facts: DeviceOverviewFacts, tried: Set<DeviceFirstTry> = [],
-                      artist: String? = nil) -> DeviceTryCard {
-        DeviceTryCard(id, facts, tried: tried, artist: artist)
+                      unproven: Set<DeviceFirstTry> = [], artist: String? = nil) -> DeviceTryCard {
+        DeviceTryCard(id, facts, tried: tried, unproven: unproven, artist: artist)
+    }
+
+    /// What is there already is the owner's own.
+    func testWhatTheOwnerPutThereProvesNothing() {
+        for id in [DeviceFirstTry.picture, .playlists] {
+            let found = card(id, facts(), unproven: [id])
+            XCTAssertFalse(found.passed.isOn)
+            XCTAssertEqual(found.first?.isOn, true)
+            XCTAssertEqual(found.whyNot?.contains(id == .picture ? "your own" : "not written by CrateDigger"), true, found.whyNot ?? "")
+            let sent = card(id, facts(), tried: [id], unproven: [id])
+            XCTAssertTrue(sent.passed.isOn, "one of CrateDigger's went since")
+            XCTAssertNil(sent.whyNot)
+            XCTAssertEqual(card(id, facts(connected: false), unproven: [id]).whyNot, "Connect the iPod first.")
+        }
     }
 
     func testTheKeysAndTheirNames() {

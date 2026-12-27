@@ -39,12 +39,16 @@ public struct DeviceMusicListing: Equatable, Sendable {
     /// Lists what the catalog's own scan would read (`LibraryScanService`:
     /// nothing hidden) inside `musicFolder`. nil when any of it could not be
     /// listed, or `isCancelled` said to let go of the device; a music folder
-    /// that is not there yet holds nothing.
-    public static func read(musicFolder: URL, volumeRoot: URL, fileManager: FileManager = .default,
+    /// that is not there yet holds nothing. `isVolumeThere` is asked before
+    /// and after (`DeviceFileExecutor.isVolume`): the folder a volume was
+    /// mounted on can stay behind, and it is empty.
+    public static func read(musicFolder: URL, volumeRoot: URL, isVolumeThere: () -> Bool,
+                            fileManager: FileManager = .default,
                             isCancelled: () -> Bool = { false }) -> DeviceMusicListing? {
         var isFolder: ObjCBool = false
-        guard fileManager.fileExists(atPath: volumeRoot.path, isDirectory: &isFolder), isFolder.boolValue else { return nil }
-        guard fileManager.fileExists(atPath: musicFolder.path) else { return DeviceMusicListing(files: []) }
+        guard isVolumeThere(), fileManager.fileExists(atPath: volumeRoot.path, isDirectory: &isFolder), isFolder.boolValue
+        else { return nil }
+        guard fileManager.fileExists(atPath: musicFolder.path) else { return isVolumeThere() ? DeviceMusicListing(files: []) : nil }
 
         var failed = false
         guard let enumerator = fileManager.enumerator(at: musicFolder, includingPropertiesForKeys: nil,
@@ -62,11 +66,11 @@ public struct DeviceMusicListing: Equatable, Sendable {
             files.append(File(relativePath: path, size: isRegular ? Int64(info.st_size) : nil,
                               modified: Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))))
         }
-        return failed ? nil : DeviceMusicListing(files: files)
+        return failed || !isVolumeThere() ? nil : DeviceMusicListing(files: files)
     }
 
     /// By the spelling of the path alone; nil outside the volume.
-    static func relativePath(of url: URL, under volumeRoot: URL) -> String? {
+    public static func relativePath(of url: URL, under volumeRoot: URL) -> String? {
         let root = DevicePlayResolver.plainPath(volumeRoot)
         let prefix = root == "/" ? "/" : root + "/"
         let path = DevicePlayResolver.plainPath(url)

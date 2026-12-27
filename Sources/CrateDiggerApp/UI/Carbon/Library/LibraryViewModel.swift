@@ -2930,7 +2930,8 @@ final class LibraryViewModel: ObservableObject {
     /// fresh walk of the whole volume. The walk is the one browsing makes
     /// (same scanner, root and catalog key, progress on SCAN, a busy job), so
     /// browsing the device afterwards opens on it with no second walk. nil
-    /// when the walk was cancelled or the device went away during it.
+    /// when the walk was cancelled or the device was away before its end: the
+    /// folder it was mounted on can stay behind, and that one is empty.
     @MainActor
     func currentDeviceCatalog(for device: MountedDevice) async -> [LoadedTrack]? {
         let key = device.catalogKey
@@ -2957,6 +2958,7 @@ final class LibraryViewModel: ObservableObject {
         let token = catalogs.scanToken(key: key)
         scanGeneration += 1
         let generation = scanGeneration
+        let wasThere = await isMounted(device)
         scanProgress = ScanProgress(folderName: device.name, filesProbed: 0, totalCandidates: nil, isRunning: true)
         oledView = .scan
         let busyJob = beginBusyJob(.scan, on: .scan)
@@ -2968,9 +2970,8 @@ final class LibraryViewModel: ObservableObject {
         deviceScansRunning -= 1
         if scanGeneration == generation { scanProgress = .idle }
 
-        let stillMounted = mountedDevices.contains { $0.volumeURL.path == volumePath }
-            && FileManager.default.fileExists(atPath: volumePath)
-        guard !Task.isCancelled, stillMounted else {
+        let isStillThere = await isMounted(device)
+        guard !Task.isCancelled, wasThere, isStillThere else {
             endBusyJob(busyJob, Task.isCancelled ? .cancelled : .failed)
             AppLog.library.notice("Device scan before a transfer did not finish for \(device.name, privacy: .public)")
             return nil
@@ -2996,6 +2997,15 @@ final class LibraryViewModel: ObservableObject {
         }
         refreshDeviceKeep(readingDevices: true)
         return scanned
+    }
+
+    /// Whether `device` itself, and no other volume or empty folder, is at its
+    /// path right now. Asks the disk, off the main actor.
+    private func isMounted(_ device: MountedDevice) async -> Bool {
+        guard mountedDevices.contains(device) else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            DeviceFileExecutor.isVolume(device.volumeUUID, mountedAt: device.volumeURL)
+        }.value
     }
 
     /// What is already known of a mounted device, without walking it: the
@@ -3106,6 +3116,7 @@ final class LibraryViewModel: ObservableObject {
         scanTask = Task { [weak self] in
             guard let self else { return }
             self.deviceScansRunning += 1
+            let wasThere = await self.isMounted(device)
             let scanned = await self.scanner.scanFolder(
                 root,
                 onProgress: self.scanProgressReporter(
@@ -3116,6 +3127,13 @@ final class LibraryViewModel: ObservableObject {
             )
             self.deviceScansRunning -= 1
             if Task.isCancelled { return }
+            // What an empty folder left at its mount point holds is not what
+            // is on the device.
+            let isStillThere = await self.isMounted(device)
+            guard wasThere, isStillThere else {
+                if self.scanGeneration == generation { self.scanProgress = .idle }
+                return self.endBusyJob(busyJob, .failed)
+            }
             // Persist the catalog off-main so a big iPod doesn't hitch the UI,
             // unless a transfer patched it (or RESCAN or FIX ART dropped it)
             // since this walk began: the walk may predate those writes.

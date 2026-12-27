@@ -76,7 +76,7 @@ final class DeviceBarTests: XCTestCase {
         XCTAssertEqual(DeviceBar(ticked { $0.toAdd = 46; $0.toRemove = 12 }).headline, "46 songs to add, 12 to remove")
         XCTAssertEqual(DeviceBar(ticked { $0.toAdd = 1 }).headline, "1 song to add")
         XCTAssertEqual(DeviceBar(ticked { $0.toRemove = 2 }).headline, "2 songs to remove")
-        XCTAssertEqual(DeviceBar(ticked()).headline, "Nothing to sync")
+        XCTAssertEqual(DeviceBar(ticked()).headline, "No songs to sync", "playlists and pictures can still follow")
         XCTAssertEqual(DeviceBar(facts()).headline, "Nothing to sync")
         XCTAssertEqual(DeviceBar(ticked { $0.hasUnnotedTicks = true }).headline, "Ticks changed since the last sync")
     }

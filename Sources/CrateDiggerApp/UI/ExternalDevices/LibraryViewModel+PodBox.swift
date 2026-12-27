@@ -304,7 +304,7 @@ extension LibraryViewModel {
             appAlert = .error(title: "Nothing was cleaned up", message: "Cleaning up \(name(of: device)) is not allowed now.")
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clean up Mac files") }
         isCleaningDeviceFiles = true
         let scanJob = beginBusyJob(.scan, on: .devices)
         let volume = device.volumeURL
@@ -358,7 +358,7 @@ extension LibraryViewModel {
     private func removeMacFiles(_ plan: AppleDoubleSweepPlan, device: MountedDevice, profile: ExternalDeviceProfile) {
         // Its own busy state, not isDeviceTransferRunning: the Patch Bay's
         // Cancel key has nothing to stop here.
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clean up Mac files") }
         isCleaningDeviceFiles = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)

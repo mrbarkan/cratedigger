@@ -104,16 +104,41 @@ public struct DeviceNextSync: Equatable, Sendable {
         ].compactMap { $0 }
 
         if rules.isEmpty {
-            line = work.queued > 0 ? nil : "Nothing is ticked for this \(facts.noun), so Sync adds and removes nothing."
+            line = work.queued > 0 ? nil : "Nothing is ticked for this \(facts.noun), so Sync adds and removes no songs."
         } else if work.comparedRules != rules {
             line = "CrateDigger has not compared this \(facts.noun) with your ticks yet."
         } else if work.isUnread {
-            line = "CrateDigger has not read what is on this \(facts.noun) yet. Sync reads it first."
-        } else if !figures.isEmpty {
-            line = nil
+            line = Self.unread(facts)
         } else {
-            line = work.stops.isEmpty ? "Everything you ticked is on it. Sync has nothing to add or remove."
-                : "Sync has nothing to add."
+            let unsent = work.unsent.count
+            let lines = [
+                figures.isEmpty ? Self.noSongs(facts) : nil,
+                unsent > 0 ? "\(DevicePlayText.amount(unsent, "ticked song")) cannot be sent. The Music page says why." : nil,
+            ].compactMap { $0 }
+            line = lines.isEmpty ? nil : lines.joined(separator: " ")
         }
+    }
+
+    // MARK: - Said on the Music page too
+
+    /// Why there is no telling what the ticks would add or remove.
+    static func unread(_ facts: DeviceOverviewFacts) -> String {
+        facts.work.isLeftToSync
+            ? "CrateDigger leaves this \(facts.noun) alone until you press Sync, which compares it with your ticks first."
+            : "CrateDigger has not read what is on this \(facts.noun) yet. Sync reads it first."
+    }
+
+    /// The ticks were compared, and add and remove nothing. What a Sync still
+    /// writes is said as far as it is known.
+    static func noSongs(_ facts: DeviceOverviewFacts) -> String {
+        let work = facts.work
+        let ticks = work.tickedInQueue > 0 ? "The ticked songs still missing on it are among those you sent."
+            : work.unsent.count == 0 && work.stops.isEmpty ? "Every song you ticked is on it." : nil
+        let sync = work.queued > 0 ? "Sync copies only the songs you sent."
+            : work.stops.isEmpty ? "Sync has no songs to add or remove." : "Sync has no songs to add."
+        let extras = [facts.syncWritesPlaylists ? "your ticked playlists" : nil,
+                      facts.syncWritesPictures ? "the artist pictures" : nil].compactMap { $0 }
+        return [ticks, sync, extras.isEmpty ? nil : "It also brings \(extras.joined(separator: " and ")) up to date."]
+            .compactMap { $0 }.joined(separator: " ")
     }
 }

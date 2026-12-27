@@ -12,6 +12,7 @@ extension LibraryViewModel {
     struct DeviceKeepLook {
         let plan: DeviceKeepPlan
         let summary: DeviceKeepSummary
+        /// nil when the device's files could not be listed.
         fileprivate let listing: DeviceMusicListing?
 
         /// The catalog is not what is on the device, which could be listed.
@@ -58,14 +59,14 @@ extension LibraryViewModel {
     /// Compares each mounted device that has something ticked with the
     /// library, off the main actor. Reads the device's file list, once until
     /// something is written to it, and never walks it for tags: a device
-    /// CrateDigger does not know yet waits for SYNC. Writes nothing.
+    /// CrateDigger does not know yet waits for SYNC, as does one it does not
+    /// read by itself (`isLeftAloneForDiskMode`). Writes nothing.
     func refreshDeviceKeep(readingDevices: Bool = false) {
         deviceKeepGeneration += 1
         let generation = deviceKeepGeneration
         if readingDevices { deviceKeepListings = [:] }
         let ticked = mountedDevices.compactMap { device -> (device: MountedDevice, profile: ExternalDeviceProfile)? in
-            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty,
-                  !isLeftAloneForDiskMode(device) else { return nil }
+            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty else { return nil }
             return (device, profile)
         }
         guard !ticked.isEmpty else {
@@ -81,7 +82,11 @@ extension LibraryViewModel {
             var next: [UUID: DeviceSyncWork] = [:]
             for (device, profile) in ticked {
                 var work = DeviceSyncWork()
-                if let catalog = await knownDeviceCatalog(for: device) {
+                if isLeftAloneForDiskMode(device) {
+                    work.isUnread = true
+                    work.isLeftToSync = true
+                    work.comparedRules = profile.podBoxPreferences.keepRules
+                } else if let catalog = await knownDeviceCatalog(for: device) {
                     let look = await lookAtDevice(device, profile: profile, catalog: catalog,
                                                   listing: deviceKeepListings[device.id], quietIn: generation)
                     guard generation == deviceKeepGeneration else { return }
@@ -122,10 +127,10 @@ extension LibraryViewModel {
 
     /// Gathers what the planner needs and asks it. `listing` nil reads the
     /// device's file list now. `copied`: device keys of what the sync that is
-    /// ending copied for a tick. `quietIn`: the round of comparisons this look
+    /// ending copied for a tick, nil when none is ending. `quietIn`: the round of comparisons this look
     /// belongs to when it is the app's own and yields to Eject. Writes nothing.
     func lookAtDevice(_ device: MountedDevice, profile: ExternalDeviceProfile, catalog: [LoadedTrack],
-                      listing known: DeviceMusicListing? = nil, copied: Set<String> = [],
+                      listing known: DeviceMusicListing? = nil, copied: Set<String>? = nil,
                       quietIn generation: Int? = nil) async -> DeviceKeepLook {
         let preferences = profile.podBoxPreferences
         let rules = preferences.keepRules
@@ -140,7 +145,8 @@ extension LibraryViewModel {
                                                                          settings: input.settings), listing: nil)
         }
         input.rules = rules
-        input.copiedForTicks = copied
+        input.copiedForTicks = copied ?? []
+        input.endsSync = copied != nil
         input.settings = profile.transferSettings
         input.passedM15 = preferences.passedChecks.contains(DeviceKeepPlanner.m15Check)
         input.volumeUUID = isMatchedByUUID(device, profile) ? device.volumeUUID : nil
@@ -160,17 +166,16 @@ extension LibraryViewModel {
         let look = { @Sendable () -> DeviceKeepLook in
             var input = gathered
             input.tracks.merge(rules.artistTracks(in: input.library)) { list, _ in list }
-            input.listing = isStale ? nil : known ?? DeviceMusicListing.read(musicFolder: input.musicFolder, volumeRoot: input.volumeRoot,
-                                                             isCancelled: { Task.isCancelled })
+            input.listing = isStale ? nil : known ?? DeviceMusicListing.read(
+                musicFolder: input.musicFolder, volumeRoot: input.volumeRoot,
+                isVolumeThere: { DeviceFileExecutor.isVolume(device.volumeUUID, mountedAt: device.volumeURL) },
+                isCancelled: { Task.isCancelled })
             if let uuid = input.volumeUUID {
                 input.sent = journal.ownedAudioRecords(volumeUUID: uuid)
                 input.memory = DeviceKeepMemoryStore().read(profileID: profileID, volumeUUID: uuid)
             }
             var plan = DeviceKeepPlanner.plan(input)
-            // These go with the queue.
-            let queued = Set(input.queued.map { ListeningStore.key(for: $0.track.fileURL) })
-            plan.toAdd.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
-            plan.toCompare.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
+            plan.leaveToQueue(input.queued)
             let summary = DeviceKeepSummary(plan: plan, catalog: input.catalog, library: input.library, settings: input.settings)
             return DeviceKeepLook(plan: plan, summary: summary, listing: input.listing)
         }
@@ -191,9 +196,10 @@ extension LibraryViewModel {
     private func measureDeviceSpace(profileID: UUID) async -> DeviceSpaceUse? {
         guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, !isLeftAloneForDiskMode(device),
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
-        let volume = device.volumeURL
         let space = await quietDeviceRead {
-            DeviceSpaceUse.measure(volumeRoot: volume, catalog: catalog, isCancelled: { Task.isCancelled })
+            DeviceSpaceUse.measure(volumeRoot: device.volumeURL, catalog: catalog,
+                                   isVolumeThere: { DeviceFileExecutor.isVolume(device.volumeUUID, mountedAt: device.volumeURL) },
+                                   isCancelled: { Task.isCancelled })
         }
         // Another iPod may have come to its place meanwhile.
         if let space, mountedDevice(forProfileID: profileID) == device { noteSpace(space, profileID: profileID) }
@@ -260,6 +266,27 @@ extension LibraryViewModel {
         return result
     }
 
+    /// Before a SYNC's first copy: notes what it is about to copy for the
+    /// ticks, so that music it copied is still known to be CrateDigger's
+    /// should the device or the app go before the last step. `copies`: device
+    /// key to library path. `arrived`: what the look found of an earlier SYNC
+    /// that was cut off. When it cannot be noted the SYNC goes on, and the
+    /// last step says so if that fails too.
+    func noteWhatSyncCopies(_ copies: [String: String], arrived: [String: DeviceKeepMemory.Covered], sentIn session: UUID,
+                            device: MountedDevice, profile: ExternalDeviceProfile) async {
+        guard !copies.isEmpty || !arrived.isEmpty, isMatchedByUUID(device, profile), let uuid = device.volumeUUID else { return }
+        let profileID = profile.id
+        await Task.detached(priority: .userInitiated) {
+            guard DeviceFileExecutor.isVolume(uuid, mountedAt: device.volumeURL) else { return }
+            do {
+                try DeviceKeepMemoryStore().expect(copies, sentIn: session, arrived: arrived,
+                                                   profileID: profileID, volumeUUID: uuid)
+            } catch {
+                AppLog.library.error("What a sync is about to copy was not noted: \(error.localizedDescription, privacy: .public)")
+            }
+        }.value
+    }
+
     /// The last step of a SYNC: notes which files the ticks cover now, those
     /// it `copied` for them (device keys) included, from a new look at the
     /// device. Returns what went wrong, if anything did.
@@ -269,10 +296,14 @@ extension LibraryViewModel {
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == started.id }),
               !profile.podBoxPreferences.keepRules.isEmpty, isMatchedByUUID(device, profile), let uuid = device.volumeUUID,
               let catalog = await knownDeviceCatalog(for: device) else { return nil }
-        let plan = await lookAtDevice(device, profile: profile, catalog: catalog, copied: copied).plan
+        let look = await lookAtDevice(device, profile: profile, catalog: catalog, copied: copied)
+        let plan = look.plan
+        let gone = "\(profile.name) could not be read once more at the end. The next Sync notes what this one copied for your ticks."
+        guard look.listing != nil else { return copied.isEmpty ? nil : gone }
         guard plan.changesMemory else { return nil }
         let profileID = profile.id
         return await Task.detached(priority: .userInitiated) { () -> String? in
+            guard DeviceFileExecutor.isVolume(uuid, mountedAt: device.volumeURL) else { return copied.isEmpty ? nil : gone }
             do {
                 try DeviceKeepMemoryStore().save(plan.memory, profileID: profileID, volumeUUID: uuid)
                 return nil

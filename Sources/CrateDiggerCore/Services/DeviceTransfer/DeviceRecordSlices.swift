@@ -52,7 +52,7 @@ public struct DeviceRecordSlices: Sendable {
                 isRecordingSlice: true
             ))
             byPath[job.destinationURL.path] = job
-            let folder = job.destinationURL.deletingLastPathComponent().standardizedFileURL
+            let folder = DeviceTransferResolver.folder(of: job.destinationURL)
             if covers[folder] == nil { covers[folder] = slice }
         }
         self.copies = copies

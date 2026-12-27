@@ -304,7 +304,7 @@ final class DeviceKeepRemoverTests: XCTestCase {
             input.library = bloom + dream
             input.volumeUUID = volumeUUID
             input.catalog = try XCTUnwrap(writer.load(key: "ipod"))
-            input.listing = DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root)
+            input.listing = DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root, isVolumeThere: { true })
             input.sent = journal.ownedAudioRecords(volumeUUID: volumeUUID)
             input.memory = store.read(profileID: profile, volumeUUID: "TEST-VOLUME")
             return DeviceKeepPlanner.plan(input)
@@ -342,7 +342,7 @@ final class DeviceKeepRemoverTests: XCTestCase {
         try iPod.addAlbum(category: nil, artist: "A", folder: "B", tracks: ["1.mp3", "2.m4a"], appleDoubleTwins: true)
         try iPod.addFile("Music/notes.txt", Data("x".utf8))
         let music = iPod.root.appendingPathComponent("Music")
-        let listing = try XCTUnwrap(DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root))
+        let listing = try XCTUnwrap(DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root, isVolumeThere: { true }))
         XCTAssertTrue(listing.keys.isSuperset(of: ["music/a/b/1.mp3", "music/a/b/2.m4a"]))
         XCTAssertFalse(listing.keys.contains { $0.contains("._") || $0.hasSuffix(".jpg") || $0.hasSuffix(".txt") })
         XCTAssertEqual(listing.file(at: "music/a/b/1.mp3")?.size, 17)
@@ -352,20 +352,39 @@ final class DeviceKeepRemoverTests: XCTestCase {
         let folder = try iPod.addAlbum(category: nil, artist: "A", folder: "B", tracks: ["1.mp3"])
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
-        XCTAssertNil(DeviceMusicListing.read(musicFolder: iPod.root.appendingPathComponent("Music"), volumeRoot: iPod.root))
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: iPod.root.appendingPathComponent("Music"), volumeRoot: iPod.root,
+                                             isVolumeThere: { true }))
     }
 
     func testAStoppedReadingGivesNothing() throws {
         try iPod.addAlbum(category: nil, artist: "A", folder: "B", tracks: ["1.mp3"])
         let music = iPod.root.appendingPathComponent("Music")
-        XCTAssertNil(DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root, isCancelled: { true }))
-        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: [], isCancelled: { true }))
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: music, volumeRoot: iPod.root, isVolumeThere: { true }, isCancelled: { true }))
+        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: [], isVolumeThere: { true }, isCancelled: { true }))
     }
 
     func testNoMusicFolderIsEmptyAndNoVolumeIsNoListing() {
         let gone = mac.appendingPathComponent("gone")
-        XCTAssertNil(DeviceMusicListing.read(musicFolder: gone.appendingPathComponent("Music"), volumeRoot: gone))
-        XCTAssertEqual(DeviceMusicListing.read(musicFolder: mac.appendingPathComponent("Music"), volumeRoot: mac)?.keys, [])
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: gone.appendingPathComponent("Music"), volumeRoot: gone, isVolumeThere: { true }))
+        XCTAssertEqual(DeviceMusicListing.read(musicFolder: mac.appendingPathComponent("Music"), volumeRoot: mac,
+                                               isVolumeThere: { true })?.keys, [])
+    }
+
+    /// The folder a volume was mounted on can stay behind, empty.
+    func testAFolderWithoutItsVolumeIsNoEmptyDevice() throws {
+        let left = mac.appendingPathComponent("left")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        let music = left.appendingPathComponent("Music")
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: music, volumeRoot: left, isVolumeThere: { false }))
+        var answers = [true, false]
+        XCTAssertNil(DeviceMusicListing.read(musicFolder: music, volumeRoot: left, isVolumeThere: { answers.removeFirst() }),
+                     "it went while it was read")
+        XCTAssertFalse(DeviceFileExecutor.isVolume(nil, mountedAt: left))
+        XCTAssertFalse(DeviceFileExecutor.isVolume("TEST-VOLUME", mountedAt: left))
+        let start = URL(fileURLWithPath: "/")
+        XCTAssertTrue(DeviceFileExecutor.isVolume(nil, mountedAt: start))
+        XCTAssertTrue(DeviceFileExecutor.isVolume(DeviceFileExecutor.systemVolumeUUID(start), mountedAt: start))
+        XCTAssertFalse(DeviceFileExecutor.isVolume("ANOTHER", mountedAt: start))
     }
 
     // MARK: Space
@@ -386,7 +405,8 @@ final class DeviceKeepRemoverTests: XCTestCase {
         XCTAssertEqual(use.videos, 2, "the poster is none")
         XCTAssertEqual([use.music, use.spokenWord, use.video, use.other, use.free], [100, 200, 440, 260, 1000])
         XCTAssertEqual(use.total, 2000)
-        XCTAssertNotNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: catalog))
-        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: mac.appendingPathComponent("gone"), catalog: []))
+        XCTAssertNotNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: catalog, isVolumeThere: { true }))
+        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: iPod.root, catalog: catalog, isVolumeThere: { false }))
+        XCTAssertNil(DeviceSpaceUse.measure(volumeRoot: mac.appendingPathComponent("gone"), catalog: [], isVolumeThere: { true }))
     }
 }

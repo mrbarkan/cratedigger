@@ -113,6 +113,62 @@ final class DeviceKeepMemoryTests: XCTestCase {
         XCTAssertEqual(untouched.sources, [old.memoryKey: 12])
     }
 
+    // MARK: What a sync is about to copy
+
+    private func expect(_ copies: [String: String], arrived: [String: DeviceKeepMemory.Covered] = [:]) throws {
+        try store.expect(copies, sentIn: session, arrived: arrived, profileID: profile, volumeUUID: volume)
+    }
+
+    private func saved() throws -> DeviceKeepMemory {
+        guard case .memory(let memory) = read() else { throw CocoaError(.fileReadCorruptFile) }
+        return memory
+    }
+
+    func testWhatASyncIsAboutToCopyIsKeptBesideWhatIsCovered() throws {
+        try store.save(memory(["music/a.m4a": "/Lib/a.flac"]), profileID: profile, volumeUUID: volume)
+        try expect(["music/b.m4a": "/Lib/b.flac"])
+        XCTAssertEqual(try saved().covered.keys.sorted(), ["music/a.m4a"])
+        XCTAssertEqual(try saved().expected, ["music/b.m4a": .init(libraryPath: "/Lib/b.flac", sentIn: session)])
+    }
+
+    func testAFileWithoutThePartReadsAsBeforeAndOneThatNeedsNoneHasNone() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let old = #"{"memory":{"covered":{"music/a.m4a":{"libraryPath":"/Lib/a.flac","sentIn":"\#(session.uuidString)"}},"sources":{}},"version":1,"volumeUUID":"\#(volume)"}"#
+        try Data(old.utf8).write(to: file)
+        XCTAssertEqual(read(), .memory(memory(["music/a.m4a": "/Lib/a.flac"])))
+        store.repoint(["/Lib/a.flac": "/Lib/b.flac"])
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("expected"))
+    }
+
+    func testWhatIsExpectedFollowsAMoveAndIsLetGoWhenSentByHand() throws {
+        try expect(["music/a.m4a": "/Lib/a.flac", "music/b.m4a": "/Lib/b.flac", "music/c.m4a": "/Lib/c.flac"])
+        store.repoint(["/Lib/a.flac": "/New/a.flac"])
+        XCTAssertEqual(try saved().expected["music/a.m4a"]?.libraryPath, "/New/a.flac")
+        store.release(libraryPaths: ["/Lib/b.flac"], keys: ["music/c.m4a"], profileID: profile)
+        XCTAssertEqual(try saved().expected.keys.sorted(), ["music/a.m4a"])
+    }
+
+    /// The sync after one that was cut off: what had arrived is covered
+    /// before a new copy to the same name is expected, unless the owner has
+    /// sent it by hand since it was looked at.
+    func testWhatArrivedIsCoveredBeforeTheNextSyncStarts() throws {
+        try expect(["music/a.m4a": "/Lib/a.flac", "music/b.m4a": "/Lib/b.flac"])
+        let arrived = try saved().expected
+        store.release(libraryPaths: ["/Lib/b.flac"], keys: [], profileID: profile)
+        let next = UUID()
+        try store.expect(["music/a.m4a": "/Lib/a.flac"], sentIn: next, arrived: arrived, profileID: profile, volumeUUID: volume)
+        XCTAssertEqual(try saved().covered, ["music/a.m4a": .init(libraryPath: "/Lib/a.flac", sentIn: session)])
+        XCTAssertEqual(try saved().expected, ["music/a.m4a": .init(libraryPath: "/Lib/a.flac", sentIn: next)])
+    }
+
+    func testNothingIsExpectedOverANewerVersionsFile() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let newer = Data(#"{"version":2}"#.utf8)
+        try newer.write(to: file)
+        XCTAssertThrowsError(try expect(["music/a.m4a": "/Lib/a.flac"]))
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
     // MARK: Rules
 
     func testAnArtistIsWhoTheBrowserFilesTheAlbumUnder() {

@@ -60,11 +60,13 @@ final class ArtworkPageModelTests: XCTestCase {
         XCTAssertFalse(values(two).canPass(.removal))
     }
 
-    func testAPictureThatWasThereCountsForThatDisk() throws {
+    func testTheOwnersPictureProvesNothingOnThatDisk() throws {
         var (one, two, known) = twoIPods()
         known.done = [:]
-        known.foundRight.add(.picture, profileID: one.id, volumeUUID: "A")
-        XCTAssertEqual(try artwork(one, known).mainKey, .passTry(.picture))
+        known.unproven.note(.picture, true, profileID: one.id, volumeUUID: "A")
+        XCTAssertEqual(try artwork(one, known).mainKey, .startTry(.picture))
+        XCTAssertEqual(try artwork(one, known).firstTry?.whyNot?.contains("your own"), true)
+        XCTAssertEqual(try artwork(two, known).firstTry?.whyNot?.contains("your own"), false)
         XCTAssertEqual(try artwork(two, known).mainKey, .startTry(.picture))
         one.volumeUUID = nil
         two.volumeUUID = nil

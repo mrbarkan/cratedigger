@@ -98,8 +98,13 @@ public struct DeviceKeepPlan: Sendable {
     /// album went as it should (`DeviceKeepPlanner.m15Check`).
     public var heldBack = 0
     public var stops: [DeviceKeepRemovalStop] = []
+    /// Asked for and in the queue, with which they go (`leaveToQueue`).
+    public var inQueue = 0
     /// Files once covered that no tick wants now and that stay anyway, by path.
     public var kept: [String: DeviceKeepReason] = [:]
+    /// What an earlier sync copied for a tick before it was cut off, found on
+    /// the device now. `memory` has these among what is covered.
+    public var arrived: [String: DeviceKeepMemory.Covered] = [:]
     /// What to save once this plan's device has been brought in step. Plan
     /// again after the transfer, with the patched catalog, and save that
     /// plan's: a file is covered only once it is seen on the device.
@@ -107,6 +112,17 @@ public struct DeviceKeepPlan: Sendable {
     /// `memory` says something the saved one does not, so a sync has something
     /// to note even when it copies and removes nothing.
     public var changesMemory = false
+
+    /// Takes out what waits in the queue: it goes with that.
+    public mutating func leaveToQueue(_ queued: [LoadedTrack]) {
+        func key(_ track: LoadedTrack) -> String { ListeningStore.key(for: track.track.fileURL) }
+        let queued = Set(queued.map(key))
+        let asked = toAdd.count + waiting.count
+        toAdd.removeAll { queued.contains(key($0)) }
+        waiting.removeAll { queued.contains(key($0)) }
+        toCompare.removeAll { queued.contains(key($0)) }
+        inQueue += asked - toAdd.count - waiting.count
+    }
 
     /// What the owner confirmed and this newer plan still asks for: a file is
     /// deleted only when both agree.
@@ -159,6 +175,9 @@ public enum DeviceKeepPlanner {
         /// Device keys of the files a sync has just copied for a tick, for
         /// the plan made after it: only these become covered.
         public var copiedForTicks: Set<String> = []
+        /// The plan is the one a sync ends with: what it set out to copy and
+        /// is not on the device never came.
+        public var endsSync = false
         public var libraryFile: @Sendable (String) -> DeviceKeepLibraryFile = DeviceKeepLibraryFile.read
 
         public init(volumeRoot: URL, musicFolder: URL) {
@@ -180,6 +199,10 @@ public enum DeviceKeepPlanner {
 
         let library = Library(input)
         let device = Device(input)
+        plan.arrived = arrived(of: memory.expected, library, device)
+        memory.cover(plan.arrived)
+        if input.endsSync, input.listing != nil { memory.expected = [:] }
+        plan.memory.expected = memory.expected
         plan.wantedCount = library.wanted.count
         let comparison = Comparison(input, library, device)
         plan.notInLibrary = library.wanted.filter {
@@ -532,6 +555,17 @@ public enum DeviceKeepPlanner {
     }
 
     // MARK: - What to remember
+
+    /// Of what a sync set out to copy, the files that are on the device as
+    /// that very sync wrote them.
+    private static func arrived(of expected: [String: DeviceKeepMemory.Covered], _ library: Library,
+                                _ device: Device) -> [String: DeviceKeepMemory.Covered] {
+        expected.filter { key, file in
+            guard let record = device.sentFile(at: key)?.record else { return false }
+            return record.sessionID == file.sentIn && record.libraryPath == file.libraryPath
+                && library.byPath[file.libraryPath] != nil
+        }
+    }
 
     /// What the sync that just ran copied for a tick, as it is on the device
     /// now. Nothing else is ever covered: a file sent by hand is the owner's

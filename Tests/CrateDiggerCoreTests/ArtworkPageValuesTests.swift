@@ -19,6 +19,18 @@ final class ArtworkPageValuesTests: XCTestCase {
 
     private func values(_ facts: ArtworkPageFacts) -> Values { Values(facts) }
 
+    /// Removing them alone does not keep them off.
+    func testTheRemovalSaysWhenTheyComeBack() {
+        func message(_ pictures: ArtistPictureDestination, passed: Bool = true) -> String {
+            values(facts(pictures: pictures, passed: passed ? ["M5"] : [])).pictures?.removeQuestion.message ?? ""
+        }
+        let again = "The next Sync sends them again unless Where they go is Off."
+        XCTAssertTrue(message(.artworkFolder).contains(again), message(.artworkFolder))
+        XCTAssertTrue(message(.artistFolders).contains(again))
+        XCTAssertFalse(message(.off).contains("again"))
+        XCTAssertFalse(message(.artworkFolder, passed: false).contains("again"), "Sync sends none before the first try")
+    }
+
     private let byArtistAndAlbum = FolderTemplateConfig(preset: .custom, tokenOrder: [.albumArtist, .album], separators: [.slash])
 
     /// Each row as "folder depth name (note)".

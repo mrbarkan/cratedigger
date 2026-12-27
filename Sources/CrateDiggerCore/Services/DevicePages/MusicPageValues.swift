@@ -23,6 +23,8 @@ public struct MusicPageFacts: Equatable, Sendable {
     /// `DeviceFirstTry.done` of the disk that is connected now, with
     /// `DeviceTriesFoundRight.tries`.
     public var tried: Set<DeviceFirstTry> = []
+    /// `DeviceTriesUnproven.tries` of it.
+    public var unproven: Set<DeviceFirstTry> = []
     /// `DevicePlaylistPlanner.playersOwn`.
     public var madeOnIPod: [DevicePlaylistFile] = []
 
@@ -61,6 +63,8 @@ public struct MusicPageValues: Equatable, Sendable {
         let total: String?
         /// What waits for the first try of a removal.
         public let heldBack: String?
+        /// Why some of what is ticked does not come, each with what to do.
+        public let unsent: [String]
         /// Why nothing is removed, each with what to do.
         public let stops: [DevicePageMessage]
     }
@@ -132,7 +136,7 @@ public struct MusicPageValues: Equatable, Sendable {
         plays = device.hasPodBoxBoards ? Plays(facts, timeZone: timeZone) : nil
         playlists = device.hasPodBoxBoards ? Playlists(facts) : nil
         tries = (device.hasPodBoxBoards ? [.playlists, .removal] : [.removal]).map {
-            DeviceTryCard($0, device, tried: facts.tried)
+            DeviceTryCard($0, device, tried: facts.tried, unproven: facts.unproven)
         }
         notes = device.notes(on: .music)
         mainKey = Self.mainKey(message: message, nextSync: nextSync, plays: plays, newPlays: device.work.newPlays, tries: tries)
@@ -163,16 +167,17 @@ extension MusicPageValues.NextSync {
         heldBack = isCompared && work.heldBack > 0
             ? "\(work.heldBack.formatted()) more \(work.heldBack == 1 ? "song waits" : "songs wait") until you say below that removing works."
             : nil
+        unsent = isCompared ? DeviceKeepText.unsent(work.unsent, deviceName: device.deviceName) : []
         let totals = isCompared ? [
             work.toAdd > 0 ? "\(songs(work.toAdd)) to add, about \(DeviceSyncQueueSummary.byteLabel(work.bytesToAdd))." : nil,
             work.toRemove > 0 ? "\(songs(work.toRemove)) to remove, \(DeviceSyncQueueSummary.byteLabel(work.bytesToRemove))." : nil,
         ].compactMap { $0 } : []
         total = totals.isEmpty ? nil : totals.joined(separator: " ")
         stops = Self.stops(facts, compared: isCompared ? work.stops : [], isShown: isShown)
-        line = total == nil ? Self.line(facts, isShown: isShown, hasStops: !stops.isEmpty) : nil
+        line = total == nil ? Self.line(facts, isShown: isShown) : nil
     }
 
-    private static func line(_ facts: MusicPageFacts, isShown: Bool, hasStops: Bool) -> DevicePageMessage {
+    private static func line(_ facts: MusicPageFacts, isShown: Bool) -> DevicePageMessage {
         let device = facts.device, work = device.work, rules = device.preferences.keepRules, noun = device.noun
         func line(_ text: String, _ key: DevicePageKey? = nil) -> DevicePageMessage { DevicePageMessage(text: text, key: key) }
         guard isShown else {
@@ -181,14 +186,13 @@ extension MusicPageValues.NextSync {
                 : "Connect the \(noun) to see what the next Sync would do.")
         }
         if rules.isEmpty {
-            return line("Nothing is ticked, so Sync copies only what you sent and removes nothing. What it copied before stays. "
+            return line("Nothing is ticked, so Sync copies only the songs you sent and removes none. What it copied before stays. "
                 + "Once you tick something again, it offers to remove the rest.")
         }
         if work.comparedRules != rules { return line("CrateDigger is comparing this \(noun) with your ticks.") }
-        if work.isUnread { return line("CrateDigger has not read what is on this \(noun) yet. Sync reads it first.", rescan) }
-        if hasStops { return line("Sync has nothing to add.") }
-        return line("Everything you ticked is on it. "
-            + (work.queued > 0 ? "Sync copies only what you sent." : "Sync has nothing to add or remove."))
+        // A rescan would not have it compared here either.
+        if work.isUnread { return line(DeviceNextSync.unread(device), work.isLeftToSync ? nil : rescan) }
+        return line(DeviceNextSync.noSongs(device))
     }
 
     private static let rescan = DevicePageKey(title: "Rescan", action: .rescan, isOn: true)

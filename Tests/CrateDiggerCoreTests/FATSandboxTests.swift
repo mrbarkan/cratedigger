@@ -462,7 +462,7 @@ final class FATSandboxTests: XCTestCase {
         try door(session).copyAudio(from: source, to: track, libraryPath: source.path)
         XCTAssertTrue(try door(session).writeCover(Data("jpeg".utf8), to: run.appendingPathComponent("Music/A/B/cover.jpg")))
 
-        let listing = try XCTUnwrap(DeviceMusicListing.read(musicFolder: run.appendingPathComponent("Music"), volumeRoot: run))
+        let listing = try XCTUnwrap(DeviceMusicListing.read(musicFolder: run.appendingPathComponent("Music"), volumeRoot: run, isVolumeThere: { true }))
         let file = try XCTUnwrap(listing.file(at: DeviceWritePolicy.key(forRelativePath: "MUSIC/a/B/01 - DÉJÀ.m4a")))
         let removal = DeviceKeepRemoval(relativePath: file.relativePath, bytes: file.size ?? 0, libraryPaths: [source.path],
                                         sentIn: session, track: keepSong(track.path, "Déjà"))

@@ -20,7 +20,7 @@ public enum DeviceKeepSource: Hashable, Sendable {
     var memoryKey: String {
         switch self {
         case .list(let list):
-            return "\(list.kind.rawValue):\(list.name.precomposedStringWithCanonicalMapping.lowercased())"
+            return "\(list.kind.rawValue):\(KeptPlaylist.fold(list.name))"
         case .artist(let name):
             return "artist:\(DeviceAlbumIdentity.fold(name))"
         }

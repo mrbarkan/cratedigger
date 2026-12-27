@@ -30,6 +30,8 @@ extension LibraryViewModel {
         guard let (profile, device) = deviceForPictures(profileID: profileID) else { return }
         guard device == asked else { return notSent("Another \(profile.name) is connected now. Press Send One Picture again.") }
         oledView = .devices
+        // Held from here, or another job could start before the Task does.
+        isWritingDeviceExtras = true
         Task { @MainActor in
             let result = await writePressedPictures(device: device, profile: profile) {
                 ArtistPictureSession.operation(for: artist, in: $0.plan).map { [$0] } ?? []
@@ -53,11 +55,14 @@ extension LibraryViewModel {
         refreshDevicePages()
     }
 
-    /// One that is right already counts as sent.
+    /// One CrateDigger sent before can be looked at now. One of the owner's own
+    /// proves nothing, which the card says from then on.
     private func nothingSent(_ plan: ArtistPicturePlan, to device: MountedDevice, profileID: UUID) {
-        if plan.isAlreadyRight, let there = plan.alreadyHasPicture.first {
-            devicePages.foundRight.add(.picture, profileID: profileID, volumeUUID: device.volumeUUID)
+        devicePages.unproven.note(.picture, plan.isOwnersOnly, profileID: profileID, volumeUUID: device.volumeUUID)
+        if plan.refusal == nil, let there = plan.sent.first {
             nameFirstArtist(there, on: device, profileID: profileID)
+        } else {
+            refreshDevicePages()
         }
         let text = DeviceTryCard.nothingSent(plan, deviceName: name(of: device))
         appAlert = .info(title: text.title, message: text.message)
@@ -82,7 +87,7 @@ extension LibraryViewModel {
     }
 
     func askToRemoveAddedPictures(profileID: UUID) {
-        let question = ArtworkPageValues.Pictures.removeQuestion
+        guard let question = devicePages.overview?.artwork?.pictures?.removeQuestion else { return }
         appAlert = .actionable(title: question.title, message: question.message, actionTitle: question.key) { [weak self] in
             self?.removeArtistPicturesCrateDiggerAdded(profileID: profileID)
         }

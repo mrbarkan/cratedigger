@@ -31,17 +31,17 @@ public struct DeviceSpaceUse: Codable, Equatable, Sendable {
         other = max(0, capacity - free - music - spokenWord - videoBytes)
     }
 
-    /// nil when the volume does not say how big it is, is gone, or
-    /// `isCancelled` said to let go of it. Off the main actor: it asks the
+    /// nil when the volume does not say how big it is, `isVolumeThere` says it
+    /// is gone (asked before and after), or `isCancelled` said to let go of it. Off the main actor: it asks the
     /// size of every file in the catalog.
-    public static func measure(volumeRoot: URL, catalog: [LoadedTrack],
+    public static func measure(volumeRoot: URL, catalog: [LoadedTrack], isVolumeThere: () -> Bool,
                                isCancelled: () -> Bool = { false }) -> DeviceSpaceUse? {
         var root = URL(fileURLWithPath: volumeRoot.path, isDirectory: true)
         root.removeAllCachedResourceValues()
-        guard let capacity = (try? root.resourceValues(forKeys: [.volumeTotalCapacityKey]))?.volumeTotalCapacity,
+        guard isVolumeThere(), let capacity = (try? root.resourceValues(forKeys: [.volumeTotalCapacityKey]))?.volumeTotalCapacity,
               let free = root.volumeFreeBytes else { return nil }
         let measured = measuredFiles(volumeRoot: root, catalog: catalog, isCancelled: isCancelled)
-        guard !isCancelled() else { return nil }
+        guard !isCancelled(), isVolumeThere() else { return nil }
         return DeviceSpaceUse(files: measured.files, videoBytes: measured.videoBytes, videos: measured.videos,
                               capacity: Int64(capacity), free: free)
     }

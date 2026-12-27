@@ -44,45 +44,27 @@ final class DeviceFirstTryTests: XCTestCase {
         XCTAssertEqual(done(record(.created, "playlist", volume: nil), on: nil), [])
     }
 
-    func testATryThatFoundItRightCountsForThatDeviceAndDisk() {
+    func testWhatProvesNothingIsKeptForThatDeviceAndDisk() {
         let iPod = UUID()
-        var found = DeviceTriesFoundRight()
-        found.add(.playlists, profileID: iPod, volumeUUID: "DISK-A")
-        found.add(.picture, profileID: iPod, volumeUUID: "DISK-A")
-        found.add(.picture, profileID: iPod, volumeUUID: nil)
-        XCTAssertEqual(found.tries(profileID: iPod, volumeUUID: "DISK-A"), [.picture, .playlists])
-        XCTAssertEqual(found.tries(profileID: iPod, volumeUUID: "DISK-B"), [])
-        XCTAssertEqual(found.tries(profileID: iPod, volumeUUID: nil), [])
-        XCTAssertEqual(found.tries(profileID: UUID(), volumeUUID: "DISK-A"), [])
+        var unproven = DeviceTriesUnproven()
+        unproven.note(.playlists, true, profileID: iPod, volumeUUID: "DISK-A")
+        unproven.note(.picture, true, profileID: iPod, volumeUUID: "DISK-A")
+        unproven.note(.picture, true, profileID: iPod, volumeUUID: nil)
+        XCTAssertEqual(unproven.tries(profileID: iPod, volumeUUID: "DISK-A"), [.picture, .playlists])
+        XCTAssertEqual(unproven.tries(profileID: iPod, volumeUUID: "DISK-B"), [])
+        XCTAssertEqual(unproven.tries(profileID: iPod, volumeUUID: nil), [])
+        XCTAssertEqual(unproven.tries(profileID: UUID(), volumeUUID: "DISK-A"), [])
+        unproven.note(.picture, false, profileID: iPod, volumeUUID: "DISK-A")
+        XCTAssertEqual(unproven.tries(profileID: iPod, volumeUUID: "DISK-A"), [.playlists])
     }
 
-    func testAPlaylistThatIsThereAsItShouldBe() {
-        let list = KeptPlaylist(kind: .crate, name: "Jazz"), other = KeptPlaylist(kind: .playlist, name: "Jazz")
-        var plan = DevicePlaylistPlan()
-        XCTAssertTrue(plan.isAlreadyRight(for: [list]))
-        XCTAssertFalse(plan.isAlreadyRight(for: []))
-        plan.empty = [list]
-        XCTAssertFalse(plan.isAlreadyRight(for: [list]), "none of its songs are on the iPod")
-        XCTAssertTrue(plan.isAlreadyRight(for: [list, other]))
-        plan.notFound = [other]
-        XCTAssertFalse(plan.isAlreadyRight(for: [list, other]))
-
-        plan = DevicePlaylistPlan()
-        plan.operations = [.delete(relativePath: "Playlists/Old.m3u8", reason: .ownedByCrateDigger)]
-        XCTAssertTrue(plan.isAlreadyRight(for: [list]))
-        plan.operations.append(.write(relativePath: "Playlists/Jazz.m3u8", role: .playlist, contents: .data(Data())))
-        XCTAssertFalse(plan.isAlreadyRight(for: [list]))
-        plan = DevicePlaylistPlan()
-        plan.changedOnDevice = ["Playlists/Jazz.m3u8"]
-        XCTAssertFalse(plan.isAlreadyRight(for: [list]), "someone changed the one that is there")
-        plan = DevicePlaylistPlan()
-        plan.refusal = "No."
-        XCTAssertFalse(plan.isAlreadyRight(for: [list]))
-    }
-
-    private func pictures(_ operations: [DeviceFileOperation] = [], there: [String] = [], refusal: String? = nil) -> ArtistPicturePlan {
-        ArtistPicturePlan(operations: operations, alreadyHasPicture: there, noPictureYet: ["Nobody"], overBudget: [],
-                          unnameable: [], foreign: [], uncertain: [], reasons: [:], refusal: refusal)
+    private func pictures(_ operations: [DeviceFileOperation] = [], there: [String] = [], sent: [String] = [],
+                          waiting: [String] = ["Nobody"], unprepared: [String] = [], overBudget: [String] = [],
+                          unnameable: [String] = [], changed: [String] = [], uncertain: [String] = [],
+                          refusal: String? = nil) -> ArtistPicturePlan {
+        ArtistPicturePlan(operations: operations, alreadyHasPicture: there + sent, noPictureYet: waiting + unprepared,
+                          overBudget: overBudget, unnameable: unnameable, foreign: changed, uncertain: uncertain,
+                          reasons: [:], refusal: refusal, sent: sent, unprepared: unprepared)
     }
 
     private func picture(of name: String) -> DeviceFileOperation {
@@ -90,11 +72,12 @@ final class DeviceFirstTryTests: XCTestCase {
                subject: String(PodBoxArtName.key(name)))
     }
 
-    func testAPictureThatIsThere() {
-        XCTAssertTrue(pictures(there: ["Björk"]).isAlreadyRight)
-        XCTAssertFalse(pictures().isAlreadyRight, "there is none to look at")
-        XCTAssertFalse(pictures([picture(of: "Air")], there: ["Björk"]).isAlreadyRight)
-        XCTAssertFalse(pictures(there: ["Björk"], refusal: "No.").isAlreadyRight)
+    func testOnlyTheOwnersPicturesProveNothing() {
+        XCTAssertTrue(pictures(there: ["Björk"]).isOwnersOnly)
+        XCTAssertFalse(pictures(there: ["Björk"], sent: ["Air"]).isOwnersOnly)
+        XCTAssertFalse(pictures().isOwnersOnly, "there is none at all")
+        XCTAssertFalse(pictures([picture(of: "Air")], there: ["Björk"]).isOwnersOnly)
+        XCTAssertFalse(pictures(there: ["Björk"], refusal: "No.").isOwnersOnly)
     }
 
     /// The name in the question is that of the picture that is sent.
@@ -131,11 +114,28 @@ final class DeviceFirstTryTests: XCTestCase {
     }
 
     func testWhyNoPictureWasSent() {
-        let right = DeviceTryCard.nothingSent(pictures(there: ["Björk"]), deviceName: "IPOD")
+        let right = DeviceTryCard.nothingSent(pictures(there: ["Air"], sent: ["Björk"]), deviceName: "IPOD")
         XCTAssertEqual(right.title, "The picture is there already")
         XCTAssertTrue(right.message.contains("Björk") && right.message.contains("It Shows Up"), right.message)
-        let none = DeviceTryCard.nothingSent(pictures(), deviceName: "IPOD")
-        XCTAssertTrue(none.message.contains("Open Pictures"), none.message)
+        func why(_ plan: ArtistPicturePlan) -> String { DeviceTryCard.nothingSent(plan, deviceName: "IPOD").message }
+        XCTAssertEqual(why(pictures()), "CrateDigger has no picture yet for Nobody. Press Open Pictures… to find or choose one.")
+        XCTAssertEqual(why(pictures(waiting: ["A", "B", "C"])),
+                       "CrateDigger has no picture yet for A and 2 more. Press Open Pictures… to find or choose one.")
+        let owners = why(pictures(there: ["Björk"], waiting: []))
+        XCTAssertTrue(owners.contains("your own"), owners)
+        XCTAssertFalse(owners.contains("press It Shows Up"), owners)
+        let causes = [
+            why(pictures(waiting: [], unprepared: ["Air"])), why(pictures(waiting: [], overBudget: ["Air"])),
+            why(pictures(waiting: [], unnameable: ["Air"])), why(pictures(waiting: [], changed: ["Air"])),
+            why(pictures(waiting: [], uncertain: ["Air"])), why(pictures(waiting: ["Air"])),
+        ]
+        XCTAssertEqual(Set(causes).count, causes.count)
+        for cause in causes {
+            XCTAssertTrue(cause.contains("Air"), cause)
+            XCTAssertEqual(cause.contains("no picture yet"), cause == causes.last, cause)
+        }
+        XCTAssertEqual(why(pictures(waiting: ["B"], changed: ["A"])).components(separatedBy: "Open Pictures").count, 2,
+                       "each cause once")
         XCTAssertEqual(DeviceTryCard.nothingSent(pictures(refusal: "Rescan the device first."), deviceName: "IPOD").message,
                        "Rescan the device first.")
     }

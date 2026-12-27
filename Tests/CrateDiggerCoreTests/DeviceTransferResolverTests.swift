@@ -749,6 +749,41 @@ final class DeviceTransferResolverTests: XCTestCase {
                        "only folders something landed in")
     }
 
+    /// Foundation drops `/private` from a path once something is there, and
+    /// the copies themselves make the album folder.
+    func testAFolderMadeByTheCopiesStillGetsItsCover() throws {
+        let root = URL(fileURLWithPath: "/private/tmp/cd-cover-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Music"), withIntermediateDirectories: true)
+        var profile = copyProfile()
+        profile.transferSettings.writesFolderCoverArt = true
+        let review = resolver.review(sending: sent([1], art: 1400), catalog: [], profile: profile, mountedAt: root, leftAlone: [])
+        let plan = try resolver.resolve(review, decisions: [:], profile: profile, mountedAt: root)
+        let folder = try XCTUnwrap(plan.copies.first?.destinationURL.deletingLastPathComponent())
+        XCTAssertEqual(plan.coverFolders(after: plan.copies, hasCover: { _ in false }).count, 1)
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let covers = plan.coverFolders(after: plan.copies, hasCover: { _ in false })
+        XCTAssertEqual(covers.count, 1)
+        XCTAssertEqual(covers.keys.first?.path, DevicePlayResolver.plainPath(folder))
+    }
+
+    func testAPathReadsTheSameBeforeAndAfterItIsThere() throws {
+        let root = URL(fileURLWithPath: "/private/tmp/cd-key-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let song = root.appendingPathComponent("Music/A/iPod_Control/1.mp3")
+        let hidden = root.appendingPathComponent(".hidden/1.mp3")
+        let before = DeviceTransferResolver.key(song)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        XCTAssertTrue(DeviceTransferResolver.isMusic(song.deletingLastPathComponent(), in: root.appendingPathComponent("Music"),
+                                                     mountedAt: root))
+        XCTAssertFalse(DeviceTransferResolver.isMusic(song, in: root, mountedAt: root), "with the root there and the song not")
+        XCTAssertFalse(DeviceTransferResolver.isMusic(hidden, in: root, mountedAt: root))
+        try FileManager.default.createDirectory(at: song.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: song)
+        XCTAssertEqual(DeviceTransferResolver.key(song), before)
+    }
+
     // MARK: - Stored decisions (sync queue)
 
     func testStoredReplaceStillAppliesWhenDiffers() throws {

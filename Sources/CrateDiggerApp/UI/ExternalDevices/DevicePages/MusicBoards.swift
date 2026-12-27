@@ -46,6 +46,7 @@ struct MusicNextSyncBoard: View {
             }
         }
         if let line = next.line { message(line) }
+        ForEach(next.unsent, id: \.self) { DeviceNote($0) }
         if let heldBack = next.heldBack { DeviceNote(heldBack) }
         ForEach(next.stops, id: \.text, content: message)
     }

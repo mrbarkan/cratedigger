@@ -8,6 +8,7 @@ public struct ArtworkPageFacts: Equatable, Sendable {
     public var musicFolder: String
     /// As for `MusicPageFacts.tried`.
     public var tried: Set<DeviceFirstTry> = []
+    public var unproven: Set<DeviceFirstTry> = []
     /// Whose picture goes first, or went (`ArtistPictureSession.firstArtist`).
     /// nil until that was asked for.
     public var firstArtist: String?
@@ -57,11 +58,8 @@ public struct ArtworkPageValues: Equatable, Sendable {
             + "already shows a picture for never gets another."
         public static let openText = "See the picture of each artist, choose another, or keep one off the iPod."
         public static let yoursStay = "Your own pictures stay on the iPod."
-        public static let removeQuestion = (
-            title: "Remove artist pictures CrateDigger added?",
-            message: "Only pictures CrateDigger wrote and nobody has changed since are removed. "
-                + "A copy of each is kept on this Mac. Your own pictures stay.",
-            key: "Remove")
+        /// `remove` asks this first.
+        public let removeQuestion: DevicePageQuestion
     }
 
     /// As for `MusicPageValues.message`.
@@ -87,7 +85,7 @@ public struct ArtworkPageValues: Equatable, Sendable {
         example = ArtworkExampleRow.rows(facts)
         pictures = device.hasPodBoxBoards ? Pictures(device) : nil
         firstTry = device.hasPodBoxBoards
-            ? DeviceTryCard(.picture, device, tried: facts.tried, artist: facts.firstArtist) : nil
+            ? DeviceTryCard(.picture, device, tried: facts.tried, unproven: facts.unproven, artist: facts.firstArtist) : nil
         let start = firstTry.flatMap { $0.isPassed ? nil : $0.first }
         let mainKey = [message?.key, firstTry?.passed, start].compactMap { $0 }.first(where: \.isOn)?.action
         // While the try is what comes next, its steps say it.
@@ -171,6 +169,12 @@ extension ArtworkPageValues.Pictures {
         // It shows what the library has too, so not only while the iPod is here.
         open = DevicePageKey(title: "Open Pictures…", action: .openPictures, isOn: device.firmwareHoldLine == nil)
         whyNot = device.whyNotNow ?? device.whyBusy
+        removeQuestion = DevicePageQuestion(
+            title: "Remove artist pictures CrateDigger added?",
+            message: "Only pictures CrateDigger wrote and nobody has changed since are removed. "
+                + "A copy of each is kept on this Mac. Your own pictures stay."
+                + (device.syncWritesPictures ? " The next Sync sends them again unless Where they go is Off." : ""),
+            key: "Remove")
         remove = DevicePageKey(title: "Remove Those CrateDigger Added…", action: .removeAddedPictures, isOn: whyNot == nil)
     }
 }

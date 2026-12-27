@@ -11,8 +11,8 @@ extension LibraryViewModel {
         var lines: [String] = []
         var changed = false
         var failed = false
-        /// There was nothing to write, as a kept list is on the device as it should be.
-        var isAlreadyRight = false
+        /// `DevicePlaylistPlan.isOwnersOnly`.
+        var isOwnersOnly = false
         /// The session's ID, to find the copies it kept.
         var session = UUID()
     }
@@ -86,14 +86,16 @@ extension LibraryViewModel {
         }
         logSessionBackups(journal: journal, sessionID: session, what: "Playlists")
 
-        result.isAlreadyRight = plan.isAlreadyRight(for: kept)
+        result.isOwnersOnly = plan.isOwnersOnly
         result.changed = written + removed > 0
         result.failed = failed > 0
         result.lines = [DevicePlaylistText.summary(plan: plan, written: written, removed: removed, failed: failed)]
             .compactMap { $0 }
         if pressed {
             result.lines += DevicePlaylistText.notes(plan)
-            if heldBack > 0 {
+            if !passedM7, plan.isOwnersOnly {
+                result.lines.append(DevicePlaylistPlanner.ownersOnlyFooter)
+            } else if heldBack > 0 {
                 result.lines.append(DevicePlaylistPlanner.oneFirstFooter)
             } else if !passedM7, written > 0 {
                 result.lines.append(DevicePlaylistPlanner.checkItFooter)
@@ -109,7 +111,7 @@ extension LibraryViewModel {
             appAlert = .error(title: "No playlists were written", message: "Connect the iPod first.")
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Write playlists") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Write playlists") }
         isWritingDeviceExtras = true
         Task { @MainActor in
             // Scanned first when it never was; a scan has a busy job of its own.
@@ -121,9 +123,7 @@ extension LibraryViewModel {
                 : PlaylistWriteResult(lines: ["\(name(of: device)) could not be read. Check that it is still connected and try again."],
                                       failed: true)
             endBusyJob(job, result.failed && !result.changed ? .failed : .completed)
-            if result.isAlreadyRight {
-                devicePages.foundRight.add(.playlists, profileID: profileID, volumeUUID: device.volumeUUID)
-            }
+            devicePages.unproven.note(.playlists, result.isOwnersOnly, profileID: profileID, volumeUUID: device.volumeUUID)
             isWritingDeviceExtras = false
             // Shorter than what the pages notice of a job.
             lookAtWhatWasDone()
@@ -148,16 +148,19 @@ extension LibraryViewModel {
 
     /// Each kept list's tracks, in its order. A list that is gone, or whose
     /// file does not read, has no entry, which leaves its file on the device
-    /// as it is; it must never read as an empty list.
+    /// as it is; it must never read as an empty list. The entries are named as
+    /// ticked, which may differ from the list in letter case.
     func tracks(of kept: [KeptPlaylist]) async -> [KeptPlaylist: [LoadedTrack]] {
         var tracks: [KeptPlaylist: [LoadedTrack]] = [:]
         for list in kept {
             switch list.kind {
             case .playlist:
-                tracks[list] = playlists.first { $0.name == list.name }.map(resolvedTracks)
+                let name = list.match(among: playlists.map(\.name))
+                tracks[list] = playlists.first { $0.name == name }.map(resolvedTracks)
             case .crate:
-                guard let paths = readableCrateMembership(name: list.name) else { continue }
-                let found = loadCrateTracks(name: list.name)
+                let name = list.match(among: availableCrates) ?? list.name
+                guard let paths = readableCrateMembership(name: name) else { continue }
+                let found = loadCrateTracks(name: name)
                 if !found.isEmpty || paths.isEmpty { tracks[list] = found }
             case .smartCrate:
                 break
@@ -165,7 +168,10 @@ extension LibraryViewModel {
         }
         // Asked again now: a play or an edit may have moved tracks since the
         // sidebar last counted them.
-        let names = Set(kept.filter { $0.kind == .smartCrate }.map(\.name))
+        let allNames = smartCrates.map(\.name)
+        let ticked = kept.filter { $0.kind == .smartCrate }
+            .compactMap { tick in tick.match(among: allNames).map { (tick: tick, name: $0) } }
+        let names = Set(ticked.map(\.name))
         let crates = smartCrates.filter { names.contains($0.name) }
         guard !crates.isEmpty else { return tracks }
         let library = smartCratesModel.library
@@ -177,8 +183,8 @@ extension LibraryViewModel {
             var tracks = tracks
             let members = SmartCrateBatch.evaluate(crates, in: library, statsByPath: stats).memberships
             let byID = Dictionary(library.map { ($0.track.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for (name, membership) in members {
-                tracks[KeptPlaylist(kind: .smartCrate, name: name)] = membership.trackIDs.compactMap { byID[$0] }
+            for (tick, name) in ticked {
+                tracks[tick] = members[name]?.trackIDs.compactMap { byID[$0] }
             }
             return tracks
         }.value
@@ -187,11 +193,16 @@ extension LibraryViewModel {
     /// Called by every rename of a playlist or crate: the lists kept on each
     /// device follow it, so the next session moves the file.
     func keptPlaylistRenamed(_ kind: KeptPlaylist.Kind, from: String, to: String) {
+        let names = switch kind {
+        case .playlist: playlists.map(\.name)
+        case .crate: availableCrates
+        case .smartCrate: smartCrates.map(\.name)
+        }
         for profile in prefs.savedExternalDeviceProfiles {
             let kept = profile.podBoxPreferences.keptPlaylists
-            guard KeptPlaylist.renaming(kept, kind, from: from, to: to) != kept else { continue }
+            guard KeptPlaylist.renaming(kept, kind, from: from, to: to, among: names) != kept else { continue }
             prefs.changeExternalDeviceProfile(profile.id) {
-                $0.changePodBox { $0.keptPlaylists = KeptPlaylist.renaming($0.keptPlaylists, kind, from: from, to: to) }
+                $0.changePodBox { $0.keptPlaylists = KeptPlaylist.renaming($0.keptPlaylists, kind, from: from, to: to, among: names) }
             }
             DeviceKeepMemoryStore().follow(.list(KeptPlaylist(kind: kind, name: from)),
                                            renamedTo: .list(KeptPlaylist(kind: kind, name: to)), profileID: profile.id)
@@ -219,7 +230,7 @@ extension LibraryViewModel {
             appAlert = .error(title: "Nothing imported", message: "Connect the iPod first.")
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Import the playlist") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Import the playlist") }
         isReadingDevice = true
         Task { @MainActor in
             defer { isReadingDevice = false }

@@ -115,6 +115,10 @@ public struct ArtistPicturePlan: Sendable {
     /// Set when the planner refused to plan at all (a catalog that does not
     /// match the device); every artist is then in `uncertain`.
     public let refusal: String?
+    /// The iPod shows these a picture CrateDigger wrote on this disk, unchanged since.
+    public var sent: [String] = []
+    /// Of `noPictureYet`: there is a picture, and it could not be made ready.
+    public var unprepared: [String] = []
 }
 
 /// Plans artist pictures without ever hiding one the owner has.
@@ -240,14 +244,17 @@ public enum ArtistPicturePlanner {
                 guard isFor(record, path: path, name: name) else {
                     builder.hold(name, in: \.alreadyHasPicture,
                                  "the player already shows \(path), CrateDigger's picture for another artist")
+                    if record.volumeUUID != nil, sha256OnDevice(path) == recorded { builder.sent.append(name) }
                     continue
                 }
                 guard sha256OnDevice(path) == recorded else {
                     builder.hold(name, in: \.foreign, "\(path) was changed on the iPod after CrateDigger wrote it")
                     continue
                 }
+                // A record with no volume ID could be of another iPod.
+                if record.volumeUUID != nil { builder.sent.append(name) }
                 guard let bytes = pictures.bytes(artist) else {
-                    builder.hold(name, in: \.noPictureYet, "no picture has been found for this artist yet")
+                    builder.holdUnprepared(name)
                     continue
                 }
                 guard SHA256.hash(data: bytes).hexString != recorded else {
@@ -261,7 +268,7 @@ public enum ArtistPicturePlanner {
 
             case .none:
                 guard let bytes = pictures.bytes(artist) else {
-                    builder.hold(name, in: \.noPictureYet, "no picture has been found for this artist yet")
+                    builder.holdUnprepared(name)
                     continue
                 }
                 let peopleTarget = DeviceArtTree.peopleFolder + "/" + stem + ".jpg"
@@ -390,6 +397,8 @@ public enum ArtistPicturePlanner {
         var unnameable: [String] = []
         var foreign: [String] = []
         var uncertain: [String] = []
+        var sent: [String] = []
+        var unprepared: [String] = []
         var reasons: [String: String] = [:]
 
         mutating func hold(_ name: String, in list: WritableKeyPath<Builder, [String]>, _ reason: String) {
@@ -398,11 +407,17 @@ public enum ArtistPicturePlanner {
             heldIn[name] = list
         }
 
+        mutating func holdUnprepared(_ name: String) {
+            hold(name, in: \.noPictureYet, "its picture could not be prepared for the iPod")
+            unprepared.append(name)
+        }
+
         /// `name` is another spelling of `first`: it shares first's picture
         /// when one is written or already there, else first's reason.
         mutating func follow(_ name: String, _ first: String) {
             if let list = heldIn[first], list != \Builder.alreadyHasPicture {
                 hold(name, in: list, "same person as \(first): \(reasons[first] ?? "")")
+                if unprepared.contains(first) { unprepared.append(name) }
             } else {
                 hold(name, in: \.alreadyHasPicture, "shares one picture with \(first)")
             }
@@ -423,7 +438,8 @@ public enum ArtistPicturePlanner {
             ArtistPicturePlan(operations: writes.sorted { $0.relativePath < $1.relativePath },
                               alreadyHasPicture: alreadyHasPicture, noPictureYet: noPictureYet,
                               overBudget: overBudget, unnameable: unnameable, foreign: foreign,
-                              uncertain: uncertain, reasons: reasons, refusal: refusal)
+                              uncertain: uncertain, reasons: reasons, refusal: refusal,
+                              sent: sent, unprepared: unprepared)
         }
     }
 }
