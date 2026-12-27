@@ -70,13 +70,16 @@ final class MusicPageModelTests: XCTestCase {
         XCTAssertEqual(values.plays?.undo?.isOn, true)
     }
 
-    func testATryThatFoundItRightCountsForThatDisk() throws {
+    func testAListOfTheOwnersProvesNothingOnThatDisk() throws {
         var (one, two, known) = twoIPods()
-        known.foundRight.add(.playlists, profileID: one.id, volumeUUID: "A")
-        XCTAssertEqual(canPass(.playlists, try music(one, known)), true)
-        two.volumeUUID = "A"
         known.done = [:]
-        XCTAssertEqual(canPass(.playlists, try music(two, known)), false)
+        known.unproven.note(.playlists, true, profileID: one.id, volumeUUID: "A")
+        func whyNot(_ profile: ExternalDeviceProfile) throws -> String? {
+            try music(profile, known).tries.first { $0.id == .playlists }?.whyNot
+        }
+        XCTAssertEqual(canPass(.playlists, try music(one, known)), false)
+        XCTAssertEqual(try whyNot(one)?.contains("not written by CrateDigger"), true)
+        XCTAssertEqual(try whyNot(two)?.contains("not written by CrateDigger"), false)
     }
 
     func testTheLibraryAwayIsSaid() throws {

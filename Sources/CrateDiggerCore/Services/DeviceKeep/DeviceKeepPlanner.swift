@@ -98,6 +98,8 @@ public struct DeviceKeepPlan: Sendable {
     /// album went as it should (`DeviceKeepPlanner.m15Check`).
     public var heldBack = 0
     public var stops: [DeviceKeepRemovalStop] = []
+    /// Asked for and in the queue, with which they go (`leaveToQueue`).
+    public var inQueue = 0
     /// Files once covered that no tick wants now and that stay anyway, by path.
     public var kept: [String: DeviceKeepReason] = [:]
     /// What an earlier sync copied for a tick before it was cut off, found on
@@ -110,6 +112,17 @@ public struct DeviceKeepPlan: Sendable {
     /// `memory` says something the saved one does not, so a sync has something
     /// to note even when it copies and removes nothing.
     public var changesMemory = false
+
+    /// Takes out what waits in the queue: it goes with that.
+    public mutating func leaveToQueue(_ queued: [LoadedTrack]) {
+        func key(_ track: LoadedTrack) -> String { ListeningStore.key(for: track.track.fileURL) }
+        let queued = Set(queued.map(key))
+        let asked = toAdd.count + waiting.count
+        toAdd.removeAll { queued.contains(key($0)) }
+        waiting.removeAll { queued.contains(key($0)) }
+        toCompare.removeAll { queued.contains(key($0)) }
+        inQueue += asked - toAdd.count - waiting.count
+    }
 
     /// What the owner confirmed and this newer plan still asks for: a file is
     /// deleted only when both agree.

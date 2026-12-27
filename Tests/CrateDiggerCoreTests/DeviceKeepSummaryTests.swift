@@ -128,11 +128,49 @@ final class DeviceKeepSummaryTests: XCTestCase {
         plan.stops = [.libraryDisconnected]
         let notes = DeviceKeepText.notes(plan, deviceName: "IPOD")
         XCTAssertEqual(notes.count, 3)
-        XCTAssertTrue(notes[0].hasPrefix("2 ticked tracks could not be sent: the files are not on this Mac"))
-        XCTAssertTrue(notes[1].hasPrefix("1 ticked track could not be sent: copy-protected"))
+        XCTAssertTrue(notes[0].hasPrefix("2 ticked songs could not be sent: their files are not on this Mac."), notes[0])
+        XCTAssertTrue(notes[1].hasPrefix("1 ticked song could not be sent: it is copy protected"), notes[1])
         XCTAssertTrue(notes[2].hasPrefix("Nothing is removed from IPOD"))
         XCTAssertNil(DeviceKeepText.heldBackNote(0, deviceName: "IPOD", isIPod: true))
         XCTAssertTrue(DeviceKeepText.heldBackNote(4, deviceName: "IPOD", isIPod: true)?.contains("the other 4 tracks") == true)
+    }
+
+    /// What cannot be sent is counted, and what is in the queue already is not
+    /// said to be on the device.
+    func testWhatTheTicksAskForAndSyncDoesNotAdd() {
+        var plan = DeviceKeepPlan()
+        let bloom = album("Bloom", count: 3)
+        plan.toAdd = Array(bloom.prefix(2))
+        plan.toCompare = [bloom[2]]
+        plan.waiting = album("Teen Dream", count: 2)
+        plan.missingOnMac = album("Moon Safari", count: 4)
+        plan.copyProtected = album("Loveless", count: 1)
+        plan.notInLibrary = album("Heaven", count: 3)
+        plan.leaveToQueue([bloom[0], bloom[2], plan.waiting[0]])
+        XCTAssertEqual(plan.toAdd.map(\.track.fileURL), [bloom[1].track.fileURL])
+        XCTAssertEqual(plan.toCompare.count, 0)
+        XCTAssertEqual(plan.waiting.count, 1)
+        XCTAssertEqual(plan.inQueue, 2)
+
+        let work = DeviceSyncWork(plan, summary(), rules: DeviceKeepRules(artists: ["Air"]))
+        XCTAssertEqual(work.tickedInQueue, 2)
+        XCTAssertEqual(work.unsent, DeviceKeepUnsent(plan))
+        XCTAssertEqual(work.unsent.count, 9)
+        XCTAssertFalse(DeviceKeepText.preview(work, rules: DeviceKeepRules(artists: ["Air"]), deviceName: "IPOD")
+            .contains("Nothing ticked is missing"))
+
+        let lines = DeviceKeepText.unsent(work.unsent, deviceName: "IPOD")
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertEqual(Set(lines).count, 4)
+        XCTAssertTrue(lines.allSatisfy { $0.contains("cannot be sent: ") }, "\(lines)")
+        var one = DeviceKeepUnsent()
+        one.missingOnMac = 1
+        XCTAssertEqual(DeviceKeepText.unsent(one, deviceName: "IPOD"),
+                       ["1 ticked song cannot be sent: its file is not on this Mac. "
+                           + "Connect the drive that holds your music, or look for missing tracks in CLEANUP."])
+        plan.stops = [.catalogOutOfDate]
+        XCTAssertEqual(DeviceSyncWork(plan, summary(), rules: DeviceKeepRules(artists: ["Air"])).unsent.count, 0,
+                       "worked out against other files")
     }
 
     func testTheResultLine() {

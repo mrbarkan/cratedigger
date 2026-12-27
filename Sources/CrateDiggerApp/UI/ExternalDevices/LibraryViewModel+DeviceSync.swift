@@ -398,12 +398,12 @@ extension LibraryViewModel {
                 let closing = await finishSessionWithNothingSent(device: device, profile: profile)
                 let unnoted = await noteWhatTicksCover(device: device, profile: profile)
                 let base = queued.isEmpty
-                    ? "Nothing had to be copied to \(profile.name) or removed from it."
+                    ? "No songs had to be copied to \(profile.name) or removed from it."
                     : "\(profile.name) needs nothing from the queue: "
                         + DeviceTransferSummary.statusLine(for: plan, outcome: .init())
                         + ". Those tracks have left the queue."
                 appAlert = .info(
-                    title: "Nothing to sync",
+                    title: "No songs to sync",
                     message: Self.nothingWrittenMessage(base, closing: [plays].compactMap { $0 } + notes + closing
                                                             + [unnoted].compactMap { $0 })
                 )

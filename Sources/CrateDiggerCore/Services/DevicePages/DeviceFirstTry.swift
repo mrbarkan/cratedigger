@@ -50,9 +50,10 @@ public enum DeviceFirstTry: String, CaseIterable, Sendable {
     }
 }
 
-/// The tries that found nothing to do because it is already right, until the
-/// app quits. By device and disk, as `FirmwareTryOpened`.
-public struct DeviceTriesFoundRight: Equatable, Sendable {
+/// The tries that had nothing to do because all that is there already is the
+/// owner's own, until the app quits: it says nothing about what CrateDigger
+/// writes. By device and disk, as `FirmwareTryOpened`.
+public struct DeviceTriesUnproven: Equatable, Sendable {
     private struct Device: Hashable, Sendable {
         let profileID: UUID
         let volumeUUID: String
@@ -63,9 +64,10 @@ public struct DeviceTriesFoundRight: Equatable, Sendable {
     public init() {}
 
     /// Nothing for a disk with no ID.
-    public mutating func add(_ first: DeviceFirstTry, profileID: UUID, volumeUUID: String?) {
+    public mutating func note(_ first: DeviceFirstTry, _ isUnproven: Bool, profileID: UUID, volumeUUID: String?) {
         guard let volumeUUID else { return }
-        tries[Device(profileID: profileID, volumeUUID: volumeUUID), default: []].insert(first)
+        let device = Device(profileID: profileID, volumeUUID: volumeUUID)
+        if isUnproven { tries[device, default: []].insert(first) } else { tries[device]?.remove(first) }
     }
 
     public func tries(profileID: UUID, volumeUUID: String?) -> Set<DeviceFirstTry> {
@@ -74,18 +76,19 @@ public struct DeviceTriesFoundRight: Equatable, Sendable {
 }
 
 extension DevicePlaylistPlan {
-    /// Nothing is to be written, and a kept list is on the device as it should be.
-    public func isAlreadyRight(for kept: [KeptPlaylist]) -> Bool {
+    /// Nothing is to be written, and the kept lists that are on the device as
+    /// they should be are files CrateDigger did not write.
+    public var isOwnersOnly: Bool {
         let writesOne = operations.contains { if case .write = $0 { true } else { false } }
-        let there = kept.filter { !notFound.contains($0) && !empty.contains($0) }
-        // Which list a changed file is of is not known here.
-        return refusal == nil && !writesOne && there.count > changedOnDevice.count
+        return refusal == nil && !writesOne && !alreadyThere.isEmpty && sent.isEmpty
     }
 }
 
 extension ArtistPicturePlan {
-    /// Nothing is to be sent, and the iPod shows a picture for an artist.
-    public var isAlreadyRight: Bool { refusal == nil && operations.isEmpty && !alreadyHasPicture.isEmpty }
+    /// Nothing is to be sent, and no picture the iPod shows is one CrateDigger sent.
+    public var isOwnersOnly: Bool {
+        refusal == nil && operations.isEmpty && !alreadyHasPicture.isEmpty && sent.isEmpty
+    }
 }
 
 extension ExternalDeviceProfile {

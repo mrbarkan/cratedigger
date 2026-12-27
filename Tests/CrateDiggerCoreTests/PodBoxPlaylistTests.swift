@@ -159,6 +159,24 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         XCTAssertEqual(try text("Pl.m3u8"), FakeIPod.playlistLine)
     }
 
+    /// A list that is there in the very words CrateDigger would write proves
+    /// something only when CrateDigger wrote it.
+    func testAListWithTheSameWordsIsOnlyOursWhenTheJournalSaysSo() throws {
+        let kept = plan([road], [road: [zebra]])
+        XCTAssertFalse(kept.isOwnersOnly, "it is still to be written")
+        try iPod.addFile("Playlists/Road.m3u8", bom + Data(zebraLine.utf8))
+        let owners = plan([road], [road: [zebra]])
+        XCTAssertEqual(owners.operations.count, 0)
+        XCTAssertTrue(owners.isOwnersOnly)
+
+        try FileManager.default.removeItem(at: iPod.root.appendingPathComponent("Playlists/Road.m3u8"))
+        apply(kept)
+        let ours = plan([road], [road: [zebra]])
+        XCTAssertEqual(ours.operations.count, 0)
+        XCTAssertFalse(ours.isOwnersOnly)
+        XCTAssertFalse(plan([road], [road: [gone]]).isOwnersOnly, "none of its songs are on the iPod")
+    }
+
     func testTwoListsOfOneNameGetTwoFiles() {
         let crate = KeptPlaylist(kind: .crate, name: "Road")
         apply(plan([road, crate], [road: [zebra], crate: [norway]]))
@@ -212,6 +230,23 @@ final class DevicePlaylistPlannerTests: XCTestCase {
         XCTAssertEqual(kept, [KeptPlaylist(kind: .playlist, name: "Trip")])
         apply(plan(kept, [kept[0]: [zebra]]))
         XCTAssertEqual(playlists, ["Pl.m3u8", "Trip.m3u8"])
+    }
+
+    /// The list a tick stands for: spelled the same, else the same but for letter case.
+    func testATickFindsItsListWhateverTheCase() {
+        XCTAssertEqual(road.match(among: ["Pop", "Road"]), "Road")
+        XCTAssertEqual(road.match(among: ["ROAD", "Road"]), "Road", "its own spelling first")
+        XCTAssertEqual(road.match(among: ["ROAD", "road"]), "ROAD")
+        XCTAssertEqual(KeptPlaylist(kind: .crate, name: "CAFE\u{301}").match(among: ["Café"]), "Café")
+        XCTAssertNil(road.match(among: ["Roads"]))
+    }
+
+    func testARenameTakesATickOfAnotherCaseAlong() {
+        let tick = KeptPlaylist(kind: .playlist, name: "ROAD"), trip = KeptPlaylist(kind: .playlist, name: "Trip")
+        XCTAssertEqual(KeptPlaylist.renaming([tick], .playlist, from: "Road", to: "Trip", among: ["Pop", "Trip"]), [trip])
+        XCTAssertEqual(KeptPlaylist.renaming([tick], .playlist, from: "Road", to: "Trip", among: ["ROAD", "Trip"]), [tick],
+                       "there is a list of that very name")
+        XCTAssertEqual(KeptPlaylist.renaming([tick], .crate, from: "Road", to: "Trip", among: ["Trip"]), [tick])
     }
 
     func testAListWhoseNewFileCannotBeWrittenKeepsItsOldOne() {

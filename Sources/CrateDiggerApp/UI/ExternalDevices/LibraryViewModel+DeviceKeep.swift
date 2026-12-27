@@ -59,14 +59,14 @@ extension LibraryViewModel {
     /// Compares each mounted device that has something ticked with the
     /// library, off the main actor. Reads the device's file list, once until
     /// something is written to it, and never walks it for tags: a device
-    /// CrateDigger does not know yet waits for SYNC. Writes nothing.
+    /// CrateDigger does not know yet waits for SYNC, as does one it does not
+    /// read by itself (`isLeftAloneForDiskMode`). Writes nothing.
     func refreshDeviceKeep(readingDevices: Bool = false) {
         deviceKeepGeneration += 1
         let generation = deviceKeepGeneration
         if readingDevices { deviceKeepListings = [:] }
         let ticked = mountedDevices.compactMap { device -> (device: MountedDevice, profile: ExternalDeviceProfile)? in
-            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty,
-                  !isLeftAloneForDiskMode(device) else { return nil }
+            guard let profile = deviceProfile(for: device), !profile.podBoxPreferences.keepRules.isEmpty else { return nil }
             return (device, profile)
         }
         guard !ticked.isEmpty else {
@@ -82,7 +82,11 @@ extension LibraryViewModel {
             var next: [UUID: DeviceSyncWork] = [:]
             for (device, profile) in ticked {
                 var work = DeviceSyncWork()
-                if let catalog = await knownDeviceCatalog(for: device) {
+                if isLeftAloneForDiskMode(device) {
+                    work.isUnread = true
+                    work.isLeftToSync = true
+                    work.comparedRules = profile.podBoxPreferences.keepRules
+                } else if let catalog = await knownDeviceCatalog(for: device) {
                     let look = await lookAtDevice(device, profile: profile, catalog: catalog,
                                                   listing: deviceKeepListings[device.id], quietIn: generation)
                     guard generation == deviceKeepGeneration else { return }
@@ -171,10 +175,7 @@ extension LibraryViewModel {
                 input.memory = DeviceKeepMemoryStore().read(profileID: profileID, volumeUUID: uuid)
             }
             var plan = DeviceKeepPlanner.plan(input)
-            // These go with the queue.
-            let queued = Set(input.queued.map { ListeningStore.key(for: $0.track.fileURL) })
-            plan.toAdd.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
-            plan.toCompare.removeAll { queued.contains(ListeningStore.key(for: $0.track.fileURL)) }
+            plan.leaveToQueue(input.queued)
             let summary = DeviceKeepSummary(plan: plan, catalog: input.catalog, library: input.library, settings: input.settings)
             return DeviceKeepLook(plan: plan, summary: summary, listing: input.listing)
         }

@@ -15,9 +15,24 @@ public struct KeptPlaylist: Codable, Hashable, Sendable {
         self.name = name
     }
 
+    /// The one of `names`, the library's lists of its kind, that it stands for:
+    /// the one spelled the same, else one that differs only in letter case.
+    public func match(among names: [String]) -> String? {
+        names.first { $0 == name } ?? names.first { Self.fold($0) == Self.fold(name) }
+    }
+
+    /// Two names that are the same list. The disk holds one crate file for both.
+    static func fold(_ name: String) -> String { name.precomposedStringWithCanonicalMapping.lowercased() }
+
     /// `list` after the library renamed one of its lists. Without this the
     /// old name is no longer found and its file stays on the device as it is.
-    public static func renaming(_ list: [KeptPlaylist], _ kind: Kind, from: String, to: String) -> [KeptPlaylist] {
-        list.map { $0.kind == kind && $0.name == from ? KeptPlaylist(kind: kind, name: to) : $0 }
+    /// `names`: the library's lists of that kind, before or after the rename.
+    public static func renaming(_ list: [KeptPlaylist], _ kind: Kind, from: String, to: String,
+                                among names: [String] = []) -> [KeptPlaylist] {
+        list.map { tick in
+            // It may be spelled in another case, and stands for this list only
+            // when no other is closer to it.
+            tick.kind == kind && tick.match(among: names + [from]) == from ? KeptPlaylist(kind: kind, name: to) : tick
+        }
     }
 }

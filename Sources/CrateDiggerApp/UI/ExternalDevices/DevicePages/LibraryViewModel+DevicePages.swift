@@ -187,7 +187,7 @@ extension LibraryViewModel {
         known.lastImports = devicePlays.compactMapValues(\.lastImport)
             .mapValues { .init(date: $0.date, plays: $0.plays, skips: $0.skips) }
         known.done = devicePages.done
-        known.foundRight = devicePages.foundRight
+        known.unproven = devicePages.unproven
         known.pictureArtists = devicePages.pictureArtists
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)

@@ -152,13 +152,19 @@ final class DeviceGlanceTests: XCTestCase {
 
     func testWhyThereIsNoTellingYet() {
         func line(_ facts: DeviceOverviewFacts) -> String? { DeviceNextSync(facts)?.line }
-        XCTAssertEqual(line(facts()), "Nothing is ticked for this iPod, so Sync adds and removes nothing.")
-        XCTAssertEqual(line(work()), "Everything you ticked is on it. Sync has nothing to add or remove.")
+        XCTAssertEqual(line(facts()), "Nothing is ticked for this iPod, so Sync adds and removes no songs.")
+        XCTAssertEqual(line(work()), "Every song you ticked is on it. Sync has no songs to add or remove.")
         XCTAssertEqual(line(work { $0.comparedRules = nil }), "CrateDigger has not compared this iPod with your ticks yet.")
         XCTAssertEqual(line(work { $0.isUnread = true }),
                        "CrateDigger has not read what is on this iPod yet. Sync reads it first.")
         // With a reason nothing is removed, everything is not said to be fine.
-        XCTAssertEqual(line(work { $0.stops = [.libraryDisconnected] }), "Sync has nothing to add.")
+        XCTAssertEqual(line(work { $0.stops = [.libraryDisconnected] }), "Sync has no songs to add.")
+        XCTAssertEqual(line(work { $0.isUnread = true; $0.isLeftToSync = true }),
+                       "CrateDigger leaves this iPod alone until you press Sync, which compares it with your ticks first.")
+        XCTAssertEqual(line(work { $0.unsent.missingOnMac = 1 }),
+                       "Sync has no songs to add or remove. 1 ticked song cannot be sent. The Music page says why.")
+        XCTAssertEqual(line(work { $0.unsent.missingOnMac = 2; $0.toAdd = 1 }),
+                       "2 ticked songs cannot be sent. The Music page says why.", "beside what can")
     }
 
     /// What was sent by hand goes whatever the ticks do.

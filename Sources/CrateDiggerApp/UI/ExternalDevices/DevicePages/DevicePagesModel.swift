@@ -131,8 +131,8 @@ final class DevicePagesModel: ObservableObject {
     var done: [UUID: DeviceDoneNow] = [:]
     /// Only the last look counts.
     var doneLook = 0
-    /// The tries that had nothing to do, as it was right already.
-    var foundRight = DeviceTriesFoundRight()
+    /// The tries that found only what the owner put there.
+    var unproven = DeviceTriesUnproven()
     /// By saved device: whose picture goes first, once that was worked out.
     var pictureArtists: [UUID: DevicePictureArtist] = [:]
     let musicLists = MusicListsModel()

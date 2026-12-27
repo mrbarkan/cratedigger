@@ -16,6 +16,10 @@ public struct DevicePlaylistPlan: Sendable {
     public var notFound: [KeptPlaylist] = []
     /// Not one track on the device (or no usable name): nothing written.
     public var empty: [KeptPlaylist] = []
+    /// On the device as they should be, whoever wrote the file.
+    public var alreadyThere: [KeptPlaylist] = []
+    /// Of those, the ones whose file CrateDigger wrote on this disk.
+    public var sent: [KeptPlaylist] = []
     /// Files CrateDigger wrote that have changed since, so are left alone.
     public var changedOnDevice: [String] = []
     /// Entries past what the player loads of one playlist.
@@ -39,6 +43,9 @@ public enum DevicePlaylistPlanner {
 
     public static let oneFirstFooter = "Writing one playlist first. Play it on the iPod, "
         + "then press It Plays on its Music page to write the rest."
+    /// A list that is there already, word for word, and not CrateDigger's.
+    public static let ownersOnlyFooter = "The list on this iPod was not written by CrateDigger, so it says nothing about "
+        + "the ones it writes. Tick another list, then write that one."
     public static let checkItFooter = "Play it on the iPod, then press It Plays on its Music page, "
         + "so transfers keep your playlists up to date too."
 
@@ -204,6 +211,9 @@ public enum DevicePlaylistPlanner {
                 plan.operations.append(.write(relativePath: path(name), role: .playlist, contents: .data(data),
                                               subject: subject(list)))
                 writes.append((list, path(name), PodBoxPlaylistReader.paths(in: data)))
+            } else {
+                plan.alreadyThere.append(list)
+                if ours[key(path(name))]?.record.volumeUUID != nil { plan.sent.append(list) }
             }
             if found.count > entryLimit(firmware) { plan.overLimit[list] = found.count - entryLimit(firmware) }
         }

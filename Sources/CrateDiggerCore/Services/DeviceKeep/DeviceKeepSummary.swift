@@ -201,29 +201,30 @@ public enum DeviceKeepText {
             + "Music page to let a sync remove the other \(DevicePlayText.amount(heldBack, "track")) too."
     }
 
-    /// What a sync says about ticked tracks it could not send, and about why
+    /// What a sync says about ticked songs it could not send, and about why
     /// it removed nothing.
     public static func notes(_ plan: DeviceKeepPlan, deviceName: String) -> [String] {
-        var notes: [String] = []
-        if !plan.missingOnMac.isEmpty {
-            notes.append("\(DevicePlayText.amount(plan.missingOnMac.count, "ticked track")) could not be sent: "
-                + "the \(plan.missingOnMac.count == 1 ? "file is" : "files are") not on this Mac now. "
-                + "Connect the drive that holds your music, or look in CLEANUP for missing tracks.")
+        unsent(DeviceKeepUnsent(plan), deviceName: deviceName, "could not")
+            + plan.stops.map { message($0, deviceName: deviceName) }
+    }
+
+    /// Why some of what is ticked does not come, one sentence for each cause.
+    /// `verb`: "could not" once a sync is over.
+    public static func unsent(_ unsent: DeviceKeepUnsent, deviceName: String, _ verb: String = "cannot") -> [String] {
+        func line(_ count: Int, _ what: String, one: String, many: String, _ remedy: String) -> String? {
+            count == 0 ? nil : "\(DevicePlayText.amount(count, what)) \(verb) be sent: \(count == 1 ? one : many)\(remedy)"
         }
-        if !plan.copyProtected.isEmpty {
-            notes.append("\(DevicePlayText.amount(plan.copyProtected.count, "ticked track")) could not be sent: "
-                + "copy-protected files play only in Apple’s own apps.")
-        }
-        if !plan.notInLibrary.isEmpty {
-            notes.append("\(DevicePlayText.amount(plan.notInLibrary.count, "track")) in a ticked playlist could not be sent: "
-                + "\(plan.notInLibrary.count == 1 ? "it is" : "they are") not in your library. Add the music to a crate, then sync again.")
-        }
-        if !plan.waiting.isEmpty {
-            notes.append("\(DevicePlayText.amount(plan.waiting.count, "ticked track")) could not be sent: "
-                + "\(deviceName) holds another release of the album, and not every ticked track of it is on this Mac to take its place. "
-                + "Find the missing files in CLEANUP, or untick the album, then sync again.")
-        }
-        return notes + plan.stops.map { message($0, deviceName: deviceName) }
+        return [
+            line(unsent.missingOnMac, "ticked song", one: "its file is", many: "their files are",
+                 " not on this Mac. Connect the drive that holds your music, or look for missing tracks in CLEANUP."),
+            line(unsent.copyProtected, "ticked song", one: "it is", many: "they are",
+                 " copy protected and can be played only in Apple’s own apps."),
+            line(unsent.notInLibrary, "song", one: "it is", many: "they are",
+                 " in a ticked playlist and not in your library. Add the music to a crate, then sync again."),
+            line(unsent.waiting, "ticked song", one: "", many: "",
+                 "\(deviceName) holds another release of the album, and not every ticked song of it is on this Mac to take its place. "
+                     + "Find the missing files in CLEANUP, or untick the album, then sync again."),
+        ].compactMap { $0 }
     }
 
     /// When the owner chose Sync Without Removing.
@@ -278,7 +279,9 @@ public enum DeviceKeepText {
             parts.append("offer to remove \(DevicePlayText.amount(work.toRemove, "track")) (\(DeviceSyncQueueSummary.byteLabel(work.bytesToRemove)))")
         }
         let what = !parts.isEmpty ? "SYNC would \(parts.joined(separator: " and "))."
+            : work.unsent.count + work.tickedInQueue > 0 ? "SYNC would add and remove nothing for the ticks."
             : work.stops.isEmpty ? "Nothing ticked is missing, and nothing would be removed." : "Nothing ticked is missing."
-        return ([what] + work.stops.map { message($0, deviceName: deviceName) }).joined(separator: " ")
+        return ([what] + unsent(work.unsent, deviceName: deviceName) + work.stops.map { message($0, deviceName: deviceName) })
+            .joined(separator: " ")
     }
 }

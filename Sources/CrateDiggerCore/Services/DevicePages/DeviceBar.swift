@@ -140,7 +140,8 @@ public struct DeviceBar: Equatable, Sendable {
         if work.bringsPlaysBack, work.newPlays > 0 {
             parts.append("\(DevicePlayText.amount(work.newPlays, "new play")) to import")
         }
-        guard !parts.isEmpty else { return "Nothing to sync" }
+        // With something ticked, playlists and pictures can still follow.
+        guard !parts.isEmpty else { return rules.isEmpty ? "Nothing to sync" : "No songs to sync" }
         return sentence(parts.joined(separator: ", "))
     }
 

@@ -103,21 +103,61 @@ final class MusicPageValuesTests: XCTestCase {
             change(&facts)
             return values(facts).nextSync.line
         }
-        XCTAssertEqual(line { _ in }?.text, "Everything you ticked is on it. Sync has nothing to add or remove.")
-        XCTAssertEqual(line { $0.device.work.queued = 3 }?.text, "Everything you ticked is on it. Sync copies only what you sent.")
-        XCTAssertEqual(line { $0.device.work.stops = [.libraryDisconnected] }?.text, "Sync has nothing to add.")
+        XCTAssertEqual(line { _ in }?.text, "Every song you ticked is on it. Sync has no songs to add or remove.")
+        XCTAssertEqual(line { $0.device.work.queued = 3 }?.text, "Every song you ticked is on it. Sync copies only the songs you sent.")
+        XCTAssertEqual(line { $0.device.work.queued = 3; $0.device.work.tickedInQueue = 2 }?.text,
+                       "The ticked songs still missing on it are among those you sent. Sync copies only the songs you sent.")
+        XCTAssertEqual(line { $0.device.work.stops = [.libraryDisconnected] }?.text, "Sync has no songs to add.")
+        XCTAssertEqual(line { $0.device.work.stops = [.libraryDisconnected]; $0.device.work.queued = 3 }?.text,
+                       "Sync copies only the songs you sent.")
+        XCTAssertEqual(line { $0.device.work.isUnread = true; $0.device.work.isLeftToSync = true },
+                       DevicePageMessage(text: "CrateDigger leaves this iPod alone until you press Sync, which compares it with your ticks first.",
+                                         key: nil))
         XCTAssertEqual(line { $0.device.work.comparedRules = nil }?.text,
                        "CrateDigger is comparing this iPod with your ticks.")
         let unread = line { $0.device.work.isUnread = true }
         XCTAssertEqual(unread?.text, "CrateDigger has not read what is on this iPod yet. Sync reads it first.")
         XCTAssertEqual(unread?.key, DevicePageKey(title: "Rescan", action: .rescan, isOn: true))
         XCTAssertEqual(values(facts(lists: [], artists: [])).nextSync.line?.text,
-                       "Nothing is ticked, so Sync copies only what you sent and removes nothing. What it copied before stays. "
+                       "Nothing is ticked, so Sync copies only the songs you sent and removes none. What it copied before stays. "
                            + "Once you tick something again, it offers to remove the rest.")
         XCTAssertEqual(values(facts(connected: false, matched: false)).nextSync.line?.text,
                        "Connect the iPod to see what the next Sync would do.")
         XCTAssertEqual(values(held()).nextSync.line?.text, "This is worked out again once the firmware is done.")
         XCTAssertEqual(values(syncing()).nextSync.line?.text, "A Sync is running. The bar below shows how far it is.")
+    }
+
+    /// They stay ticked and off the device until the owner does something.
+    func testTickedSongsThatCannotBeSent() {
+        var facts = facts()
+        facts.device.work.unsent.missingOnMac = 1
+        facts.device.work.unsent.copyProtected = 2
+        XCTAssertEqual(values(facts).nextSync.line?.text, "Sync has no songs to add or remove.")
+        XCTAssertEqual(values(facts).nextSync.unsent, DeviceKeepText.unsent(facts.device.work.unsent, deviceName: "IPOD"))
+        XCTAssertEqual(values(facts).nextSync.unsent.count, 2)
+        facts.device.work.toAdd = 3
+        XCTAssertEqual(values(facts).nextSync.unsent.count, 2, "said beside those that can")
+        facts.device.preferences.keptArtists = []
+        XCTAssertEqual(values(facts).nextSync.unsent, [], "of other ticks")
+    }
+
+    /// A Sync without songs still writes these, so it is not said to do nothing.
+    func testPlaylistsAndPicturesThatFollow() {
+        func line(_ passed: Set<String>, pictures: ArtistPictureDestination = .artworkFolder,
+                  _ change: (inout MusicPageFacts) -> Void = { _ in }) -> String? {
+            var facts = facts(passed: passed)
+            facts.device.preferences.artistPictures = pictures
+            change(&facts)
+            return values(facts).nextSync.line?.text
+        }
+        let songs = "Every song you ticked is on it. Sync has no songs to add or remove."
+        XCTAssertEqual(line([]), songs)
+        XCTAssertEqual(line(["M7"]), songs + " It also brings your ticked playlists up to date.")
+        XCTAssertEqual(line(["M5"]), songs + " It also brings the artist pictures up to date.")
+        XCTAssertEqual(line(["M5", "M7"]), songs + " It also brings your ticked playlists and the artist pictures up to date.")
+        XCTAssertEqual(line(["M5"], pictures: .off), songs)
+        XCTAssertEqual(line(["M5", "M7"]) { $0.device.takesPlaylists = false; $0.device.takesArtistPictures = false }, songs)
+        XCTAssertEqual(line(["M7"]) { $0.device.preferences.keptPlaylists = []; $0.device.work.comparedRules = $0.device.preferences.keepRules }, songs)
     }
 
     /// Unticking changes the rules before the comparison is made again.

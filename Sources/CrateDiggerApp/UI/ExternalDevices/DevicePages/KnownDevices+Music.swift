@@ -18,14 +18,11 @@ extension KnownDevices {
         page.lastImport = lastImports[profile.id]
         guard let device = mounted[profile.id] else { return page }
         page.takesPlays = capabilities[device.id]?.contains(.playbackLogImport) == true
-        page.tried = tried(on: device, of: profile)
-        page.madeOnIPod = doneNow(on: device, of: profile)?.playersOwn ?? []
+        let done = doneNow(on: device, of: profile)
+        page.tried = done?.tried ?? []
+        page.unproven = unproven.tries(profileID: profile.id, volumeUUID: device.volumeUUID)
+        page.madeOnIPod = done?.playersOwn ?? []
         return page
-    }
-
-    func tried(on device: MountedDevice, of profile: ExternalDeviceProfile) -> Set<DeviceFirstTry> {
-        foundRight.tries(profileID: profile.id, volumeUUID: device.volumeUUID)
-            .union(doneNow(on: device, of: profile)?.tried ?? [])
     }
 
     /// nil for another disk in its place: of that nothing is known yet.

@@ -9,6 +9,10 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
     case none
     case gone
     case comparing, unread
+    /// Compared by Sync alone.
+    case onlySync = "only-sync"
+    /// Ticked songs that cannot be sent.
+    case cannotSend = "cannot-send"
     /// Why nothing can be removed.
     case byName = "by-name"
     case incomplete
@@ -21,6 +25,8 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
     /// Tries not done, done, and passed.
     case tries
     case tried, passed
+    /// The list that is there is not CrateDigger's.
+    case owners
     case noLog = "no-log"
     case noPodBox = "no-podbox"
     case noCatalog = "no-catalog"
@@ -70,6 +76,7 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         facts.takesPlays = isPodBox && !isAway && self != .noLog
         if [.fine, .plays, .passed, .unplugged].contains(self) { facts.lastImport = .init(date: Self.day, plays: 37, skips: 2) }
         if self == .tried { facts.tried = [.playlists, .removal] }
+        if self == .owners { facts.unproven = [.playlists] }
         if isPodBox, !isAway, self != .noCatalog {
             facts.madeOnIPod = ["Train Window", "Quiet Ones"].map {
                 DevicePlaylistFile(name: $0, relativePath: "Playlists/\($0).m3u8")
@@ -100,10 +107,17 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         let rules = preferences.keepRules
         guard self != .comparing else { return work }
         work.comparedRules = rules
-        work.isUnread = self == .unread
+        work.isUnread = self == .unread || self == .onlySync
+        work.isLeftToSync = self == .onlySync
+        if self == .cannotSend {
+            work.unsent.missingOnMac = 1
+            work.unsent.copyProtected = 3
+            work.unsent.notInLibrary = 2
+            work.unsent.waiting = 4
+        }
         if self == .plays { work.newPlays = 84 }
         if let stop { work.stops = [stop] }
-        guard ![.none, .allThere, .unread, .outOfDate].contains(self) else { return work }
+        guard ![.none, .allThere, .unread, .onlySync, .cannotSend, .outOfDate].contains(self) else { return work }
         work.additions = [.init(source: .list(Self.lists[8]), songs: 42), .init(source: .list(Self.lists[7]), songs: 3),
                           .init(source: .list(Self.lists[0]), songs: 1)]
         work.toAdd = 46
@@ -112,7 +126,7 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         work.removals = [Self.album("Miles Davis", "Kind of Blue", 5, of: 5)]
         work.toRemove = 5
         work.bytesToRemove = 48_000_000
-        if [.tries, .tried].contains(self) {
+        if [.tries, .tried, .owners].contains(self) {
             work.heldBack = 21
         } else {
             work.removals.append(Self.album("Stereolab", "Dots and Loops", 3, of: 10))

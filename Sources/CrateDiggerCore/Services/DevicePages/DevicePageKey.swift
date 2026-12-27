@@ -33,6 +33,11 @@ public struct DevicePageMessage: Equatable, Sendable {
     public let key: DevicePageKey?
 }
 
+/// Asked before a key does its work.
+public struct DevicePageQuestion: Equatable, Sendable {
+    public let title, message, key: String
+}
+
 public struct DevicePageSwitch: Equatable, Sendable {
     public let title: String
     public let isOn: Bool
@@ -59,6 +64,16 @@ extension DeviceOverviewFacts {
 
     /// A Sync of this very device runs, its questions included.
     var isSyncing: Bool { job?.isSyncOfThisDevice == true }
+
+    /// Each Sync and transfer ends with these, songs or not.
+    var syncWritesPlaylists: Bool {
+        takesPlaylists && isMatchedByUUID && !preferences.keptPlaylists.isEmpty
+            && preferences.passedChecks.contains(DevicePlaylistPlanner.m7Check)
+    }
+    var syncWritesPictures: Bool {
+        takesArtistPictures && isMatchedByUUID && preferences.artistPictures != .off
+            && preferences.passedChecks.contains(ArtistPictureSession.m5Check)
+    }
 
     /// Why CrateDigger changes nothing on it now.
     var whyNotNow: String? {
