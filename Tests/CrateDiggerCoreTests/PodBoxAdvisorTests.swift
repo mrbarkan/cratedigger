@@ -60,6 +60,8 @@ final class PodBoxAdvisorTests: XCTestCase {
     }
 
     func testScanRootCoversEverything() {
+        XCTAssertEqual(note(.musicNotScanned, in: notes(firmware("database scan paths:\n")))?.text,
+                       "This player scans no folder. Music in /Music will not appear.")
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /\n"))))
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /Podcasts:/music/\n"))),
                      "FAT ignores case, and a trailing slash is the same folder")

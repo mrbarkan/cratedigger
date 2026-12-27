@@ -21,6 +21,9 @@ enum PlayerSettingWording: Equatable, Sendable {
     static let onOff = PlayerSettingWording.choice(["off": "Off", "on": "On"])
 
     private static let longest = 60
+    /// The players PodBox is built for. All write whole decibels, but for the
+    /// Classic's bass and treble.
+    private static let decibelTargets: Set = ["ipodvideo", "ipod6g", "ipod4g", "ipodcolor", "ipodmini1g", "erosqnative"]
 
     /// `value`: as `clean` leaves it.
     func words(for value: String, target: String?, noun: String) -> String {
@@ -45,7 +48,13 @@ enum PlayerSettingWording: Equatable, Sendable {
         case .choice(let words):
             return words[value] ?? value
         case .decibels(let tenthsOnClassic):
-            guard let number, let target, PlayerSettingsTable.models.contains(target) else { return value }
+            guard let number else { return value }
+            guard let target, Self.decibelTargets.contains(target) else {
+                // Another player may count in other steps: only the direction is sure.
+                if number == 0 { return "0 dB" }
+                if tenthsOnClassic { return number < 0 ? "Turned down" : "Turned up" }
+                return number < 0 ? "Below full volume" : "Above full volume"
+            }
             return Self.decibels(tenths: tenthsOnClassic && target == "ipod6g" ? number : number * 10)
         case .balance:
             guard let number else { return value }

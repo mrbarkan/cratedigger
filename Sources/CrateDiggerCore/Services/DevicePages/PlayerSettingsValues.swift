@@ -49,8 +49,14 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     public enum Mark: Equatable, Sendable {
         /// Not what PodBox comes with.
         case changed
-        /// At PodBox's default, which `Row.value` names, or as PodBox sets it
-        /// on a new iPod (`PlayerSetting.firstSetting`): the owner chose neither.
+        /// At PodBox's default, which `Row.value` names, as PodBox sets it on
+        /// a new iPod (`PlayerSetting.firstSetting`), or an older default
+        /// that an update wrote down (`FirmwareDefaults`): the owner chose
+        /// none of them.
+        ///
+        /// A row with no line in the file is this too where a new iPod starts
+        /// otherwise: an older iPod that never had the line cannot be told
+        /// from a new one whose owner put it back.
         case usual
         /// Not in the settings file, and its default is not known here.
         case notChanged
@@ -66,6 +72,7 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         public let path: [String]
         /// The iPod shows it there only after what `menuNote` says.
         public let isHiddenInMenus: Bool
+        /// Under the value: what it means, or why it is as it is.
         public let note: String?
     }
 
@@ -80,7 +87,11 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     public let message: DevicePageMessage?
     /// How to change one. Empty when there are no groups.
     public let lead: String
-    public let updateLine: String
+    /// What an update leaves alone; nil unless CrateDigger can install one.
+    public let updateLine: String?
+    /// What the rows without a setting of their own say on a PodBox newer
+    /// than the table; nil on any other.
+    public let newerNote: String?
     public let groups: [Group]
     /// How to get at the hidden rows; nil when none is.
     public let menuNote: String?
@@ -95,10 +106,19 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         let settings = Self.settings(facts)
         noun = device.noun
         title = "Set on the \(noun) itself"
+        updateLine = settings.flatMap { settings in
+            Self.canInstall(device, target: settings.target)
+                ? "An update keeps your EQ presets and the themes you added. Another firmware has its own; "
+                    + "yours are there again when you switch back."
+                : nil
+        }
+        let isNewer = settings.map(Self.hasNewerDefaults) ?? false
+        newerNote = isNewer
+            ? "This PodBox is newer than the one CrateDigger knows. Where the \(device.noun)'s settings do not say, "
+                + "this is what PodBox of \(Self.tableDay) starts with."
+            : nil
         message = Self.message(facts, hasSettings: settings != nil, timeZone)
-        groups = settings.map { Self.groups($0, noun: device.noun) } ?? []
-        updateLine = "An update keeps your EQ presets and the themes you added. Another firmware has its own; "
-            + "yours are there again when you switch back."
+        groups = settings.map { Self.groups($0, device) } ?? []
         notes = device.firmwareHoldLine == nil ? device.notes(on: .settings) : []
         guard let settings else {
             lead = ""
@@ -107,7 +127,7 @@ public struct PlayerSettingsValues: Equatable, Sendable {
             return
         }
         guard settings.flavour == .podBox else {
-            lead = "You change these on the \(device.noun) itself, in its settings."
+            lead = "To change one, open Settings there."
             menuNote = nil
             source = nil
             return
@@ -119,13 +139,22 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         source = Self.source(settings)
     }
 
-    /// The rows whose name, value or path has `text`, and only the changed ones
-    /// if asked. A group that is left empty is gone.
+    /// What a row that the iPod hides is called where its mark cannot be seen.
+    public var hiddenHint: String { "The \(noun) hides this one." }
+
+    /// `menuNote`, while one of `shown` is hidden.
+    public func menuNote(for shown: [Group]) -> String? {
+        shown.flatMap(\.rows).contains(where: \.isHiddenInMenus) ? menuNote : nil
+    }
+
+    /// The rows whose name, value, menu path or notes have `text`, and only the
+    /// changed ones if asked. A group that is left empty is gone.
     public func filtered(_ text: String, onlyChanged: Bool) -> [Group] {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         func isWanted(_ row: Row) -> Bool {
             guard !onlyChanged || row.mark == .changed else { return false }
-            return text.isEmpty || [row.name, row.value, row.path.joined(separator: " ▸ ")].contains {
+            let shown = [row.name, row.value, row.path.joined(separator: " ▸ "), row.note ?? "", advice(for: row) ?? ""]
+            return text.isEmpty || shown.contains {
                 $0.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             }
         }
@@ -140,23 +169,60 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         return (onlyChanged ? "Nothing that was changed matches" : "Nothing matches") + " “\(text)”."
     }
 
-    /// The groups in columns of about the same length, each in the shortest so far.
-    public static func columns(_ groups: [Group], count: Int) -> [[Group]] {
+    /// The groups in columns of about the same height, each in the shortest so far.
+    public func columns(_ groups: [Group], count: Int) -> [[Group]] {
         var columns = [[Group]](repeating: [], count: max(1, count))
-        func length(_ column: Int) -> Int { columns[column].map(\.rows.count).reduce(0, +) }
+        var heights = [Int](repeating: 0, count: columns.count)
         for group in groups {
-            let shortest = columns.indices.min { length($0) < length($1) } ?? 0
+            let shortest = heights.indices.min { heights[$0] < heights[$1] } ?? 0
             columns[shortest].append(group)
+            heights[shortest] += group.rows.map(height).reduce(Self.boardHeight, +)
         }
         return columns
     }
 
     /// What of `notes` is about `row`.
     public func advice(for row: Row) -> String? {
-        notes.first { DeviceNotePlaces.setting($0.kind) == row.id }?.text
+        guard let note = notes.first(where: { DeviceNotePlaces.setting($0.kind) == row.id }) else { return nil }
+        // The note names the folders that are scanned, as the row's value does.
+        return note.kind == .musicNotScanned ? "Your music folder is not scanned, so your music will not appear." : note.text
     }
 
     // MARK: - Private
+
+    /// About what the page draws, in points: a board's title and margins, a
+    /// row with name and value only, and each further line.
+    private static let boardHeight = 48, rowHeight = 35, lineHeight = 15
+
+    /// About how tall `row` is drawn in a column of a window of 1200.
+    private func height(_ row: Row) -> Int {
+        func lines(_ text: String, of width: Int) -> Int { (text.count + width - 1) / width }
+        var more = lines(row.path.dropFirst().joined(separator: " ▸ "), of: 44)
+        // A long value goes under its name.
+        if row.name.count + row.value.count > 36 { more += 1 }
+        more += lines(row.note ?? "", of: 46) + lines(advice(for: row) ?? "", of: 42)
+        return Self.rowHeight + more * Self.lineHeight
+    }
+
+    /// Whether CrateDigger has a firmware to install on this player, as the
+    /// Firmware page offers it.
+    private static func canInstall(_ device: DeviceOverviewFacts, target: String?) -> Bool {
+        guard device.isIPod, let target else { return false }
+        return FirmwareCatalogue.sources.contains { $0.assetNames[target] != nil }
+    }
+
+    private static func isNewer(_ settings: PlayerSettings) -> Bool {
+        settings.buildDay.map { $0 > PlayerSettingsTable.lastDay } ?? false
+    }
+
+    /// A newer PodBox, on a model whose defaults the table has.
+    private static func hasNewerDefaults(_ settings: PlayerSettings) -> Bool {
+        settings.flavour == .podBox && isNewer(settings) && PlayerSettingsTable.models.contains(settings.target ?? "")
+    }
+
+    private static var tableDay: String {
+        FirmwareText.day(ofISO: PlayerSettingsTable.lastDay).map { FirmwareText.day($0, "d MMM yyyy") } ?? ""
+    }
 
     /// nil while they are unknown, or those of a firmware that is not in place.
     private static func settings(_ facts: PlayerSettingsFacts) -> PlayerSettings? {
@@ -204,20 +270,21 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     }
 
     private static func source(_ settings: PlayerSettings) -> String {
-        let day = FirmwareText.day(ofISO: PlayerSettingsTable.lastDay).map { FirmwareText.day($0, "d MMM yyyy") } ?? ""
-        let isNewer = settings.buildDay.map { $0 > PlayerSettingsTable.lastDay } ?? false
-        return "Menus as in PodBox of \(day)."
-            + (isNewer ? " This PodBox is newer than the one CrateDigger knows, so a menu may have moved." : "")
+        let line = "Menus as in PodBox of \(tableDay)."
+        // `newerNote` has said that it is newer.
+        if hasNewerDefaults(settings) { return line + " A menu may have moved since." }
+        return line + (isNewer(settings) ? " This PodBox is newer than the one CrateDigger knows, so a menu may have moved." : "")
     }
 
-    private static func groups(_ settings: PlayerSettings, noun: String) -> [Group] {
+    private static func groups(_ settings: PlayerSettings, _ device: DeviceOverviewFacts) -> [Group] {
         PlayerSettingsTable.groups.map { group in
-            Group(title: group.title, rows: group.settings.compactMap { row($0, settings, noun: noun) })
+            Group(title: group.title, rows: group.settings.compactMap { row($0, settings, device) })
         }.filter { !$0.rows.isEmpty }
     }
 
     /// nil for one this firmware has not, or has nothing to say about.
-    private static func row(_ setting: PlayerSetting, _ settings: PlayerSettings, noun: String) -> Row? {
+    private static func row(_ setting: PlayerSetting, _ settings: PlayerSettings, _ device: DeviceOverviewFacts) -> Row? {
+        let noun = device.noun
         let isPodBox = settings.flavour == .podBox
         if isPodBox {
             // A build with no date counts as newer.
@@ -227,8 +294,13 @@ public struct PlayerSettingsValues: Equatable, Sendable {
         }
 
         func words(_ value: String) -> String { setting.wording.words(for: value, target: settings.target, noun: noun) }
-        // The player reads an empty line as its default. Only with no folder to look in it looks nowhere.
-        let line = settings.values[setting.id].map(PlayerSettingWording.clean)
+        // Only a PodBox that is not newer than the table is known to ignore a
+        // word it has no use for, and to hold a number to a range.
+        let isRead = isPodBox && settings.buildDay.map { $0 <= PlayerSettingsTable.lastDay } == true
+        func used(_ value: String) -> String? { isRead ? setting.used(value, target: settings.target) : value }
+        // An empty line is the default where it holds text. With no folder to
+        // look in, the player looks nowhere.
+        let line = settings.values[setting.id].map(PlayerSettingWording.clean).flatMap(used)
             .flatMap { $0.isEmpty && setting.wording != .folders ? nil : $0 }.map(words)
 
         // Without its source there is no telling whether this model has it, and where.
@@ -242,15 +314,27 @@ public struct PlayerSettingsValues: Equatable, Sendable {
 
         let usual = isPodBox ? setting.defaultValue(target: settings.target, buildDay: settings.buildDay).map(words) : nil
         let path = isPodBox && !isUnsure ? setting.path : []
+        // CrateDigger writes an older default down when it updates PodBox.
+        let isKept = isPodBox && canInstall(device, target: settings.target) && line != nil && line != usual
+            && FirmwareDefaults.podBox.contains { change in
+                change.setting == setting.id && words(change.oldValue) == line
+                    && settings.buildDay.map { $0 >= change.before } ?? true
+            }
+        // A newer PodBox most likely still starts with what the last one read did.
+        let lastKnown = usual == nil && hasNewerDefaults(settings)
+            ? setting.defaultValue(target: settings.target, buildDay: PlayerSettingsTable.lastDay).map(words) : nil
         let mark: Mark
         if let line {
             let first = isPodBox ? setting.firstSetting(target: settings.target, buildDay: settings.buildDay).map(words) : nil
-            mark = line == usual || line == first ? .usual : .changed
+            mark = isKept || line == usual || line == first ? .usual : .changed
         } else {
-            mark = usual == nil ? .notChanged : .usual
+            mark = usual == nil && lastKnown == nil ? .notChanged : .usual
         }
-        return Row(id: setting.id, name: setting.name, value: line ?? usual ?? "Not changed", mark: mark, path: path,
+        let value = line ?? usual ?? lastKnown ?? "Not changed"
+        let notes = [setting.valueNotes[value], isPodBox ? setting.note : nil,
+                     isKept ? "Kept from your earlier PodBox." : nil].compactMap { $0 }
+        return Row(id: setting.id, name: setting.name, value: value, mark: mark, path: path,
                    isHiddenInMenus: setting.isHidden && !path.isEmpty && !PlayerSettingsTable.areAllMenusShown(settings.values),
-                   note: isPodBox ? setting.note : nil)
+                   note: notes.isEmpty ? nil : notes.joined(separator: " "))
     }
 }

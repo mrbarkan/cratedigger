@@ -138,7 +138,8 @@ public struct PodBoxConfig: Equatable, Sendable {
         self.isUnreadable = isUnreadable
         var fromFiles: [String: String] = [:]
         for text in [isUnreadable ? nil : config ?? defaultConfig, fixed].compactMap({ $0 }) {
-            for (name, value) in DeviceFirmwareProbe.configLines(text) where Self.accepts(value, for: name) {
+            for (name, value) in DeviceFirmwareProbe.configLines(text)
+            where Self.accepts(value, for: name, over: fromFiles[name]) {
                 fromFiles[name] = value
             }
         }
@@ -146,11 +147,16 @@ public struct PodBoxConfig: Equatable, Sendable {
         values = Self.defaults.merging(fromFiles) { _, set in set }
     }
 
-    /// The player leaves an on/off setting as it was when a line gives it
-    /// anything but its own words, in lower case.
-    private static func accepts(_ value: String, for name: String) -> Bool {
-        guard let standard = defaults[name], ["on", "off"].contains(standard) else { return true }
-        return ["on", "off"].contains(value) || (name == "play log" && value == PlayLogMode.lastFM.rawValue)
+    /// The player leaves a setting as it was when a line gives it a word it
+    /// does not know: for an on/off one anything but those, in lower case, and
+    /// for a choice a word that would take the place of one it does know.
+    private static func accepts(_ value: String, for name: String, over earlier: String?) -> Bool {
+        if PlayerSettingsTable.onOffNames.contains(name) || ["on", "off"].contains(defaults[name] ?? "") {
+            return ["on", "off"].contains(value) || (name == "play log" && value == PlayLogMode.lastFM.rawValue)
+        }
+        guard case .choice(let words) = PlayerSettingsTable.settings.first(where: { $0.id == name })?.wording,
+              let earlier else { return true }
+        return words[value] != nil || words[earlier] == nil
     }
 
     public func value(_ key: String) -> String? { values[key] }
@@ -176,13 +182,13 @@ public struct PodBoxConfig: Equatable, Sendable {
 
     /// Colon separated in the setting, as Rockbox stores its path lists. Here
     /// as the iPod Settings page names them, without the player's own disk.
+    /// Empty when the line is: the player then scans nothing.
     public var scanPaths: [String] {
-        let paths = (value("database scan paths") ?? "/")
+        (value("database scan paths") ?? "/")
             .split(separator: ":")
             .map { PlayerSettingWording.clean(String($0)) }
             .filter { !$0.isEmpty }
             .map(PlayerSettingWording.folder)
-        return paths.isEmpty ? ["/"] : paths
     }
 
     public var yearFromFolder: Bool { isOn("year from folder") }

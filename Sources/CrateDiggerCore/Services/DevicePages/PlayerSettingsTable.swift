@@ -48,6 +48,40 @@ struct PlayerSetting: Sendable {
     /// name there, by what they can do.
     var dependsOnModel = false
     var note: String?
+    /// What to say under a value, by the words it is shown in.
+    var valueNotes: [String: String] = [:]
+    /// What PodBox holds a number to, by model. Sound settings are not held,
+    /// but the volume limit stops at what the player can play.
+    var ranges: [String: ClosedRange<Int>] = [:]
+
+    static func range(video: ClosedRange<Int>, classic: ClosedRange<Int>) -> [String: ClosedRange<Int>] {
+        ["ipodvideo": video, "ipod6g": classic]
+    }
+
+    /// What the iPod makes of `value` from its settings file, as PodBox's
+    /// `string_to_cfg` reads a line. nil when it leaves the setting as it was.
+    func used(_ value: String, target: String?) -> String? {
+        /// As C's `atoi`: the digits it starts with, and 0 without any.
+        func number() -> Int {
+            let text = value.drop(while: \.isWhitespace)
+            let sign = text.first == "-" ? -1 : 1
+            let digits = (text.first == "-" || text.first == "+" ? text.dropFirst() : text)
+                .prefix { $0.isASCII && $0.isNumber }
+            return sign * digits.reduce(0) { min($0 * 10 + ($1.wholeNumberValue ?? 0), Int(Int32.max)) }
+        }
+        switch wording {
+        case .choice(let words):
+            return words[value] == nil ? nil : value
+        case .light:
+            // Anything below 0 is never on, as -1 is.
+            return ["off", "on"].contains(value) ? value : String(max(number(), -1))
+        case .decibels, .balance, .brightness, .minutes:
+            guard let range = ranges[target ?? ""] else { return String(number()) }
+            return String(min(max(number(), range.lowerBound), range.upperBound))
+        case .file, .language, .folder, .folders, .text:
+            return value
+        }
+    }
 
     /// nil for a build whose source was not read, or another model.
     func defaultValue(target: String?, buildDay: String?) -> String? {
@@ -87,6 +121,9 @@ enum PlayerSettingsTable {
     static let settings = groups.flatMap(\.settings)
     static let names = Set(settings.map(\.id))
 
+    /// The settings that are either on or off.
+    static let onOffNames = Set(settings.filter { $0.wording == .onOff }.map(\.id))
+
     static let settingsMode = "settings mode"
     static let showEverything = "Settings ▸ Settings Mode ▸ Everything"
 
@@ -102,9 +139,11 @@ enum PlayerSettingsTable {
     private static let sound: [PlayerSetting] = [
         .init(id: "volume limit", name: "Volume stops at", wording: .decibels(tenthsOnClassic: false),
               defaults: [.init(video: "6", classic: "12"), .init("0", from: "2026-12-01")],
-              path: ["Settings", "Sound Settings", "Maximum Volume Limit"]),
+              path: ["Settings", "Sound Settings", "Maximum Volume Limit"],
+              valueNotes: ["0 dB": "0 dB is full volume."],
+              ranges: PlayerSetting.range(video: -90...6, classic: -60...12)),
         .init(id: "volume adjustment mode", name: "Volume steps",
-              wording: .choice(["direct": "The same size all the way", "perceptual": "Even to the ear"]),
+              wording: .choice(["direct": "The same number of dB per step", "perceptual": "Steps that sound equally big"]),
               defaults: [.init("direct"), .init("perceptual", from: "2026-12-01")],
               path: ["Settings", "System", "Volume Adjustment Mode"], isHidden: true),
         .init(id: "eq enabled", name: "Equalizer (EQ)", wording: .onOff, defaults: [.init("off")],
@@ -137,7 +176,8 @@ enum PlayerSettingsTable {
               firstDay: "2026-12-01"),
         .init(id: "loudness reference", name: "Loudness starts below", wording: .decibels(tenthsOnClassic: false),
               defaults: [.init("-10")], path: ["Settings", "Sound Settings", "Reference Volume"],
-              isInRockbox: false, firstDay: "2026-12-01", appears: .whenOn("loudness")),
+              isInRockbox: false, firstDay: "2026-12-01", appears: .whenOn("loudness"),
+              ranges: PlayerSetting.range(video: -60...6, classic: -60...12)),
         .init(id: "hearing correction", name: "Hearing correction",
               wording: .choice(["off": "Off", "light": "Light", "medium": "Medium", "strong": "Strong"]),
               defaults: [.init("off")], path: ["Settings", "Sound Settings", "Hearing", "Hearing Correction"],
@@ -150,14 +190,15 @@ enum PlayerSettingsTable {
               path: ["Settings", "Sound Settings", "Balance"]),
         .init(id: "channels", name: "Channels",
               wording: .choice(["stereo": "Stereo", "mono": "Mono", "custom": "Stereo, with a width of your own",
-                                "mono left": "Only the left side", "mono right": "Only the right side",
+                                "mono left": "Left channel only", "mono right": "Right channel only",
                                 "karaoke": "Karaoke", "swap": "Left and right swapped"]),
               defaults: [.init("stereo")], path: ["Settings", "Sound Settings", "Effects", "Channels"]),
         .init(id: "crossfeed", name: "Crossfeed",
               wording: .choice(["off": "Off", "meier": "Simple", "custom": "Your own",
                                 "virtual": "Like speakers in front of you"]),
               defaults: [.init("off")],
-              path: ["Settings", "Sound Settings", "Effects", "Spatial", "Crossfeed", "Type"]),
+              path: ["Settings", "Sound Settings", "Effects", "Spatial", "Crossfeed", "Type"],
+              note: "Mixes a little of each side into the other, so headphones sound more like speakers."),
     ]
 
     private static let look: [PlayerSetting] = [
@@ -173,12 +214,14 @@ enum PlayerSettingsTable {
         .init(id: "font", name: "Text", wording: .file(ending: ".fnt", none: "The built-in one"), defaults: [.init("-")],
               firstSetting: "18-noto-sans", path: ["Settings", "Appearance", "Font"]),
         .init(id: "brightness", name: "Brightness", wording: .brightness, defaults: [.init(video: "16", classic: "32")],
-              path: ["Settings", "Battery & Power", "Brightness"]),
+              path: ["Settings", "Battery & Power", "Brightness"],
+              ranges: PlayerSetting.range(video: 1...32, classic: 1...63)),
         .init(id: "backlight timeout", name: "Light stays on", wording: .light, defaults: [.init("15")],
               path: ["Settings", "Battery & Power", "Backlight", "On Battery"]),
         .init(id: "idle poweroff", name: "Goes to sleep after", wording: .minutes,
               defaults: [.init("10"), .init("5", from: "2026-12-02")],
-              path: ["Settings", "Battery & Power", "Sleep After"], dependsOnModel: true),
+              path: ["Settings", "Battery & Power", "Sleep After"], dependsOnModel: true,
+              ranges: PlayerSetting.range(video: 0...60, classic: 0...60)),
         .init(id: "lang", name: "Language", wording: .language, defaults: [.init("")],
               path: ["Settings", "System", "Language & Text", "Language"]),
     ]

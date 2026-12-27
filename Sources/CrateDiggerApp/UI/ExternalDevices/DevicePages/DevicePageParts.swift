@@ -291,11 +291,14 @@ struct DeviceMenuPath: View {
     let path: String
 
     private var steps: [String] { path.components(separatedBy: " ▸ ") }
+    private var unbroken: [String] { steps.map { $0.replacingOccurrences(of: " ", with: "\u{A0}") } }
 
     var body: some View {
-        // One text, so that a long path wraps like any other line.
-        steps.dropFirst().reduce(Text(steps.first ?? "")) { line, step in
-            line + Text("  ") + Text(Image(systemName: "chevron.right")).font(.system(size: 7, weight: .semibold))
+        // One text, so that a long path wraps like any other line: only after a
+        // chevron, which stays with the step before it.
+        unbroken.dropFirst().reduce(Text(unbroken.first ?? "")) { line, step in
+            line + Text("\u{A0}\u{2060}\u{A0}\u{2060}")
+                + Text(Image(systemName: "chevron.right")).font(.system(size: 7, weight: .semibold))
                 + Text("  " + step)
         }
         .font(CarbonFont.sans(11))
