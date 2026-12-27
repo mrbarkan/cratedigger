@@ -1,7 +1,6 @@
 import Foundation
 
-/// What a key on the Music and Artwork pages asks for. Each is what the old
-/// section in Preferences calls.
+/// What a key on the Music and Artwork pages asks for.
 public enum DevicePageAction: Equatable, Sendable {
     /// The owner has checked the ticks (`PodBoxPreferences.keptListsAreIncomplete`).
     case ticksAreRight
@@ -10,6 +9,8 @@ public enum DevicePageAction: Equatable, Sendable {
     case writePlaylists
     /// One made on the iPod.
     case importPlaylist(DevicePlaylistFile)
+    /// Setup, for what is chosen there.
+    case openSetup
     case openPictures
     /// Asks first: `ArtworkPageValues.Pictures.removeQuestion`.
     case removeAddedPictures
@@ -64,6 +65,12 @@ extension DeviceOverviewFacts {
         if let firmwareHoldLine { return firmwareHoldLine }
         guard isConnected else { return "Connect the \(noun) first." }
         return isMatchedByUUID ? nil : "CrateDigger knows this \(noun) only by its name. Choose where it is again first."
+    }
+
+    /// Why nothing else can be started on a device now: the app does one such
+    /// job at a time, also for another device.
+    var whyBusy: String? {
+        job == nil ? nil : isSyncing ? "Wait until the Sync is done." : "Wait until the job in the bar below is done."
     }
 
     /// The first line of a page: firmware work, that it is away, or that it is

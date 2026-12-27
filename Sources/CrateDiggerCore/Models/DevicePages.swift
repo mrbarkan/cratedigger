@@ -42,7 +42,7 @@ public struct DevicePageFacts: Equatable, Sendable {
 
 public enum DevicePages {
     /// Those that exist so far. A page not built yet is no key in the row.
-    public static let built: [DevicePage] = [.browse, .overview, .music, .firmware, .settings]
+    public static let built: [DevicePage] = [.browse, .overview, .music, .artwork, .firmware, .settings]
 
     /// PodBox also runs on players that are not iPods, so what was found
     /// counts as well as the kind.

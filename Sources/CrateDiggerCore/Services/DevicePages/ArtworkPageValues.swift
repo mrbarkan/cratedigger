@@ -27,8 +27,9 @@ public struct ArtworkPageValues: Equatable, Sendable {
         public let chosen: ArtworkMode
         /// What that does.
         public let note: String
-        /// Why there is nothing to choose: songs are copied as they are.
-        public let offLine: String?
+        /// Why there is nothing to choose: songs are copied as they are, or
+        /// have no room for a cover.
+        public let offLine: DevicePageMessage?
         /// For `artworkMaxDimension`; nil is Original. Empty unless covers are made smaller.
         public let sizes: [DevicePageChoice<Int?>]
         public let chosenSize: Int?
@@ -45,8 +46,6 @@ public struct ArtworkPageValues: Equatable, Sendable {
         public let choices: [DevicePageChoice<ArtistPictureDestination>]
         public let chosen: ArtistPictureDestination
         public let note: String
-        /// Which ones go, and when. nil while they are off.
-        public let when: String?
         /// `PodBoxPreferences.findsArtistPicturesAutomatically`.
         public let finds: DevicePageSwitch
         public let open: DevicePageKey
@@ -56,6 +55,8 @@ public struct ArtworkPageValues: Equatable, Sendable {
 
         public static let lead = "Each artist's default photo in CrateDigger, as a small square. An artist the iPod "
             + "already shows a picture for never gets another."
+        public static let openText = "See the picture of each artist, choose another, or keep one off the iPod."
+        public static let yoursStay = "Your own pictures stay on the iPod."
         public static let removeQuestion = (
             title: "Remove artist pictures CrateDigger added?",
             message: "Only pictures CrateDigger wrote and nobody has changed since are removed. "
@@ -71,9 +72,13 @@ public struct ArtworkPageValues: Equatable, Sendable {
     /// nil for a device without PodBox.
     public let pictures: Pictures?
     public let firstTry: DeviceTryCard?
+    /// Said over `stepOnIPod`.
+    public static let stepText = "CrateDigger changed covers or pictures. Let the iPod draw them again: on the iPod, choose:"
     /// Where on the iPod its covers are drawn again, while that is left to do.
     public let stepOnIPod: String?
     public let notes: [PodBoxNote]
+    /// As for `MusicPageValues.mainKey`.
+    public let mainKey: DevicePageAction?
 
     public init(_ facts: ArtworkPageFacts) {
         let device = facts.device
@@ -83,8 +88,12 @@ public struct ArtworkPageValues: Equatable, Sendable {
         pictures = device.hasPodBoxBoards ? Pictures(device) : nil
         firstTry = device.hasPodBoxBoards
             ? DeviceTryCard(.picture, device, tried: facts.tried, artist: facts.firstArtist) : nil
-        stepOnIPod = device.nextStep
+        let start = firstTry.flatMap { $0.isPassed ? nil : $0.first }
+        let mainKey = [message?.key, firstTry?.passed, start].compactMap { $0 }.first(where: \.isOn)?.action
+        // While the try is what comes next, its steps say it.
+        stepOnIPod = mainKey == .startTry(.picture) || mainKey == .passTry(.picture) ? nil : device.nextStep
         notes = device.notes(on: .artwork)
+        self.mainKey = mainKey
     }
 }
 
@@ -97,14 +106,19 @@ extension ArtworkPageValues.Covers {
     init(_ facts: ArtworkPageFacts) {
         let settings = facts.settings, noun = facts.device.noun, mode = facts.modeInEffect
         let preset = settings.conversionPreset
+        // PodBox can be set to show only the covers inside songs.
+        let takesFile = !facts.device.notes(on: .artwork).contains { $0.kind == .embeddedArtOnly }
+        let isFileShown = settings.writesFolderCoverArt && takesFile
         choices = [.init(value: .preserve, title: "Keep"), .init(value: .compatReembed, title: "Make smaller"),
                    .init(value: .none, title: "Leave out")]
         chosen = mode
+        let setup = DevicePageKey(title: "Open \(DevicePage.setup.title)", action: .openSetup, isOn: true)
         if preset == nil {
-            offLine = "Songs are copied as they are, with the covers they have. "
-                + "To change that, let CrateDigger convert them: that is in Setup."
+            offLine = DevicePageMessage(text: "Songs are copied as they are, with the covers they have. "
+                + "To change that, let CrateDigger convert them: that is in Setup.", key: setup)
         } else if !settings.outputFormat.carriesPicture {
-            offLine = "Songs are converted to \(settings.outputFormat.fileExtension.uppercased()), which has no room for a cover."
+            offLine = DevicePageMessage(text: "Songs are converted to \(settings.outputFormat.fileExtension.uppercased()), "
+                + "which has no room for a cover. Another format is in Setup.", key: setup)
         } else {
             offLine = nil
         }
@@ -113,7 +127,7 @@ extension ArtworkPageValues.Covers {
         case .preserve: note = "Songs keep the cover they have."
         case .compatReembed: note = "Only in the copies on the \(noun)."
         case .none:
-            note = settings.writesFolderCoverArt ? "The \(noun) uses the cover.jpg." : "New music then shows no covers."
+            note = isFileShown ? "The \(noun) uses the cover.jpg." : "New music then shows no covers."
         }
 
         if mode == .compatReembed {
@@ -127,12 +141,14 @@ extension ArtworkPageValues.Covers {
 
         warning = mode == .preserve && facts.device.runsRockbox
             ? "Large covers inside songs can come out grey on the \(noun). "
-                + (settings.writesFolderCoverArt ? "It uses the cover.jpg first." : "A cover.jpg in each folder avoids that.")
+                + (isFileShown ? "It uses the cover.jpg first."
+                    : takesFile ? "A cover.jpg in each folder avoids that." : "Make them smaller to avoid that.")
             : nil
         coverFile = DevicePageSwitch(
             title: "A cover.jpg in each album folder", isOn: settings.writesFolderCoverArt, canChange: true,
             caption: "Beside the songs, \(FolderCoverArtWriter.defaultMaxDimension) pixels large."
-                + (facts.device.runsRockbox ? " This is the one the \(noun) shows first." : ""))
+                // The other two choices say it above.
+                + (facts.device.runsRockbox && takesFile && mode == .compatReembed ? " This is the one the \(noun) shows first." : ""))
     }
 }
 
@@ -148,16 +164,13 @@ extension ArtworkPageValues.Pictures {
         case .artistFolders:
             note = "In each artist's own folder, beside their albums. Where that does not work, in the iPod's Artwork folder."
         }
-        let isPassed = DeviceTryCard(.picture, device, tried: []).isPassed
-        when = chosen == .off ? nil : isPassed ? "New ones go with each transfer and Sync."
-            : "One picture goes first. The others wait until you say it shows up."
         finds = DevicePageSwitch(
             title: "Look for missing ones online", isOn: preferences.findsArtistPicturesAutomatically, canChange: true,
             caption: "After each transfer and Sync, on Deezer, for artists without a photo in CrateDigger. "
                 + "It sends only the artist's name.")
         // It shows what the library has too, so not only while the iPod is here.
         open = DevicePageKey(title: "Open Pictures…", action: .openPictures, isOn: device.firmwareHoldLine == nil)
-        whyNot = device.whyNotNow
+        whyNot = device.whyNotNow ?? device.whyBusy
         remove = DevicePageKey(title: "Remove Those CrateDigger Added…", action: .removeAddedPictures, isOn: whyNot == nil)
     }
 }

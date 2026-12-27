@@ -20,7 +20,7 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
     /// Why `first` is off or, while that is on, why `passed` is.
     public let whyNot: String?
     public let isPassed: Bool
-    /// Try Again. nil until it is passed.
+    /// Check Again. nil until it is passed.
     public let again: DevicePageKey?
 
     /// `tried`: `DeviceFirstTry.done` of the disk that is connected now, with
@@ -34,16 +34,17 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
         text = isPassed ? words.passedText : words.text
         steps = words.steps
 
-        let cannotStart = facts.whyNotNow ?? Self.whyNotStart(id, facts, wasDone: tried.contains(id))
+        let cannotStart = facts.whyNotNow ?? (words.firstKey == nil ? nil : facts.whyBusy)
+            ?? Self.whyNotStart(id, facts, wasDone: tried.contains(id))
         first = words.firstKey.map { DevicePageKey(title: $0, action: .startTry(id), isOn: cannotStart == nil) }
         passed = DevicePageKey(title: words.passKey, action: .passTry(id),
                                isOn: !isPassed && facts.whyNotNow == nil && tried.contains(id))
-        if isPassed || passed.isOn {
+        if isPassed || (passed.isOn && first?.isOn != false) {
             whyNot = nil
         } else {
             whyNot = cannotStart ?? "\(words.passKey) can be pressed once \(words.whenDone)."
         }
-        again = isPassed ? DevicePageKey(title: "Try Again", action: .tryAgain(id), isOn: facts.firmwareHoldLine == nil) : nil
+        again = isPassed ? DevicePageKey(title: "Check Again", action: .tryAgain(id), isOn: facts.firmwareHoldLine == nil) : nil
     }
 
     /// What keeps this one from being started, where nothing else does.
@@ -68,6 +69,17 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
     }
 
     public static let sendKey = "Send One Picture"
+
+    /// Why Send One Picture sent nothing, and what to do.
+    public static func nothingSent(_ plan: ArtistPicturePlan, deviceName: String) -> (title: String, message: String) {
+        if let refusal = plan.refusal { return ("No picture was sent", refusal) }
+        guard let there = plan.alreadyHasPicture.first else {
+            return ("No picture was sent", "CrateDigger has no picture yet for an artist on \(deviceName). "
+                + "Press Open Pictures… to find or choose one.")
+        }
+        return ("The picture is there already", "\(deviceName) has a picture for \(there), and there is no new one to send. "
+            + "Open \(there) on the iPod. If the picture is there, press It Shows Up.")
+    }
 
     private struct Words {
         let title, text, passedText: String

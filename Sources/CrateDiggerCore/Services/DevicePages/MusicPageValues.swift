@@ -93,6 +93,8 @@ public struct MusicPageValues: Equatable, Sendable {
         public let whyNot: String?
         /// Made on the iPod, and never changed by CrateDigger.
         public let made: [Made]
+        /// Why none of them can be imported.
+        public let madeWhyNot: String?
 
         public static let madeText = "Import makes a new playlist here of the songs your library has. "
             + "The one on the iPod stays as it is."
@@ -247,7 +249,7 @@ extension MusicPageValues.Plays {
             + "and the iPod is only read."
         whyNot = device.whyNotNow
             ?? (!facts.takesPlays ? "PodBox on this iPod has no plays CrateDigger can read. Start PodBox once, or update it." : nil)
-            ?? (facts.isLibraryConnected ? nil : MusicPageValues.libraryAway)
+            ?? (facts.isLibraryConnected ? nil : MusicPageValues.libraryAway) ?? device.whyBusy
         importPlays = DevicePageKey(title: "Import…", action: .importPlays, isOn: whyNot == nil)
         lastImport = facts.lastImport.map {
             "\(FirmwareText.day($0.date, "d MMM yyyy", timeZone: timeZone)), \(DevicePlayText.counts(plays: $0.plays, skips: $0.skips))"
@@ -270,9 +272,13 @@ extension MusicPageValues.Playlists {
         text = "Ticked playlists and crates, but not artists, are written to the iPod too, with the songs that are on it. "
             + (isPassed ? "They are brought up to date after each transfer and Sync. " : "")
             + "Playlists you made on the iPod are never changed, and a copy of what CrateDigger replaces is kept on this Mac."
-        whyNot = !isPassed ? nil : device.whyNotNow ?? (device.takesPlaylists ? nil : DevicePlaylistPlanner.noCatalog)
+        whyNot = !isPassed ? nil
+            : device.whyNotNow ?? (device.takesPlaylists ? nil : DevicePlaylistPlanner.noCatalog) ?? device.whyBusy
         write = isPassed ? DevicePageKey(title: "Write Now", action: .writePlaylists, isOn: whyNot == nil) : nil
-        let canImport = device.isConnected && device.firmwareHoldLine == nil && facts.isLibraryConnected
+        // Also from one known only by its name: the iPod is only read.
+        madeWhyNot = device.firmwareHoldLine ?? (device.isConnected ? nil : "Connect the \(device.noun) first.")
+            ?? (facts.isLibraryConnected ? nil : MusicPageValues.libraryAway) ?? device.whyBusy
+        let canImport = madeWhyNot == nil
         made = facts.madeOnIPod.map {
             Made(id: $0.relativePath, name: $0.name,
                  importIt: DevicePageKey(title: "Import", action: .importPlaylist($0), isOn: canImport))

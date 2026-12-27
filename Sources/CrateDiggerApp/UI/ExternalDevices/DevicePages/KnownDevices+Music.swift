@@ -6,6 +6,8 @@ import Foundation
 struct DeviceDoneNow: Equatable {
     let device: MountedDevice
     let tried: Set<DeviceFirstTry>
+    /// Whose picture was sent last.
+    var lastPicture: String?
     let playersOwn: [DevicePlaylistFile]
 }
 
@@ -16,17 +18,28 @@ extension KnownDevices {
         page.lastImport = lastImports[profile.id]
         guard let device = mounted[profile.id] else { return page }
         page.takesPlays = capabilities[device.id]?.contains(.playbackLogImport) == true
-        page.tried = foundRight.tries(profileID: profile.id, volumeUUID: device.volumeUUID)
-        // Of another disk in its place, nothing is known yet.
-        if let done = done[profile.id], done.device == device {
-            page.tried.formUnion(done.tried)
-            page.madeOnIPod = done.playersOwn
-        }
+        page.tried = tried(on: device, of: profile)
+        page.madeOnIPod = doneNow(on: device, of: profile)?.playersOwn ?? []
         return page
+    }
+
+    func tried(on device: MountedDevice, of profile: ExternalDeviceProfile) -> Set<DeviceFirstTry> {
+        foundRight.tries(profileID: profile.id, volumeUUID: device.volumeUUID)
+            .union(doneNow(on: device, of: profile)?.tried ?? [])
+    }
+
+    /// nil for another disk in its place: of that nothing is known yet.
+    func doneNow(on device: MountedDevice, of profile: ExternalDeviceProfile) -> DeviceDoneNow? {
+        done[profile.id].flatMap { $0.device == device ? $0 : nil }
     }
 }
 
 extension DeviceOverviewValues {
+    /// The owner can say of this try that it worked.
+    func canPass(_ first: DeviceFirstTry) -> Bool {
+        ((music?.tries ?? []) + [artwork?.firstTry].compactMap { $0 }).first { $0.id == first }?.passed.isOn == true
+    }
+
     /// What was done on it may have changed since `before`, or can be read only
     /// now: another device, one that came back, PodBox was found, a job ended.
     func isDoneDue(after before: DeviceOverviewValues?) -> Bool {

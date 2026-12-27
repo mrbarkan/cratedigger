@@ -110,6 +110,36 @@ final class DeviceFirstTryTests: XCTestCase {
         XCTAssertNil(ArtistPictureSession.firstArtist(pictures(), artists: artists))
     }
 
+    /// The one that was asked about, or none.
+    func testOnlyThePictureOfThatArtistIsSent() {
+        let plan = pictures([picture(of: "Air"), picture(of: "Björk")])
+        XCTAssertEqual(ArtistPictureSession.operation(for: "Air", in: plan)?.relativePath, "Artwork/People/Air.jpg")
+        XCTAssertNil(ArtistPictureSession.operation(for: "Can", in: plan))
+    }
+
+    func testWhoseWasSentLast() {
+        func record(_ path: String, _ kind: DeviceFileRecord.Kind = .created, _ role: DeviceFileRole = .artistPicture,
+                    on volume: String? = "DISK-A") -> DeviceFileRecord {
+            DeviceFileRecord(relativePath: path, kind: kind, role: role.rawValue, volumeUUID: volume, sessionID: UUID())
+        }
+        let sent = [record("Artwork/People/Air.jpg"), record("Music/Björk/folder.jpg", .created, .artistFolderPicture)]
+        XCTAssertEqual(DeviceFirstTry.lastPicture(in: sent, volumeUUID: "DISK-A"), "Björk")
+        XCTAssertEqual(DeviceFirstTry.lastPicture(in: Array(sent.prefix(1)) + [record("Playlists/Mix.m3u8", .created, .playlist)],
+                                                  volumeUUID: "DISK-A"), "Air")
+        XCTAssertNil(DeviceFirstTry.lastPicture(in: sent, volumeUUID: "DISK-B"))
+        XCTAssertNil(DeviceFirstTry.lastPicture(in: [record("Artwork/People/Air.jpg", on: nil)], volumeUUID: nil))
+    }
+
+    func testWhyNoPictureWasSent() {
+        let right = DeviceTryCard.nothingSent(pictures(there: ["Björk"]), deviceName: "IPOD")
+        XCTAssertEqual(right.title, "The picture is there already")
+        XCTAssertTrue(right.message.contains("Björk") && right.message.contains("It Shows Up"), right.message)
+        let none = DeviceTryCard.nothingSent(pictures(), deviceName: "IPOD")
+        XCTAssertTrue(none.message.contains("Open Pictures"), none.message)
+        XCTAssertEqual(DeviceTryCard.nothingSent(pictures(refusal: "Rescan the device first."), deviceName: "IPOD").message,
+                       "Rescan the device first.")
+    }
+
     // MARK: The owner's word
 
     private func profile(_ volume: String?) -> ExternalDeviceProfile {
@@ -127,7 +157,7 @@ final class DeviceFirstTryTests: XCTestCase {
         XCTAssertFalse(unknown.pass(.picture, on: nil))
     }
 
-    func testTryAgainTakesBackThatOneOnly() {
+    func testCheckAgainTakesBackThatOneOnly() {
         var saved = profile("DISK-A")
         saved.changePodBox { $0.passedChecks = ["M5", "M7", "M15", "M16a"] }
         saved.takeBack(.removal)

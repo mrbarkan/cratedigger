@@ -188,6 +188,7 @@ extension LibraryViewModel {
             .mapValues { .init(date: $0.date, plays: $0.plays, skips: $0.skips) }
         known.done = devicePages.done
         known.foundRight = devicePages.foundRight
+        known.pictureArtists = devicePages.pictureArtists
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)
             return (profile?.id, profile?.name ?? $0.name,
@@ -306,6 +307,7 @@ extension LibraryViewModel {
         case .page(let action): press(action, profileID: profileID)
         case .tick(let row, let isKept): tick(row, isKept, profileID: profileID)
         case .bringPlaysBackOnSync(let isOn): bringPlaysBackOnSync(isOn, profileID: profileID)
+        case .artwork(let change): prefs.changeExternalDeviceProfile(profileID) { $0.apply(change) }
         case .readArtists: readArtistsForTicks()
         case .openAddress(let address): NSWorkspace.shared.open(address)
         case .sendVideos: device.map(sendVideos(to:))

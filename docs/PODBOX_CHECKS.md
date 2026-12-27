@@ -203,9 +203,9 @@ get only a picture you chose here.
    page shows it too.
 4. Press **Apply**. Until you have marked this check passed, Apply writes
    **one** picture only: the first one you changed in the sheet (else the
-   first ready one), and the footer says "Writing one picture first. Check it
-   on the iPod, then mark the check as passed in Preferences ▸ Devices to
-   write the rest." The other ready pictures stay ready. Eject the iPod.
+   first ready one), and the footer says "Writing one picture first. Look at
+   it on the iPod, then press It Shows Up on its Artwork page to write the
+   rest." The other ready pictures stay ready. Eject the iPod.
 5. On the iPod: Settings > Library > Maintenance > **Update Art Cache**, then
    open that artist. Before you run Update Art Cache, look at the artist once
    and note whether the picture is already there (that is check M12).

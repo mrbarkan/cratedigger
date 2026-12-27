@@ -25,6 +25,7 @@ struct DeviceOverviewValues: Equatable {
     /// nil for a device without that page.
     var firmware: FirmwarePageValues?
     var music: MusicPageValues?
+    var artwork: ArtworkPageValues?
     var settings: PlayerSettingsValues?
 
     /// Send Videos… and Eject.
@@ -77,10 +78,11 @@ enum DevicePagePress: Equatable {
     /// It Came Back and Check Again.
     case passFirmwareTry, takeBackFirmwareTry
     case showFirmwareCopies
-    /// A key of the Music page.
+    /// A key of the Music or the Artwork page.
     case page(DevicePageAction)
     case tick(DeviceKeepChoices.Row, Bool)
     case bringPlaysBackOnSync(Bool)
+    case artwork(ArtworkPageChange)
     /// The ticks came on screen, or the library changed under them.
     case readArtists
     /// Only an address from Core's catalogue or its guide.
@@ -142,6 +144,8 @@ final class DevicePagesModel: ObservableObject {
     var doneLook = 0
     /// The tries that had nothing to do, as it was right already.
     var foundRight = DeviceTriesFoundRight()
+    /// By saved device: whose picture goes first, once that was worked out.
+    var pictureArtists: [UUID: DevicePictureArtist] = [:]
     let musicLists = MusicListsModel()
 
     /// Something was noted, so what is shown may have changed.
@@ -242,6 +246,7 @@ final class DevicePagesModel: ObservableObject {
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil
         done[profileID] = nil
+        pictureArtists[profileID] = nil
         if overview?.profile.id == profileID { overview = nil }
     }
 }

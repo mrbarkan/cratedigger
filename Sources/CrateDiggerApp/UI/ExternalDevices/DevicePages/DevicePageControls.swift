@@ -116,6 +116,48 @@ struct DeviceChoice<Value: Hashable & Sendable>: View {
     }
 }
 
+/// One of many: a key with the chosen one on it, which opens the list.
+struct DevicePopUp<Value: Hashable & Sendable>: View {
+    @Environment(\.carbon) private var theme
+    @Environment(\.interfaceStyle) private var interfaceStyle
+    let label: String
+    let options: [DevicePageChoice<Value>]
+    let selection: Value
+    let choose: (Value) -> Void
+
+    private var chosen: String { options.first { $0.value == selection }?.title ?? "" }
+
+    var body: some View {
+        let shape = CarbonGeometry.styledShape(6, for: interfaceStyle)
+        Menu {
+            Picker(label, selection: Binding(get: { selection }, set: { if $0 != selection { choose($0) } })) {
+                ForEach(options) { Text(verbatim: $0.title).tag($0.value) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: chosen).font(CarbonFont.sans(11.5, weight: .semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8.5, weight: .bold))
+            }
+            .foregroundStyle(theme.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(shape.fill(theme.pageInks.chosen))
+            .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(0.6), lineWidth: 1))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(label), \(chosen)")
+        }
+        // A borderless menu draws its label as a black template.
+        .menuStyle(.button)
+        .buttonStyle(.carbonHover)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
 /// A field to type in. Escape empties it.
 struct DeviceField: View {
     @Environment(\.carbon) private var theme
@@ -237,6 +279,30 @@ struct DeviceMessageBoard: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(minHeight: 40)
+        }
+    }
+}
+
+/// What PodBox's settings on the iPod mean for this page.
+struct DeviceNotesBoard: View {
+    @Environment(\.carbon) private var theme
+    let notes: [PodBoxNote]
+
+    var body: some View {
+        DeviceBoard(title: "Good to know") {
+            ForEach(notes) { note in
+                if note.id != notes.first?.id { DeviceRowLine(inset: 14) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: note.text)
+                        .font(CarbonFont.sans(12))
+                        .foregroundStyle(theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let path = note.menuPath { DeviceMenuPath(path: path) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+            }
         }
     }
 }

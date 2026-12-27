@@ -224,6 +224,10 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(noLibrary?.importPlays.isOn, false)
         XCTAssertEqual(noLibrary?.undo?.isOn, false)
         XCTAssertEqual(noLibrary?.whyNot, "Connect the drive with your library first.")
+        let busy = plays { $0.device.job = .writingExtras }
+        XCTAssertEqual(busy?.importPlays.isOn, false)
+        XCTAssertEqual(busy?.whyNot, "Wait until the job in the bar below is done.")
+        XCTAssertEqual(busy?.undo?.isOn, true)
     }
 
     // MARK: Playlists
@@ -242,6 +246,16 @@ final class MusicPageValuesTests: XCTestCase {
         playlists = try XCTUnwrap(values(facts).playlists)
         XCTAssertEqual(playlists.write?.isOn, false)
         XCTAssertEqual(playlists.whyNot, DevicePlaylistPlanner.noCatalog)
+
+        facts.device.takesPlaylists = true
+        facts.device.job = .sync(of: nil, .starting)
+        playlists = try XCTUnwrap(values(facts).playlists)
+        XCTAssertEqual(playlists.write?.isOn, false)
+        XCTAssertEqual(playlists.whyNot, "Wait until the Sync is done.")
+        XCTAssertEqual(playlists.made.first?.importIt.isOn, false)
+        XCTAssertEqual(playlists.madeWhyNot, "Wait until the Sync is done.")
+        facts.device.job = nil
+        XCTAssertNil(values(facts).playlists?.madeWhyNot)
 
         facts.device.firmwareHoldLine = "Wait."
         facts.isLibraryConnected = false

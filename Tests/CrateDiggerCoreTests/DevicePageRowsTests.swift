@@ -91,7 +91,7 @@ final class DevicePageRowsTests: XCTestCase {
             Place("In artist folders", "Artwork, Artist pictures", art.pictures?.choices.first { $0.value == .artistFolders }),
             Place("artistPicturesCaption", "Artwork, Artist pictures", art.pictures?.note),
             Place("Verified on this iPod (M5)", "Artwork, the first try", art.firstTry?.passed),
-            Place("verifiedCaption", "Artwork, Artist pictures", art.pictures?.when),
+            Place("verifiedCaption", "Artwork, that card", art.firstTry?.text),
             Place("Find missing artist pictures automatically", "Artwork, Artist pictures", art.pictures?.finds),
             Place("At the end of each transfer, looks up", "Artwork, Artist pictures", art.pictures?.finds.caption),
             Place("Artist Pictures…", "Artwork, Artist pictures", art.pictures?.open),

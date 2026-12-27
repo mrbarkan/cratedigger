@@ -72,6 +72,7 @@ final class DeviceTryCardTests: XCTestCase {
         XCTAssertEqual(picture.whyNot, "Artist pictures are off. Choose where they go first.")
         picture = card(.picture, off, tried: [.picture])
         XCTAssertTrue(picture.passed.isOn, "it was sent before they were turned off")
+        XCTAssertEqual(picture.whyNot, "Artist pictures are off. Choose where they go first.", "the first key is still off")
 
         var noCatalog = facts()
         noCatalog.takesPlaylists = false
@@ -88,12 +89,29 @@ final class DeviceTryCardTests: XCTestCase {
                        "it also takes away the one that was written, once that is unticked")
     }
 
+    func testNoneIsStartedWhileAJobRuns() {
+        var busy = facts()
+        busy.job = .sync(of: nil, .starting)
+        XCTAssertEqual(busy.whyBusy, "Wait until the Sync is done.")
+        for id in [DeviceFirstTry.picture, .playlists] {
+            XCTAssertEqual(card(id, busy).first?.isOn, false)
+            XCTAssertEqual(card(id, busy).whyNot, busy.whyBusy)
+            XCTAssertEqual(card(id, busy, tried: [id]).passed.isOn, true)
+            XCTAssertEqual(card(id, busy, tried: [id]).whyNot, busy.whyBusy)
+        }
+        XCTAssertEqual(card(.removal, busy).whyNot, "Works can be pressed once a Sync has removed something from this iPod.")
+        busy.job = .rip
+        XCTAssertEqual(busy.whyBusy, "Wait until the job in the bar below is done.")
+        busy.job = nil
+        XCTAssertNil(busy.whyBusy)
+    }
+
     func testAPassedOneCanBeTakenBack() {
         for id in DeviceFirstTry.allCases {
             let passed = card(id, facts(passed: [id.check]))
             XCTAssertTrue(passed.isPassed)
             XCTAssertFalse(passed.passed.isOn)
-            XCTAssertEqual(passed.again, DevicePageKey(title: "Try Again", action: .tryAgain(id), isOn: true))
+            XCTAssertEqual(passed.again, DevicePageKey(title: "Check Again", action: .tryAgain(id), isOn: true))
             XCTAssertNil(passed.whyNot)
             XCTAssertTrue(card(id, facts(connected: false, passed: [id.check])).isPassed, "also while it is away")
             var held = facts(passed: [id.check])

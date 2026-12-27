@@ -23,6 +23,17 @@ public enum DeviceFirstTry: String, CaseIterable, Sendable {
         return Set(records.lazy.filter { $0.volumeUUID == volumeUUID }.compactMap(proven))
     }
 
+    /// Whose picture was the last one written on this disk, as its file or its
+    /// folder is named. nil for none.
+    public static func lastPicture(in records: [DeviceFileRecord], volumeUUID: String?) -> String? {
+        guard let volumeUUID,
+              let last = records.last(where: { $0.volumeUUID == volumeUUID && proven(by: $0) == .picture }) else { return nil }
+        let path = last.relativePath as NSString
+        return last.role == DeviceFileRole.artistPicture.rawValue
+            ? (path.lastPathComponent as NSString).deletingPathExtension
+            : (path.deletingLastPathComponent as NSString).lastPathComponent
+    }
+
     private static func proven(by record: DeviceFileRecord) -> DeviceFirstTry? {
         switch record.kind {
         case .created, .replaced:
@@ -87,7 +98,7 @@ extension ExternalDeviceProfile {
         return true
     }
 
-    /// Try Again.
+    /// Check Again.
     public mutating func takeBack(_ first: DeviceFirstTry) {
         changePodBox { $0.passedChecks.remove(first.check) }
     }

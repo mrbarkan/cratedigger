@@ -155,7 +155,8 @@ struct MusicPlaylistsBoard: View {
                 DeviceRowLine(inset: 14)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Made on the iPod").font(CarbonFont.sans(12.5, weight: .medium)).foregroundStyle(theme.ink)
-                    DeviceNote(MusicPageValues.Playlists.madeText).padding(.bottom, 4)
+                    DeviceNote(isReasonSaid ? MusicPageValues.Playlists.madeText
+                               : playlists.madeWhyNot ?? MusicPageValues.Playlists.madeText).padding(.bottom, 4)
                     ForEach(playlists.made) { made in
                         HStack(spacing: 9) {
                             Image(systemName: "music.note.list")
@@ -171,30 +172,6 @@ struct MusicPlaylistsBoard: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-            }
-        }
-    }
-}
-
-/// What PodBox's settings on the iPod mean for this page.
-struct MusicNotes: View {
-    @Environment(\.carbon) private var theme
-    let notes: [PodBoxNote]
-
-    var body: some View {
-        DeviceBoard(title: "Good to know") {
-            ForEach(notes) { note in
-                if note.id != notes.first?.id { DeviceRowLine(inset: 14) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: note.text)
-                        .font(CarbonFont.sans(12))
-                        .foregroundStyle(theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let path = note.menuPath { DeviceMenuPath(path: path) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
             }
         }
     }
