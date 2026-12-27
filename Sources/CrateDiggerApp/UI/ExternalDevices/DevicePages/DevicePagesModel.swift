@@ -26,6 +26,7 @@ struct DeviceOverviewValues: Equatable {
     var firmware: FirmwarePageValues?
     var music: MusicPageValues?
     var artwork: ArtworkPageValues?
+    var settings: PlayerSettingsValues?
 
     /// Send Videos… and Eject.
     var canUseDevice: Bool { isConnected && !isHeld }
@@ -74,7 +75,7 @@ enum DevicePagePress: Equatable {
     case lookUpReleases
     /// The other firmwares are on screen, without their sizes.
     case countFirmwareSizes
-    /// It Came Back and Try Again.
+    /// It Came Back and Check Again.
     case passFirmwareTry, takeBackFirmwareTry
     case showFirmwareCopies
     /// A key of the Music or the Artwork page.
@@ -86,6 +87,13 @@ enum DevicePagePress: Equatable {
     case readArtists
     /// Only an address from Core's catalogue or its guide.
     case openAddress(URL)
+}
+
+/// A row of the iPod Settings page of a saved device.
+struct DeviceSettingPlace: Equatable {
+    let profileID: UUID
+    /// `PlayerSettingsValues.Row.id`.
+    let id: String
 }
 
 /// Which page of which device is shown, apart from `LibraryViewModel` so that
@@ -115,9 +123,12 @@ final class DevicePagesModel: ObservableObject {
     /// Devices whose space is being looked at, and whether to look again after.
     var spaceLooks: [UUID: Bool] = [:]
 
-    /// Bound for the try of the Firmware page, until that has scrolled there.
-    @Published var isShowingFirmwareTry = false
-    /// For which iPods Show Me How was opened.
+    /// The device whose Firmware page is bound for its try, until that has
+    /// scrolled there.
+    @Published private(set) var boundForFirmwareTry: UUID?
+    /// The row the iPod Settings page is bound for, until that has scrolled there.
+    @Published private(set) var boundForSetting: DeviceSettingPlace?
+    /// How far the first try of the firmware is on each iPod.
     var openedTries = FirmwareTryOpened()
     /// By saved device: when the owner last asked for a look at new firmware.
     var askedLooks: [UUID: Date] = [:]
@@ -162,7 +173,26 @@ final class DevicePagesModel: ObservableObject {
     }
 
     func show(_ values: DeviceOverviewValues?) {
+        // The try goes with the plug: it is not to scroll by itself later.
+        if let values, !values.isConnected, values.profile.id == boundForFirmwareTry { boundForFirmwareTry = nil }
         if values != overview { overview = values }
+    }
+
+    /// Nothing for a device that is away: its try is not on the page.
+    func bringUpFirmwareTry(isConnected: Bool, profileID: UUID) {
+        if isConnected { boundForFirmwareTry = profileID }
+    }
+
+    func firmwareTryIsUp(profileID: UUID) {
+        if boundForFirmwareTry == profileID { boundForFirmwareTry = nil }
+    }
+
+    func bringUpSetting(_ id: String, profileID: UUID) {
+        boundForSetting = DeviceSettingPlace(profileID: profileID, id: id)
+    }
+
+    func settingIsUp(profileID: UUID) {
+        if boundForSetting?.profileID == profileID { boundForSetting = nil }
     }
 
     /// About the device on screen; with none, nothing changes.
@@ -209,6 +239,9 @@ final class DevicePagesModel: ObservableObject {
         state.forget(profileID: profileID)
         lastSeenStore.remove(profileID: profileID)
         lastSeen = nil
+        openedTries.startOver(profileID: profileID)
+        firmwareTryIsUp(profileID: profileID)
+        settingIsUp(profileID: profileID)
         space[profileID] = nil
         askedLooks[profileID] = nil
         copiesOfThoseAway[profileID] = nil

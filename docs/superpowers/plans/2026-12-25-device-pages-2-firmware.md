@@ -75,7 +75,7 @@ public enum FirmwareGuideLook { public static func isDue(last: Date?, now: Date)
 ```
 
 - `Go Back to 13 Nov 2026…` when the previous one has a date, else `Go Back…`.
-- The try: `canPass` once Show Me How was opened for this device in this session, connected and matched; passing asks "Did the iPod start again and show up here without its firmware folder?" and only then sets `M16a`. Try Again takes it back.
+- The try: `canPass` while the firmware folder is in its place, once Show Me How was opened or the folder was seen away for this device in this session, connected and matched; passing asks whether the iPod showed up without its folder and starts as before, and only then sets `M16a`. Check Again takes it back.
 - Unplugged: from `DeviceLastSeen`: what runs, others by name, with the date; no keys but the guide's page keys and Show in Finder.
 - A failed look in the background is silent; the version line then shows the last one known with its date, or nothing.
 - [ ] **Step 1: Failing tests:** each `State`; every key of `FirmwareActions` has a place (a test walks its public buttons); held; damaged; marks; model without packages; not an iPod; look due rules; try rules, also after binding to another disk.

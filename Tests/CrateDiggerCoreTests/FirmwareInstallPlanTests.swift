@@ -324,12 +324,13 @@ final class FirmwareInstallPlanTests: XCTestCase {
     // MARK: - Changed defaults
 
     func testDefaultsAreForBuildsFromBeforeTheyChanged() throws {
-        let all = ["volume limit", "volume adjustment mode", "dock and car sound"]
+        let all = ["volume limit", "volume adjustment mode", "dock and car sound", "idle poweroff"]
         let expected: [String: [String]] = [
             "-261128": all,
-            "-261129": ["volume limit", "volume adjustment mode"],
-            "-261130": ["volume limit", "volume adjustment mode"],
-            "-261201": [],
+            "-261129": ["volume limit", "volume adjustment mode", "idle poweroff"],
+            "-261130": ["volume limit", "volume adjustment mode", "idle poweroff"],
+            "-261201": ["idle poweroff"],
+            "-261202": [],
             "v4.0": [],
         ]
         for (version, settings) in expected {
@@ -341,7 +342,7 @@ final class FirmwareInstallPlanTests: XCTestCase {
     }
 
     func testTheOldValuesAreAddedAtTheEnd() throws {
-        let lines = "volume limit: 6\nvolume adjustment mode: direct\ndock and car sound: same\n"
+        let lines = "volume limit: 6\nvolume adjustment mode: direct\ndock and car sound: same\nidle poweroff: 10\n"
         func config(_ before: String, line: UInt = #line) throws -> String? {
             try Make.planned(["config.cfg": before, "rockbox-info.txt": Make.info("-261113")]).text("config.cfg")
         }
@@ -353,9 +354,9 @@ final class FirmwareInstallPlanTests: XCTestCase {
         // A line that is there is never changed, however it is written.
         XCTAssertEqual(try config("Volume Limit:0\n  dock and car sound : off\n"),
                        "Volume Limit:0\n  dock and car sound : off\nvolume adjustment mode: direct\n"
-                       + "dock and car sound: same\n")
-        XCTAssertEqual(try config("  dock and car sound: off\nvolume limit: 0\nvolume adjustment mode: perceptual\n"),
-                       "  dock and car sound: off\nvolume limit: 0\nvolume adjustment mode: perceptual\n")
+                       + "dock and car sound: same\nidle poweroff: 10\n")
+        let named = "  dock and car sound: off\nvolume limit: 0\nvolume adjustment mode: perceptual\nidle poweroff: 0\n"
+        XCTAssertEqual(try config(named), named)
     }
 
     func testBothSettingsFilesGetTheLinesAndNoneIsMade() throws {
@@ -367,7 +368,7 @@ final class FirmwareInstallPlanTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(both.text("config.cfg.new")).contains("dock and car sound: same\n"))
         XCTAssertEqual(try both.text("config.cfg.old"), "a: 0\n")
         XCTAssertEqual(both.plan.addedDefaults.map(\.setting),
-                       ["volume limit", "volume adjustment mode", "dock and car sound"])
+                       ["volume limit", "volume adjustment mode", "dock and car sound", "idle poweroff"])
 
         let none = try Make.planned(["rockbox-info.txt": info])
         XCTAssertFalse(none.paths.contains { $0.hasPrefix("config.cfg") })
@@ -542,7 +543,8 @@ final class FirmwareInstallPlanTests: XCTestCase {
             XCTAssertEqual(made.origin(spelled(path)), .old(spelled(path)), path)
         }
         XCTAssertEqual(try made.text(spelled("config.cfg")),
-                       config + "volume limit: 6\nvolume adjustment mode: direct\ndock and car sound: same\n")
+                       config + "volume limit: 6\nvolume adjustment mode: direct\ndock and car sound: same\n"
+                       + "idle poweroff: 10\n")
         XCTAssertEqual(try made.text(spelled("themes/scrim.cfg")), "new scrim")
         XCTAssertEqual(try made.text(spelled("tagnavi.config")), "new tagnavi")
         XCTAssertEqual(try made.text(spelled("games/spike.pbg")), "new game")

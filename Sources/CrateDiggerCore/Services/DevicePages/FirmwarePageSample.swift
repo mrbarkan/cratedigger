@@ -7,6 +7,7 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
     case beforeTry = "try"
     case tryOpen = "try-open"
     case inTry = "in-try"
+    case backAgain = "back-again"
     case cutOff = "cut-off"
     case none
     case notStarted = "not-started"
@@ -44,7 +45,7 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
 
         var facts = FirmwarePageFacts(deviceName: self == .notAnIPod ? "Demo player" : "Demo iPod", isIPod: self != .notAnIPod,
                                       isConnected: !isAway, isMatchedByUUID: self != .byName)
-        if ![.beforeTry, .tryOpen, .inTry, .neverSeen, .none].contains(self) {
+        if ![.beforeTry, .tryOpen, .inTry, .backAgain, .neverSeen, .none, .notAnIPod].contains(self) {
             facts.passed = [FirmwareActions.m16aCheck]
             facts.copies = [Self.copy]
         }
@@ -62,11 +63,12 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
         facts.situation = .decide(situation, record: nil)
         facts.isChecking = self == .checking
         facts.hasOpenedTry = self == .tryOpen
-        if self == .held { facts.holdLine = FirmwareSheetText.paneLine(isSilent: false) }
+        facts.hasSeenAway = self == .inTry || self == .backAgain
+        if self == .held { facts.holdLine = FirmwarePageValues.holdLine(isSilent: false, isRestarting: false) }
         if self == .notStarted {
             facts.notes = [PodBoxNote(kind: .notBooted, text: "Start PodBox once on the iPod, so that it sets itself up.")]
         }
-        if self == .parked { facts.sizes = [rockPod.folderName: 31_400_000] }
+        if self == .parked || self == .inTry { facts.sizes = [rockPod.folderName: 31_400_000] }
         if let live = facts.live, self != .checking {
             let answer: FirmwareUpdateAnswer = self == .failed ? .failed("This Mac is offline.")
                 : self == .otherModel ? .upToDate : .newer

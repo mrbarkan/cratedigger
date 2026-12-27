@@ -258,8 +258,12 @@ same, and so do the saved marks, so nothing already passed has to be done again.
   since. If there was nothing to do because it is already right, that counts too.
 - Sync removing music has no first key: the card lists the steps, and Works turns on after a
   Sync has removed an album.
-- The firmware try is done by hand with today's steps, which leave no record. So It Came Back
-  turns on once Show Me How was opened, and asks once whether the iPod started again.
+- The firmware try is done by hand with today's steps, which leave no record. It Came Back is
+  on only while the firmware folder is in its place, and only once Show Me How was opened or
+  CrateDigger has seen the folder away on that disk since the app was opened. It then asks
+  whether the iPod showed up without the folder and starts as before. Check Again (its Try
+  Again) starts from the first step. An iPod is one by its kind or by the build on it; any
+  other player has no such try.
 - Where the first key cannot work (pictures off, known only by name, not connected) it is off
   and says why. Only the owner's click passes a try. Setup can take it back (Try Again).
 

@@ -6,6 +6,8 @@ import SwiftUI
 struct DevicePageInks {
     /// `ink3` for words that have to be read.
     let quiet: Color
+    /// `ink2`, likewise.
+    let second: Color
     /// The accent for small symbols and words.
     let accent: Color
     /// On the key of a page that is not open.
@@ -29,6 +31,7 @@ struct DevicePageInks {
             + [theme.well.opacity(theme.isDark ? 0.55 : 0.45), .black.opacity(theme.isDark ? 0.28 : 0.035)]
             .map { $0.paletteColor.composited(over: paper) } + [inUse.paletteColor.composited(over: paper)]
         quiet = Color(palette: ReadableInk.settled(theme.ink3.paletteColor, toward: ink, on: surfaces))
+        second = Color(palette: ReadableInk.settled(theme.ink2.paletteColor, toward: ink, on: surfaces))
         let accents = [theme.orange, theme.orangeLo, theme.orangeHi].map(\.paletteColor)
         accent = Color(palette: ReadableInk.settled(ReadableInk.clearest(of: accents, on: surfaces), toward: ink, on: surfaces))
         pageKey = Color(palette: ReadableInk.settled(

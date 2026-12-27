@@ -12,6 +12,8 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
 
     public enum Action: Equatable, Sendable {
         case openPage(DevicePage)
+        /// The row of that name on the iPod Settings page (`PlayerSettingsValues.Row.id`).
+        case openSetting(String)
         case firmware(FirmwareAction)
         case showFirmwareTry, importPlays, cleanUpMacFiles, chooseRoot
     }
@@ -49,8 +51,11 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
         case .stepOnIPod: return .artwork
         case .featureStopped, .firstTry:
             // Mac files are cleared from the card itself; Setup has the same key.
-            guard case .openPage(let page)? = action else { return .setup }
-            return page
+            switch action {
+            case .openPage(let page): return page
+            case .openSetting: return .settings
+            default: return .setup
+            }
         }
     }
 }
@@ -58,6 +63,9 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
 /// Everything the Overview and the bar under each page are worked out from.
 public struct DeviceOverviewFacts: Equatable, Sendable {
     public var kind: ExternalDeviceKind
+    /// One saved as another kind is an iPod all the same when the build on it
+    /// is for one, or was when it was last seen.
+    public var hasBuildForIPod = false
     public var deviceName: String
     public var isConnected: Bool
     public var isMatchedByUUID: Bool
@@ -107,7 +115,9 @@ public struct DeviceOverviewFacts: Equatable, Sendable {
         self.isMatchedByUUID = isMatchedByUUID
     }
 
-    var noun: String { kind == .rockboxIPod ? "iPod" : "device" }
+    public var isIPod: Bool { kind == .rockboxIPod || hasBuildForIPod }
+
+    var noun: String { isIPod ? "iPod" : "device" }
 
     /// It is, or was when it was last seen.
     var runsRockbox: Bool {
@@ -128,7 +138,7 @@ public struct DeviceOverview: Equatable, Sendable {
 
     public init(_ facts: DeviceOverviewFacts) {
         // In the order of the levels.
-        let cards = [Self.cutOffFirmware(facts), Self.knownByName(facts), Self.syncCannotRemove(facts)]
+        let cards = [Self.cutOffFirmware(facts), Self.firmwareFolderAway(facts), Self.knownByName(facts), Self.syncCannotRemove(facts)]
             .compactMap { $0 }
             + Self.stoppedFeatures(facts)
             + [Self.firmwareUpdate(facts), Self.playsWaiting(facts)].compactMap { $0 }
@@ -161,7 +171,7 @@ public struct DeviceOverview: Equatable, Sendable {
         guard let actions = facts.firmwareActions, actions.wasLookedAt else {
             return notSeen(facts, "your \(noun)") + (cards.isEmpty ? "" : waiting)
         }
-        if facts.kind == .rockboxIPod, let empty = actions.emptyLine { return empty + waiting }
+        if facts.isIPod, let empty = actions.emptyLine { return empty + waiting }
         return "Your \(noun) is fine." + waiting
     }
 
@@ -189,6 +199,19 @@ public struct DeviceOverview: Equatable, Sendable {
         }
         return DeviceCard(id: "cutOffFirmware", level: .cutOffFirmware, title: title, text: text,
                           key: finish.title, action: .firmware(finish.action), needsDevice: true)
+    }
+
+    /// Without that folder it cannot start its firmware.
+    private static func firmwareFolderAway(_ facts: DeviceOverviewFacts) -> DeviceCard? {
+        guard facts.isConnected, let actions = facts.firmwareActions, actions.isInFirstTry else { return nil }
+        guard facts.isIPod else {
+            return DeviceCard(id: "firmwareFolderAway", level: .cutOffFirmware, title: "Its firmware folder has another name",
+                              text: actions.caption ?? "", key: "Open \(DevicePage.firmware.title)", action: .openPage(.firmware))
+        }
+        return DeviceCard(id: "firmwareFolderAway", level: .cutOffFirmware, title: "Its firmware folder is away",
+                          text: "You are checking whether this iPod connects without it. It cannot start its firmware "
+                              + "until you put the folder back.",
+                          key: "Show the Steps", action: .showFirmwareTry, needsDevice: true)
     }
 
     private static func knownByName(_ facts: DeviceOverviewFacts) -> DeviceCard? {
@@ -227,10 +250,11 @@ public struct DeviceOverview: Equatable, Sendable {
         }.map { note in
             let isClearedHere = note.kind == .macFiles
             let page = DeviceNotePlaces.pages(note.kind)[0]
+            let open = DeviceNotePlaces.setting(note.kind).map(DeviceCard.Action.openSetting) ?? .openPage(page)
             return DeviceCard(id: "note.\(note.kind.rawValue)", level: .featureStopped,
                               title: title(note.kind, noun: facts.noun), text: note.text, menuPath: note.menuPath,
                               key: isClearedHere ? "Clear Now…" : "Open \(page.title)",
-                              action: isClearedHere ? .cleanUpMacFiles : .openPage(page),
+                              action: isClearedHere ? .cleanUpMacFiles : open,
                               needsDevice: isClearedHere)
         }
     }
@@ -261,7 +285,7 @@ public struct DeviceOverview: Equatable, Sendable {
             title = (record.release.map(FirmwareText.name(of:)) ?? "Newer firmware") + " is out"
             what = "It is newer than the one on this \(facts.noun)."
         }
-        func card(_ text: String, _ key: String, _ action: DeviceCard.Action) -> DeviceCard {
+        func card(_ text: String, _ key: String?, _ action: DeviceCard.Action?) -> DeviceCard {
             DeviceCard(id: "firmwareUpdate", level: .firmwareUpdate, title: title, text: text, key: key, action: action,
                        needsDevice: true)
         }
@@ -270,6 +294,8 @@ public struct DeviceOverview: Equatable, Sendable {
         }
         // Off for the try alone.
         guard main.isOn else {
+            // Its steps are for an iPod's keys.
+            guard facts.isIPod else { return card(what + " " + FirmwareText.neverChanged, nil, nil) }
             return card(what + (actions.caption.map { " " + $0 } ?? ""), "Show Me How", .showFirmwareTry)
         }
         if case .switchTo = main.action {
@@ -330,6 +356,15 @@ public enum DeviceNotePlaces {
         case .artistArtOff: return preferences.artistPictures != .off
         case .embeddedArtOnly: return writesCoverJPG
         case .unnameableArtists, .symbolNamesNeedUpdate, .pathTooLong, .compilationWithoutAlbumArtist: return false
+        }
+    }
+
+    /// The row of the iPod Settings page that it is about.
+    static func setting(_ kind: PodBoxNote.Kind) -> String? {
+        switch kind {
+        case .musicNotScanned: return "database scan paths"
+        case .playLogOff: return "play log"
+        default: return nil
         }
     }
 

@@ -8,13 +8,27 @@ import Foundation
 extension LibraryViewModel {
     /// Show Me How: the steps count as seen for the disk that is connected now.
     func showFirmwareTry(profileID: UUID) {
-        if let device = mountedDevice(forProfileID: profileID), let profile = deviceProfile(for: device),
-           profile.isMatchedByUUID(device) {
+        let device = mountedDevice(forProfileID: profileID)
+        if let device, let profile = deviceProfile(for: device), profile.isMatchedByUUID(device) {
             devicePages.openedTries.open(profileID: profileID, volumeUUID: device.volumeUUID)
         }
-        devicePages.isShowingFirmwareTry = true
+        devicePages.bringUpFirmwareTry(isConnected: device != nil, profileID: profileID)
         openDevicePage(.firmware, profileID: profileID)
         refreshDevicePages()
+    }
+
+    /// After each look at its folders: the try can be passed once the folder
+    /// was seen away and is back.
+    func noticeFirmwareTry(_ situation: FirmwareSituation?, on device: MountedDevice, profileID: UUID) {
+        guard deviceProfile(for: device)?.isMatchedByUUID(device) == true else { return }
+        devicePages.openedTries.looked(situation, profileID: profileID, volumeUUID: device.volumeUUID)
+    }
+
+    /// Check Again: the steps start from the first.
+    func takeBackFirmwareTry(profileID: UUID) {
+        devicePages.openedTries.startOver(profileID: profileID)
+        prefs.changeExternalDeviceProfile(profileID) { $0.takeBackFirmwareTry() }
+        devicePages.bringUpFirmwareTry(isConnected: mountedDevice(forProfileID: profileID) != nil, profileID: profileID)
     }
 
     /// It Came Back. Passed only on a yes, and only for the disk that is

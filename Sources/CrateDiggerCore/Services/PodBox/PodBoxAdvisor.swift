@@ -37,17 +37,17 @@ public enum PodBoxAdvisor {
         }
         if podBox, !config.artistArt, !config.isUnreadable {
             notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this player.",
-                                    menuPath: "Settings ▸ Appearance ▸ Interface Elements ▸ Art Rows ▸ Artist Art Rows"))
+                                    menuPath: PlayerSettingsTable.menuPath("database artist art")))
         }
         let music = "/" + DeviceArtTree.trimmedSlashes(musicSubpath)
         if podBox, !config.scanPaths.contains(where: { covers($0, music) }) {
             notes.append(PodBoxNote(kind: .musicNotScanned,
                                     text: "This player only scans \(config.scanPaths.joined(separator: ", ")). Music in \(music) will not appear.",
-                                    menuPath: "Settings ▸ Library ▸ Database ▸ Select Directories to Scan" + everythingMode))
+                                    menuPath: PlayerSettingsTable.menuPath("database scan paths")))
         }
         if podBox, config.playLogMode == .off {
             notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported.",
-                                    menuPath: "Settings ▸ Playback Settings ▸ Logging" + everythingMode))
+                                    menuPath: PlayerSettingsTable.menuPath("play log")))
         }
         if podBox {
             let names = ArtistOnDevice.all(in: catalog, volumeRoot: volumeRoot).map(\.name).sorted()
@@ -102,10 +102,6 @@ public enum PodBoxAdvisor {
     }
 
     // MARK: - Private
-
-    /// PodBox hides these two rows until Settings Mode, near the foot of its
-    /// Settings menu, is set to Everything.
-    private static let everythingMode = " (Settings Mode: Everything)"
 
     private static func count(_ number: Int, _ one: String, _ many: String) -> String {
         "\(number) \(number == 1 ? one : many)"

@@ -16,7 +16,10 @@ public struct ChangedDefault: Equatable, Sendable {
 /// The changed defaults each source is known to have, and how they are written
 /// into a settings file.
 public enum FirmwareDefaults {
-    /// Read from PodBox's source history. The list is ours to keep.
+    /// Read from PodBox's source history, its whole settings table compared from
+    /// 14 Nov to 25 Dec 2026, for the iPod Video. Other models have old values
+    /// of their own: the volume of a Classic went to +12 dB. The list is ours to
+    /// keep. New looks that come with a theme are not in it.
     static let podBox = [
         ChangedDefault(setting: "volume limit", oldValue: "6", before: "2026-12-01",
                        sentence: "The volume now stops at 0 dB instead of +6 dB."),
@@ -24,6 +27,8 @@ public enum FirmwareDefaults {
                        sentence: "The volume now moves in Perceptual steps instead of Direct ones."),
         ChangedDefault(setting: "dock and car sound", oldValue: "same", before: "2026-11-29",
                        sentence: "A dock or a car now gets the music without your EQ."),
+        ChangedDefault(setting: "idle poweroff", oldValue: "10", before: "2026-12-02",
+                       sentence: "Left alone, it now goes to sleep after 5 minutes. Before, it switched off after 10."),
     ]
 
     /// `config` with a line added at the end for each of `defaults` that it

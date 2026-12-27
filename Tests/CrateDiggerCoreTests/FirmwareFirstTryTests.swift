@@ -51,4 +51,27 @@ final class FirmwareFirstTryTests: XCTestCase {
         opened.open(profileID: device, volumeUUID: nil)
         XCTAssertFalse(opened.contains(profileID: device, volumeUUID: nil))
     }
+
+    func testTheFolderIsSeenAwayOnOneDiskUntilTheTryStartsOver() {
+        let device = UUID(), other = UUID()
+        let away = FirmwareSituation.decide(.init(parked: [".rockbox-away"]), record: nil)
+        var tries = FirmwareTryOpened()
+        tries.looked(.calm, profileID: device, volumeUUID: "DISK-A")
+        tries.looked(nil, profileID: device, volumeUUID: "DISK-A")
+        tries.looked(away, profileID: device, volumeUUID: nil)
+        XCTAssertEqual(tries, FirmwareTryOpened())
+
+        for id in [device, other] {
+            tries.open(profileID: id, volumeUUID: "DISK-A")
+            tries.looked(away, profileID: id, volumeUUID: "DISK-A")
+        }
+        tries.looked(.calm, profileID: device, volumeUUID: "DISK-A")
+        XCTAssertTrue(tries.hasSeenAway(profileID: device, volumeUUID: "DISK-A"), "it is back now, and was away")
+        XCTAssertFalse(tries.hasSeenAway(profileID: device, volumeUUID: "DISK-B"))
+        tries.startOver(profileID: device)
+        XCTAssertFalse(tries.hasSeenAway(profileID: device, volumeUUID: "DISK-A"))
+        XCTAssertFalse(tries.contains(profileID: device, volumeUUID: "DISK-A"))
+        XCTAssertTrue(tries.hasSeenAway(profileID: other, volumeUUID: "DISK-A"))
+        XCTAssertTrue(tries.contains(profileID: other, volumeUUID: "DISK-A"))
+    }
 }

@@ -50,18 +50,21 @@ public enum FirmwareGuide {
     public static let readOn = "2026-12-26"
     public static let notStated = "Not stated"
 
-    /// Two short paragraphs, true of any player.
-    public static let whatIsAFirmware = [
-        "A firmware is the software that runs the player itself: the menus, the music and everything you see on its screen.",
-        "CrateDigger can keep several and change between them. Your music stays where it is. Each has its own "
-            + "settings, plays and music list, so things can look different after a change.",
-    ]
+    /// Two short paragraphs, true of any player. `canChange`: CrateDigger adds
+    /// and switches firmwares on this one.
+    public static func whatIsAFirmware(canChange: Bool) -> [String] {
+        ["A firmware is the software that runs the player itself: the menus, the music and everything you see on its screen.",
+         (canChange ? "CrateDigger can keep several and change between them. Your music stays where it is. " : "")
+             + "Each has its own settings, plays and music list, so things can look different after a change."]
+    }
 
-    /// For an iPod only.
+    /// For an iPod with another firmware on it only.
     public static let applesSoftware = Said(
-        text: "To start Apple's own software once, slide the Hold switch on as the iPod starts. "
-            + "With PodBox's own starter program, hold Menu instead.",
+        text: "To start Apple's own software once, slide the Hold switch on as the iPod starts. With PodBox's own "
+            + "starter program (the small one that runs first and starts a firmware), hold Menu instead.",
         page: PodBox.installGuide)
+    /// The same in the drawing.
+    public static let applesSoftwareShort = Said(text: "Starts with the Hold switch on", page: PodBox.installGuide)
 
     public static let entries = [podBox, rockPod, rockWheel, rockbox]
 
@@ -180,13 +183,13 @@ public enum FirmwareGuide {
     public static let compare = [
         row("look", "Look",
             podBox: Said(text: "Full of covers, colours follow them", page: PodBox.home),
-            rockPod: Said(text: "Cover Flow, colours follow the cover", page: RockPod.home),
+            rockPod: Said(text: "Cover Flow, colours from the cover", page: RockPod.home),
             rockWheel: Said(text: "Like Apple's menus", page: RockWheel.home),
             rockbox: Said(text: "Changes with the theme you choose", page: Rockbox.why)),
         row("library", "Music library",
             podBox: Said(text: "Its own, from the tags in your songs", page: PodBox.home),
             rockPod: Said(text: "Rockbox's, called Database", page: RockPod.home),
-            rockWheel: Said(text: "From Finder or iTunes, or from song tags", page: RockWheel.home),
+            rockWheel: Said(text: "From Finder, iTunes or song tags", page: RockWheel.home),
             rockbox: Said(text: "Called Database, from song tags", page: Rockbox.database)),
         row("covers", "Album covers",
             podBox: Said(text: "Yes, in lists and to flip through", page: PodBox.home),
@@ -198,11 +201,11 @@ public enum FirmwareGuide {
         row("video", "Video",
             podBox: Said(text: "iPod Video and Classic, most converted first", page: PodBox.home),
             rockWheel: Said(text: "Synced ones, on iPod Video and Classic", page: RockWheel.home),
-            rockbox: Said(text: "Old file types, bad on the iPod Video", page: Rockbox.video)),
+            rockbox: Said(text: "Old file types, bad on iPod Video", page: Rockbox.video)),
         row("playlists", "Playlists",
-            podBox: Said(text: "Your own, by mood, and as radio stations", page: PodBox.home),
+            podBox: Said(text: "Your own, by mood, as radio stations", page: PodBox.home),
             rockPod: Said(text: "Yes, as in Rockbox", page: RockPod.home),
-            rockWheel: Said(text: "Synced, your own, smart ones and mixes", page: RockWheel.home),
+            rockWheel: Said(text: "Synced, your own, smart and mixes", page: RockWheel.home),
             rockbox: Said(text: "Yes, also made on the player", page: Rockbox.why)),
         row("playCounts", "Play counts",
             podBox: Said(text: "Yes, with a yearly report", page: PodBox.home),
@@ -210,12 +213,12 @@ public enum FirmwareGuide {
             rockbox: Said(text: "Yes, once you turn them on", page: Rockbox.database)),
         row("themes", "Themes",
             podBox: Said(text: "Two, and four for iPod Video and Classic", page: PodBox.home),
-            rockPod: Said(text: "One comes with it, one more on its page", page: RockPod.home),
+            rockPod: Said(text: "One, and one more on its page", page: RockPod.home),
             rockWheel: Said(text: "Five of its own, light and dark", page: RockWheel.home),
-            rockbox: Said(text: "Your own, or those others have shared", page: Rockbox.why)),
+            rockbox: Said(text: "Your own, or shared by others", page: Rockbox.why)),
         row("extras", "Games and extras",
-            podBox: Said(text: "Its own games (not on the mini), and books", page: PodBox.home),
-            rockWheel: Said(text: "Five games, eight more to add, photos", page: RockWheel.home),
+            podBox: Said(text: "Own games (not on the mini), books", page: PodBox.home),
+            rockWheel: Said(text: "Five games, eight to add, photos", page: RockWheel.home),
             rockbox: Said(text: "Many games and small apps", page: Rockbox.why)),
         row("sound", "Sound controls",
             podBox: Said(text: "Ten band equalizer, virtual speakers", page: PodBox.home),
@@ -223,15 +226,15 @@ public enum FirmwareGuide {
             rockWheel: Said(text: "Ten band equalizer and effects", page: RockWheel.home),
             rockbox: Said(text: "Ten band equalizer and crossfeed", page: Rockbox.why)),
         row("updates", "New versions",
-            podBox: Said(text: "One newest build, replaced each time", page: PodBox.release),
-            rockPod: Said(text: "Many early in 2026, the last in August", page: RockPod.releases),
-            rockWheel: Said(text: "Several a month since November 2026", page: RockWheel.releases),
-            rockbox: Said(text: "Far apart, with test builds every night", page: Rockbox.notes)),
+            podBox: Said(text: "One build, replaced each time", page: PodBox.release),
+            rockPod: Said(text: "Many early in 2026, last in August", page: RockPod.releases),
+            rockWheel: Said(text: "Several a month since Nov 2026", page: RockWheel.releases),
+            rockbox: Said(text: "Far apart, test builds every night", page: Rockbox.notes)),
         row("basedOn", "Based on",
             podBox: Said(text: "Rockbox and RockPod", page: PodBox.home),
             rockPod: Said(text: "Rockbox", page: RockPod.home),
             rockWheel: Said(text: "Rockbox", page: RockWheel.home),
-            rockbox: Said(text: "No other firmware, written from scratch", page: Rockbox.notes)),
+            rockbox: Said(text: "None, written from scratch", page: Rockbox.notes)),
     ]
 
     private static func row(_ id: String, _ title: String, podBox: Said? = nil, rockPod: Said? = nil,

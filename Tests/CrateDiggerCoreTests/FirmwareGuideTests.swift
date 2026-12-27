@@ -18,7 +18,8 @@ final class FirmwareGuideTests: XCTestCase {
     }
 
     private var allTexts: [String] {
-        FirmwareGuide.whatIsAFirmware + [FirmwareGuide.applesSoftware.text, FirmwareGuide.notStated]
+        FirmwareGuide.whatIsAFirmware(canChange: true) + FirmwareGuide.whatIsAFirmware(canChange: false)
+            + [FirmwareGuide.applesSoftware.text, FirmwareGuide.applesSoftwareShort.text, FirmwareGuide.notStated]
             + FirmwareGuide.entries.flatMap { [$0.name, $0.wish] + claims(of: $0).map(\.text) }
             + FirmwareGuide.compare.map(\.title)
     }
@@ -79,8 +80,12 @@ final class FirmwareGuideTests: XCTestCase {
     }
 
     func testTheTextsFitTheirPlace() {
-        XCTAssertEqual(FirmwareGuide.whatIsAFirmware.count, 2)
-        for text in FirmwareGuide.whatIsAFirmware { XCTAssertLessThanOrEqual(text.count, 200, text) }
+        for canChange in [true, false] {
+            let texts = FirmwareGuide.whatIsAFirmware(canChange: canChange)
+            XCTAssertEqual(texts.count, 2)
+            for text in texts { XCTAssertLessThanOrEqual(text.count, 200, text) }
+            XCTAssertEqual(texts.joined().contains("CrateDigger can"), canChange)
+        }
         XCTAssertEqual(Set(FirmwareGuide.entries.map(\.wish)).count, 4)
         for entry in FirmwareGuide.entries {
             XCTAssertLessThanOrEqual(entry.wish.count, 40, entry.wish)

@@ -37,6 +37,8 @@ public struct RockboxBuildInfo: Equatable, Codable, Sendable {
         return String(format: "%04d-%02d-%02d", year, month, day)
     }
 
+    public var isForIPod: Bool { target?.hasPrefix("ipod") == true }
+
     public var modelName: String {
         switch target {
         case nil: return "iPod"
@@ -172,12 +174,14 @@ public struct PodBoxConfig: Equatable, Sendable {
         return parts.joined(separator: "/")
     }
 
-    /// Colon separated in the setting, as Rockbox stores its path lists.
+    /// Colon separated in the setting, as Rockbox stores its path lists. Here
+    /// as the iPod Settings page names them, without the player's own disk.
     public var scanPaths: [String] {
         let paths = (value("database scan paths") ?? "/")
             .split(separator: ":")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { PlayerSettingWording.clean(String($0)) }
             .filter { !$0.isEmpty }
+            .map(PlayerSettingWording.folder)
         return paths.isEmpty ? ["/"] : paths
     }
 

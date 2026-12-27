@@ -194,6 +194,7 @@ extension LibraryViewModel {
             return (profile?.id, profile?.name ?? $0.name,
                     FirmwareSheetText.paneLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil))
         }
+        known.firmwareHoldLine = FirmwarePageValues.holdLine(isSilent: isIPodSilent, isRestarting: firmwareRestart != nil)
         return known
     }
 
@@ -303,9 +304,7 @@ extension LibraryViewModel {
         case .lookUpReleases: lookUpFirmwareReleases(profileID: profileID)
         case .countFirmwareSizes: loadFirmwareSizes(profileID: profileID)
         case .passFirmwareTry: askWhetherItCameBack(profileID: profileID)
-        case .takeBackFirmwareTry:
-            prefs.changeExternalDeviceProfile(profileID) { $0.takeBackFirmwareTry() }
-            devicePages.isShowingFirmwareTry = true
+        case .takeBackFirmwareTry: takeBackFirmwareTry(profileID: profileID)
         case .showFirmwareCopies: showFirmwareCopies()
         case .page(let action): press(action, profileID: profileID)
         case .tick(let row, let isKept): tick(row, isKept, profileID: profileID)
@@ -325,6 +324,9 @@ extension LibraryViewModel {
         case .card(let action):
             switch action {
             case .openPage(let page): openDevicePage(page, profileID: profileID)
+            case .openSetting(let id):
+                devicePages.bringUpSetting(id, profileID: profileID)
+                openDevicePage(.settings, profileID: profileID)
             case .firmware(let action): openFirmwareSheet(action, profileID: profileID)
             case .showFirmwareTry: showFirmwareTry(profileID: profileID)
             case .importPlays: importDevicePlays(profileID: profileID)

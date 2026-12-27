@@ -197,8 +197,10 @@ public enum FirmwareSheetText {
     /// (M16a in `docs/PODBOX_CHECKS.md`). `volume` is where it is mounted now,
     /// `passKey` the key to press then; nil for the switch in Preferences.
     public static func checkSteps(volume: URL, deviceName: String, passKey: String? = nil) -> [String] {
+        // As text: `appendingPathComponent` asks the disk whether the name is a
+        // folder, which would wait for an iPod that hangs.
         func quoted(_ name: String) -> String {
-            "'" + volume.appendingPathComponent(name).path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            "'" + "\(volume.path)/\(name)".replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
         let live = quoted(FirmwareFolderName.live.name), away = quoted(FirmwareFolderName.away.name)
         return [

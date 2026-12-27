@@ -44,6 +44,8 @@ public struct FirmwareActions: Equatable, Sendable {
     /// In place of the firmware in use, when there is none. In the middle of
     /// the first try there is no button beside it.
     public private(set) var emptyLine: String?
+    /// The folder has the name the steps of the first try give it.
+    public private(set) var isInFirstTry = false
     /// false when the device could not be looked at, and `caption` says so.
     public private(set) var wasLookedAt = true
     /// One line under the buttons: why they are off, or what is the matter.
@@ -67,6 +69,7 @@ public struct FirmwareActions: Equatable, Sendable {
         let unknown = "CrateDigger knows this \(noun) only by its name, so it does not change its firmware. "
             + "Choose its mounted root again under Device."
         guard !situation.isInFirstTry else {
+            actions.isInFirstTry = true
             actions.emptyLine = isIPod ? "You are checking this iPod, so its firmware folder is away."
                 : "The firmware folder on this device has another name."
             actions.caption = isIPod ? "Go on with the steps of the check. Step 5 puts the folder back."

@@ -108,7 +108,9 @@ public struct FirmwareSituation: Equatable, Sendable {
     }
 
     /// Only the steps of the try use that name, and a run leaves a record on
-    /// this Mac or a folder of its own.
+    /// this Mac or a folder of its own. One case reads as the try and is none: a
+    /// switch away from a folder of that name, cut off on another Mac, whose
+    /// record is there. The steps put a firmware back in place then too.
     private static func isFirstTry(_ found: Found, record: FirmwareRunRecord?) -> Bool {
         record == nil && !found.hasLive && !found.hasDamagedLive && !found.hasNew && !found.hasReady && !found.hasTrash
             && found.parked.contains { FirmwareFolderName($0) == .away }

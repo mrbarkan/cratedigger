@@ -95,7 +95,7 @@ final class DevicePagesModelTests: XCTestCase {
     /// `openDevicePage` opens the old Preferences tab for these.
     func testAPageThatIsNotBuiltIsNoKeyAndCannotBeChosen() {
         pages.show(values(iPod))
-        XCTAssertEqual(pages.keys, [.browse, .overview, .music, .artwork, .firmware])
+        XCTAssertEqual(pages.keys, [.browse, .overview, .music, .artwork, .firmware, .settings])
         XCTAssertFalse(pages.isBuilt(.setup))
         pages.handle(.chose(.setup))
         XCTAssertEqual(page(), .overview)
@@ -194,6 +194,28 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertEqual(second.nextSync?.figures.first?.amount, "+5")
     }
 
+    func testEachOfTwoDevicesShowsItsOwnSettings() throws {
+        var (one, two, known) = twoIPods()
+        func limit(_ profile: ExternalDeviceProfile, _ seen: DeviceLastSeen = DeviceLastSeen()) -> String? {
+            known.values(of: profile, lastSeen: seen).settings?.groups.flatMap(\.rows).first { $0.id == "volume limit" }?.value
+        }
+        XCTAssertEqual(limit(one), "ipodvideo")
+        XCTAssertEqual(limit(two), "ipod6g")
+        XCTAssertEqual(known.values(of: two, lastSeen: DeviceLastSeen()).settings?.notes.map(\.kind), [.playLogOff])
+
+        // The iPod at that path is another one now, whose settings were not read yet.
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.connectionNote(of: two, at: Date()))(&seen)
+        known.firmware = [:]
+        XCTAssertNil(limit(two, seen))
+        XCTAssertNotNil(known.values(of: two, lastSeen: seen).settings?.message)
+        known.mounted[two.id] = nil
+        XCTAssertEqual(limit(two, seen), "ipod6g", "it is away, so what was last seen counts")
+
+        one = .init(id: UUID(), name: "CARD", kind: .sdCard)
+        XCTAssertNil(known.values(of: one, lastSeen: DeviceLastSeen()).settings, "it has no such page")
+    }
+
     /// The one that is held is the other one.
     func testAHeldIPodGivesItsLineAndNoLiveKey() {
         var (one, two, known) = twoIPods()
@@ -250,7 +272,7 @@ final class DevicePagesModelTests: XCTestCase {
         try XCTUnwrap(known.connectionNote(of: two, at: day))(&seen)
         try XCTUnwrap(known.connectionNote(of: one, at: day))(&others)
         XCTAssertEqual(others.connected?.value.notes, [])
-        XCTAssertEqual(others.settings?.value, ["volume limit": "ipodvideo"])
+        XCTAssertEqual(others.settings?.value.values, ["volume limit": "ipodvideo"])
         XCTAssertEqual(others.settings?.volumeUUID, "A")
 
         known.mounted[two.id] = nil
@@ -315,11 +337,27 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertEqual(second.inUse?.mark, "of 23 Dec 2026")
         XCTAssertNil(second.copies)
         XCTAssertEqual(second.messages.first?.text, "Keep it plugged in")
+        known.firmwareHoldLine = "Keep it plugged in until it is done."
+        XCTAssertEqual(try firmware(two, known).messages.first?.text, "Keep it plugged in until it is done.")
         XCTAssertEqual(second.messages.last?.key?.isOn, false)
     }
 
     func testAnotherPlayerWithoutRockboxHasNoFirmwarePage() {
         XCTAssertNil(KnownDevices().values(of: ExternalDeviceProfile(name: "CARD", kind: .sdCard), lastSeen: DeviceLastSeen()).firmware)
+    }
+
+    /// Its build says what it is, whatever it was saved as.
+    func testAnIPodThatWasSavedAsAnotherKindIsAnIPod() throws {
+        var (one, _, known) = twoIPods()
+        one = ExternalDeviceProfile(id: one.id, name: "CARD", kind: .sdCard)
+        one.volumeUUID = "A"
+        let page = try firmware(one, known)
+        XCTAssertEqual(page.firstTry?.canShow, true)
+        XCTAssertTrue(page.guide.first?.triedHere?.contains("iPod") == true)
+        var seen = DeviceLastSeen()
+        try XCTUnwrap(known.connectionNote(of: one, at: Date()))(&seen)
+        known.mounted = [:]
+        XCTAssertEqual(try firmware(one, known, lastSeen: seen).messages.first?.text.hasPrefix("Your iPod is not connected."), true)
     }
 
     func testAnUnpluggedIPodShowsItsFirmwareAndTheCopiesOnTheMac() throws {
@@ -384,6 +422,30 @@ final class DevicePagesModelTests: XCTestCase {
         pages.forget(profileID: saved.id)
         XCTAssertNil(pages.askedLooks[saved.id])
         XCTAssertNil(pages.copiesOfThoseAway[saved.id])
+    }
+
+    // MARK: Its try
+
+    func testTheWayToTheTryBelongsToOneConnectedDevice() {
+        pages.bringUpFirmwareTry(isConnected: false, profileID: iPod.id)
+        XCTAssertNil(pages.boundForFirmwareTry)
+        pages.bringUpFirmwareTry(isConnected: true, profileID: iPod.id)
+        pages.show(values(other, connected: false))
+        XCTAssertEqual(pages.boundForFirmwareTry, iPod.id)
+        pages.show(values(iPod, connected: false))
+        XCTAssertNil(pages.boundForFirmwareTry, "it is not to scroll there when it is plugged in again")
+    }
+
+    func testTheWayToASettingBelongsToOneDevice() {
+        pages.bringUpSetting("play log", profileID: iPod.id)
+        XCTAssertEqual(pages.boundForSetting, DeviceSettingPlace(profileID: iPod.id, id: "play log"))
+        pages.settingIsUp(profileID: other.id)
+        XCTAssertNotNil(pages.boundForSetting)
+        pages.settingIsUp(profileID: iPod.id)
+        XCTAssertNil(pages.boundForSetting)
+        pages.bringUpSetting("play log", profileID: iPod.id)
+        pages.forget(profileID: iPod.id)
+        XCTAssertNil(pages.boundForSetting)
     }
 
     // MARK: Its links

@@ -238,6 +238,8 @@ struct DeviceLinkKey: View {
                 if let icon { Image(systemName: icon).font(.system(size: 8.5, weight: .bold)).accessibilityHidden(true) }
             }
             .foregroundStyle(isOn ? theme.pageInks.accent : theme.pageInks.quiet)
+            // Else it reads as one more note.
+            .opacity(isOn ? 1 : 0.55)
             .lineLimit(1)
             .fixedSize()
             .frame(height: 24)

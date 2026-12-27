@@ -3,7 +3,8 @@ import Foundation
 /// Everything the Firmware page of a device is worked out from.
 public struct FirmwarePageFacts: Equatable, Sendable {
     public var deviceName: String
-    /// PodBox also runs on players that are not iPods: for the words.
+    /// `DeviceOverviewFacts.isIPod`: PodBox also runs on other
+    /// players, which cannot make the try.
     public var isIPod: Bool
     public var isConnected: Bool
     public var isMatchedByUUID: Bool
@@ -33,9 +34,11 @@ public struct FirmwarePageFacts: Equatable, Sendable {
     public var passed: Set<String> = []
     /// `FirmwareTryOpened.contains` for this device and the disk connected now.
     public var hasOpenedTry = false
+    /// `FirmwareTryOpened.hasSeenAway`, the same.
+    public var hasSeenAway = false
     /// `PreferencesStore.firmwareGuideReleases`.
     public var releases = FirmwareGuideReleases()
-    /// Set while firmware work holds the iPod.
+    /// Set while firmware work holds the iPod: `FirmwarePageValues.holdLine`.
     public var holdLine: String?
 
     public init(deviceName: String, isIPod: Bool, isConnected: Bool, isMatchedByUUID: Bool) {
@@ -47,5 +50,8 @@ public struct FirmwarePageFacts: Equatable, Sendable {
 
     var noun: String { isIPod ? "iPod" : "device" }
     var live: FirmwareInstall? { installs.first(where: \.isLive) }
-    var target: String? { (live?.firmware ?? firmware)?.build?.target }
+    /// For what is known of the iPod: also while its folder is away.
+    var target: String? {
+        (live?.firmware ?? firmware ?? installs.first(where: \.isAwayForTheTry)?.firmware)?.build?.target
+    }
 }

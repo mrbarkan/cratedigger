@@ -218,7 +218,7 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(found.videoLimit, install().firmware.videoNotice)
         let version = DeviceLastSeen.Connection(installs: [install(version: "v4.0")], firmware: nil, hasFirmwareCopy: false,
                                                 situation: .decide(.init(hasLive: true, hasNew: true), record: nil), notes: [])
-        XCTAssertEqual(version.firmwareName, "PodBox v4.0")
+        XCTAssertEqual(version.firmwareName, "PodBox 4.0")
         XCTAssertTrue(version.hasUnfinishedFirmware)
         let nothing = DeviceLastSeen.Connection(installs: [], firmware: nil, hasFirmwareCopy: false, situation: .calm, notes: [])
         XCTAssertNil(nothing.firmwareName)

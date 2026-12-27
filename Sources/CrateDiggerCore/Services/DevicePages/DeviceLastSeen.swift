@@ -24,17 +24,20 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
         public var firmwareBuildDay: String?
         /// The names of the other firmwares on it.
         public var otherFirmwares: [String]
+        /// Those of `otherFirmwares` that cannot start, by their place in it.
+        public var damagedFirmwares: Set<Int>
         public var hasRockboxFolder, hasFirmwareCopy, hasUnfinishedFirmware: Bool
         public var videoLimit: String?
         public var notes: [PodBoxNote]
 
         public init(model: String?, firmwareName: String?, firmwareBuildDay: String?, otherFirmwares: [String],
-                    hasRockboxFolder: Bool, hasFirmwareCopy: Bool, hasUnfinishedFirmware: Bool,
+                    damagedFirmwares: Set<Int> = [], hasRockboxFolder: Bool, hasFirmwareCopy: Bool, hasUnfinishedFirmware: Bool,
                     videoLimit: String?, notes: [PodBoxNote]) {
             self.model = model
             self.firmwareName = firmwareName
             self.firmwareBuildDay = firmwareBuildDay
             self.otherFirmwares = otherFirmwares
+            self.damagedFirmwares = damagedFirmwares
             self.hasRockboxFolder = hasRockboxFolder
             self.hasFirmwareCopy = hasFirmwareCopy
             self.hasUnfinishedFirmware = hasUnfinishedFirmware
@@ -46,18 +49,25 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
         /// a device whose folders are no installs.
         public init(installs: [FirmwareInstall], firmware: DeviceFirmware?, hasFirmwareCopy: Bool,
                     situation: FirmwareSituation, notes: [PodBoxNote]) {
-            let live = installs.first(where: \.isLive)
+            // Until the try is over its folder only has another name.
+            let live = installs.first(where: \.isLive) ?? (situation.isInFirstTry ? installs.first(where: \.isAwayForTheTry) : nil)
+            let others = installs.filter { $0 != live }
             let running = live?.firmware ?? firmware
             let day = live?.firmware.build?.buildDay
             // A `.rockbox` the iPod cannot start is no install, and still not "None".
             let damaged = situation.hasDamagedLive ? firmware.map { "\($0.flavour == .podBox ? "PodBox" : "Rockbox"), damaged" } : nil
             self.init(model: running?.modelName,
                       firmwareName: live.map { day == nil ? FirmwareText.name(of: $0) : $0.title } ?? damaged,
-                      firmwareBuildDay: day, otherFirmwares: installs.filter { !$0.isLive }.map(FirmwareText.name(of:)),
+                      firmwareBuildDay: day, otherFirmwares: others.map(FirmwareText.name(of:)),
+                      damagedFirmwares: Set(others.indices.filter { !others[$0].hasImage }),
                       hasRockboxFolder: running != nil || !installs.isEmpty, hasFirmwareCopy: hasFirmwareCopy,
                       hasUnfinishedFirmware: situation.isUnfinished,
-                      videoLimit: DeviceFirmware.videoNotice(for: running), notes: notes)
+                      // Nothing runs on it during the try, so nothing is said about videos.
+                      videoLimit: situation.isInFirstTry ? nil : DeviceFirmware.videoNotice(for: running), notes: notes)
         }
+
+        /// A model is only an "iPod" when the build does not say which.
+        public var isIPod: Bool { model?.hasPrefix("iPod ") == true }
 
         /// A kind of note another build knows does not take the rest with it.
         public init(from decoder: Decoder) throws {
@@ -66,6 +76,7 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
             firmwareName = try container.decodeIfPresent(String.self, forKey: .firmwareName)
             firmwareBuildDay = try container.decodeIfPresent(String.self, forKey: .firmwareBuildDay)
             otherFirmwares = try container.decode([String].self, forKey: .otherFirmwares)
+            damagedFirmwares = try container.decodeIfPresent(Set<Int>.self, forKey: .damagedFirmwares) ?? []
             hasRockboxFolder = try container.decode(Bool.self, forKey: .hasRockboxFolder)
             hasFirmwareCopy = try container.decode(Bool.self, forKey: .hasFirmwareCopy)
             hasUnfinishedFirmware = try container.decode(Bool.self, forKey: .hasUnfinishedFirmware)
@@ -109,8 +120,8 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
     }
 
     public var connected: Dated<Connection>?
-    /// The device's settings by name: only those that came from a file.
-    public var settings: Dated<[String: String]>?
+    /// With the firmware they belong to, which `connected` need not be.
+    public var settings: Dated<PlayerSettings>?
     public var music: Dated<Music>?
     public var space: Dated<Space>?
     public var lastSync: Dated<SyncEnd>?
@@ -121,10 +132,20 @@ public struct DeviceLastSeen: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         connected = try? container.decodeIfPresent(Dated<Connection>.self, forKey: .connected)
-        settings = try? container.decodeIfPresent(Dated<[String: String]>.self, forKey: .settings)
+        settings = try? container.decodeIfPresent(Dated<PlayerSettings>.self, forKey: .settings)
         music = try? container.decodeIfPresent(Dated<Music>.self, forKey: .music)
         space = try? container.decodeIfPresent(Dated<Space>.self, forKey: .space)
         lastSync = try? container.decodeIfPresent(Dated<SyncEnd>.self, forKey: .lastSync)
+    }
+
+    /// `firmware`: what the probe read now. When its settings could not be read,
+    /// those of an earlier day stay as long as it is the same firmware.
+    public mutating func noteSettings(of firmware: DeviceFirmware, at date: Date, volumeUUID: String?) {
+        if let read = PlayerSettings(firmware) {
+            settings = .init(read, at: date, volumeUUID: volumeUUID)
+        } else if firmware.hasPodBoxNotStarted || settings?.value.isOf(firmware) == false {
+            settings = nil
+        }
     }
 
     /// What was read from another disk is not this one's. A disk with no ID
