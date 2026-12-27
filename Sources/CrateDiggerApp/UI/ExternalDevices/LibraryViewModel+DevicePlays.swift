@@ -92,7 +92,7 @@ extension LibraryViewModel {
             appAlert = .error(title: "No plays were imported", message: "Connect the iPod first.")
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Import plays") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Import plays") }
         if let refusal = DevicePlayImporter.refusal(capabilities: capabilities(for: device), trigger: .userAction,
                                                     matchedByUUID: isMatchedByUUID(device, profile)) {
             appAlert = .error(title: "No plays were imported", message: refusal)

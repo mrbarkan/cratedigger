@@ -371,7 +371,7 @@ extension LibraryViewModel {
         let permission = ArtistPictureSession.mayWrite(artistPictureInputs(device: device, profile: profile,
                                                                            automatic: false), trigger: .userAction)
         guard permission.allowed else { return .failure(ArtistPictureLine(saved(permission.reason))) }
-        guard !isDeviceBusy else {
+        guard !isDeviceBusy, syncingQueueProfileID == nil else {
             showDeviceBusyAlert("Write artist pictures")
             return .failure(ArtistPictureLine(saved("\(self.name(of: device)) is busy, so nothing was written to it yet.")))
         }
@@ -458,7 +458,7 @@ extension LibraryViewModel {
         }
         guard DeviceSessionGate.allows(.writeExtras, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))
         else { return ArtistPictureSession.needsVolumeID }
-        guard !isDeviceBusy else {
+        guard !isDeviceBusy, syncingQueueProfileID == nil else {
             showDeviceBusyAlert("Remove an artist picture")
             return "\(self.name(of: device)) is busy, so nothing was removed."
         }
@@ -518,7 +518,7 @@ extension LibraryViewModel {
             appAlert = .error(title: "Nothing was removed", message: ArtistPictureSession.needsVolumeID)
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Remove artist pictures") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Remove artist pictures") }
         isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
