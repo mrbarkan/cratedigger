@@ -683,6 +683,73 @@ final class DeviceKeepPlannerTests: XCTestCase {
         XCTAssertEqual(removed(world.input), ["Wild"])
     }
 
+    // MARK: A sync that was cut off
+
+    /// Myth and Wild were copied for their tick, and Zebra was to be, when
+    /// the device or the app went.
+    private func cutOff() -> World {
+        var world = World()
+        world.library = [myth, wild, zebra]
+        world.ticked = ["Jazz"]
+        world.crates = ["Jazz": [myth, wild, zebra]]
+        for track in [myth, wild] { world.send(track, covered: false) }
+        for track in world.library {
+            world.memory.expected[DeviceWritePolicy.key(forRelativePath: World.relative(track))] =
+                .init(libraryPath: track.track.fileURL.path, sentIn: world.session)
+        }
+        return world
+    }
+
+    func testWhatACutOffSyncCopiedIsCoveredByTheNextLook() {
+        var world = cutOff()
+        let plan = DeviceKeepPlanner.plan(world.input)
+        let arrived = [myth, wild].map { DeviceWritePolicy.key(forRelativePath: World.relative($0)) }.sorted()
+        XCTAssertEqual(plan.arrived.keys.sorted(), arrived)
+        XCTAssertEqual(plan.memory.covered.keys.sorted(), arrived)
+        XCTAssertEqual(plan.memory.expected.count, 1, "Zebra may still be found by a look that sees it")
+        XCTAssertEqual(plan.sentByHand, [])
+        XCTAssertTrue(plan.changesMemory)
+
+        world.crates["Jazz"] = [zebra]
+        XCTAssertEqual(removed(world.input), ["Myth", "Wild"], "counted before any sync has noted them")
+        var input = world.input
+        input.endsSync = true
+        XCTAssertEqual(DeviceKeepPlanner.plan(input).memory.expected, [:], "Zebra never came")
+    }
+
+    func testNothingIsCoveredOrForgottenWithoutAListing() {
+        let world = cutOff()
+        var input = world.input
+        input.listing = nil
+        input.endsSync = true
+        let plan = DeviceKeepPlanner.plan(input)
+        XCTAssertEqual(plan.arrived, [:])
+        XCTAssertEqual(plan.memory.covered, [:])
+        XCTAssertEqual(plan.memory.expected, world.memory.expected)
+    }
+
+    /// Only the very write the sync set out to make: not the owner's file, one
+    /// changed since, one of another session, of another library track, or on
+    /// another disk.
+    func testOnlyTheExpectedWriteBecomesCovered() {
+        let key = DeviceWritePolicy.key(forRelativePath: World.relative(myth))
+        func covers(_ change: (inout World) -> Void) -> Bool {
+            var world = cutOff()
+            change(&world)
+            return DeviceKeepPlanner.plan(world.input).memory.covered[key] != nil
+        }
+        XCTAssertTrue(covers { _ in })
+        XCTAssertFalse(covers { $0.sent.removeFirst() })
+        XCTAssertFalse(covers { $0.files[0] = .init(relativePath: World.relative(self.myth), size: 7) })
+        XCTAssertFalse(covers { $0.memory.expected[key] = .init(libraryPath: self.myth.track.fileURL.path, sentIn: UUID()) })
+        XCTAssertFalse(covers { $0.memory.expected[key] = .init(libraryPath: "/Lib/Other.flac", sentIn: $0.session) })
+        XCTAssertFalse(covers { $0.library.removeFirst() })
+        XCTAssertFalse(covers {
+            $0.sent[0] = DeviceFileRecord(relativePath: World.relative(self.myth), kind: .created, role: "audio", size: 1000,
+                                          libraryPath: self.myth.track.fileURL.path, volumeUUID: "OTHER", sessionID: $0.session)
+        })
+    }
+
     func testAFileThatWentIsForgotten() {
         var world = unticked()
         world.device.removeFirst()

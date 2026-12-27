@@ -7,7 +7,7 @@ public struct DeviceKeepMemory: Codable, Equatable, Sendable {
     public struct Covered: Codable, Equatable, Sendable {
         /// The library track the ticks wanted it for (`ListeningStore.key(for:)`);
         /// follows the file when it moves.
-        public internal(set) var libraryPath: String
+        public let libraryPath: String
         /// The journal session that wrote the file. A file written there
         /// since is another file, which the ticks have not covered yet.
         public let sentIn: UUID
@@ -20,6 +20,11 @@ public struct DeviceKeepMemory: Codable, Equatable, Sendable {
 
     /// By device key (`DeviceWritePolicy.key(forRelativePath:)`).
     public var covered: [String: Covered]
+    /// What the last sync set out to copy for the ticks, by device key, saved
+    /// before its first copy. A sync that is cut off never gets to note what
+    /// it copied, so a later look finds these and makes the ones that arrived
+    /// `covered`.
+    var expected: [String: Covered] = [:]
     /// How many tracks each ticked source had, by `DeviceKeepSource.memoryKey`.
     var sources: [String: Int]
 
@@ -28,23 +33,54 @@ public struct DeviceKeepMemory: Codable, Equatable, Sendable {
         sources = [:]
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case covered, expected, sources
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        covered = try values.decode([String: Covered].self, forKey: .covered)
+        expected = try values.decodeIfPresent([String: Covered].self, forKey: .expected) ?? [:]
+        sources = try values.decode([String: Int].self, forKey: .sources)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(covered, forKey: .covered)
+        if !expected.isEmpty { try values.encode(expected, forKey: .expected) }
+        try values.encode(sources, forKey: .sources)
+    }
+
+    /// Files a sync set out to copy and that were found on the device: they
+    /// are covered, unless they were let go of since they were looked at.
+    mutating func cover(_ arrived: [String: Covered]) {
+        for (key, file) in arrived where expected[key] == file {
+            covered[key] = file
+            expected[key] = nil
+        }
+    }
+
     /// Follows library files that moved. All at once, so a swap reads right.
     mutating func repoint(_ moves: [String: String]) -> Bool {
-        var changed = false
-        for (key, file) in covered {
-            guard let new = moves[file.libraryPath], new != file.libraryPath else { continue }
-            covered[key]?.libraryPath = new
-            changed = true
+        func moved(_ files: [String: Covered]) -> [String: Covered] {
+            files.mapValues { Covered(libraryPath: moves[$0.libraryPath] ?? $0.libraryPath, sentIn: $0.sentIn) }
         }
-        return changed
+        let before = self
+        covered = moved(covered)
+        expected = moved(expected)
+        return self != before
     }
 
     /// Lets go of files the owner has sent by hand: by the library track
     /// they were copied for, or by the file itself.
     mutating func release(libraryPaths: Set<String>, keys: Set<String>) -> Bool {
-        let kept = covered.filter { !keys.contains($0.key) && !libraryPaths.contains($0.value.libraryPath) }
-        defer { covered = kept }
-        return kept.count != covered.count
+        func kept(_ files: [String: Covered]) -> [String: Covered] {
+            files.filter { !keys.contains($0.key) && !libraryPaths.contains($0.value.libraryPath) }
+        }
+        let before = self
+        covered = kept(covered)
+        expected = kept(expected)
+        return self != before
     }
 
     /// Follows a list the library renamed, so one that is emptied afterwards
@@ -114,7 +150,28 @@ public struct DeviceKeepMemoryStore {
         let saved = read(url, volumeUUID: volumeUUID)
         if saved == .newer { throw DeviceKeepMemoryError.newerVersion }
         if saved == .memory(memory) { return }
-        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(memory, volumeUUID: volumeUUID, to: url)
+    }
+
+    /// Before a sync's first copy: `copies` (device key to library path) is
+    /// what it sets out to copy for the ticks, all in `session`. `arrived` is
+    /// what its look at the device found of an earlier one that was cut off
+    /// (`DeviceKeepPlan.arrived`). Throws `.newerVersion` as `save` does.
+    public func expect(_ copies: [String: String], sentIn session: UUID, arrived: [String: DeviceKeepMemory.Covered],
+                       profileID: UUID, volumeUUID: String) throws {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        let url = url(profileID, volumeUUID)
+        var memory = DeviceKeepMemory()
+        switch read(url, volumeUUID: volumeUUID) {
+        case .memory(let saved): memory = saved
+        case .damaged: break
+        case .newer: throw DeviceKeepMemoryError.newerVersion
+        }
+        let before = memory
+        memory.cover(arrived)
+        memory.expected.merge(copies.mapValues { .init(libraryPath: $0, sentIn: session) }) { _, new in new }
+        guard memory != before else { return }
         try write(memory, volumeUUID: volumeUUID, to: url)
     }
 
@@ -183,6 +240,7 @@ public struct DeviceKeepMemoryStore {
     private func write(_ memory: DeviceKeepMemory, volumeUUID: String, to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try encoder.encode(File(version: Self.version, volumeUUID: volumeUUID, memory: memory))
         try data.write(to: url, options: .atomic)
     }

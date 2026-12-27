@@ -275,7 +275,8 @@ extension LibraryViewModel {
     ///    differs, and the sheet asks only about albums that differ and carry
     ///    no answer. Cancel it and nothing is written.
     /// 4. The removal window, whenever a file would go. Cancel writes nothing.
-    /// 5. The copies, then the deletions of a Replace whose copies all landed,
+    /// 5. A note, on the Mac, of what is about to be copied for the ticks;
+    ///    then the copies, then the deletions of a Replace whose copies all landed,
     ///    the covers and the catalog; then the removals. The removals go first
     ///    only when the copies would not fit otherwise.
     /// 6. The session's end (pictures, playlists), and the note of what the
@@ -493,6 +494,18 @@ extension LibraryViewModel {
             let removesFirst = syncOrder == .removalsFirst
             let profileName = profile.name
             let queuedPaths = Set(queued.map { ListeningStore.key(for: $0.track.track.fileURL) })
+            // Not what the owner queued, nor what replaces a copy of theirs.
+            let forTicks = plan.copies.filter {
+                let path = ListeningStore.key(for: $0.source.track.fileURL)
+                return !queuedPaths.contains(path) && !look.plan.sentByHand.contains(path)
+            }
+            /// Where on the device each of those lands, by its destination.
+            let tickedKeys = await Task.detached(priority: .userInitiated) {
+                Dictionary(forTicks.compactMap { copy in
+                    door.relativePath(of: copy.destinationURL)
+                        .map { (copy.destinationURL, DeviceWritePolicy.key(forRelativePath: $0)) }
+                }, uniquingKeysWith: { first, _ in first })
+            }.value
             let isQueueOnly = confirmed.isEmpty
                 && (plan.copies.map(\.source) + plan.unplanned).allSatisfy {
                     queuedPaths.contains(ListeningStore.key(for: $0.track.fileURL))
@@ -523,6 +536,12 @@ extension LibraryViewModel {
                     }
                 }
             }
+
+            await noteWhatSyncCopies(
+                Dictionary(forTicks.compactMap { copy in
+                    tickedKeys[copy.destinationURL].map { ($0, ListeningStore.key(for: copy.source.track.fileURL)) }
+                }, uniquingKeysWith: { first, _ in first }),
+                arrived: look.plan.arrived, sentIn: door.sessionID, device: device, profile: profile)
 
             var removals = DeviceRemovalResult()
             if removesFirst { removals = await runRemovals(after: 0) }
@@ -611,12 +630,8 @@ extension LibraryViewModel {
                 deleted: outcome.deleted + removals.outcome.removed.map { mountedRoot.appendingPathComponent($0.relativePath) },
                 changes: outcome.changes(coversWritten: covers).union(removals.outcome.changes)
             )
-            // Not what the owner queued, nor what replaced a copy of theirs.
-            let copied = outcome.written.filter {
-                let path = ListeningStore.key(for: $0.source.track.fileURL)
-                return !queuedPaths.contains(path) && !look.plan.sentByHand.contains(path)
-            }.map { DeviceWritePolicy.key(forRelativePath: Self.devicePath($0.destinationURL, under: mountedRoot)) }
-            let unnoted = await noteWhatTicksCover(device: device, profile: profile, copied: Set(copied))
+            let copied = Set(outcome.written.compactMap { tickedKeys[$0.destinationURL] })
+            let unnoted = await noteWhatTicksCover(device: device, profile: profile, copied: copied)
 
             // The busy job spans the covers, the patch and the cleanup too.
             let wasCancelled = outcome.wasCancelled || removals.outcome.wasCancelled
@@ -698,9 +713,7 @@ extension LibraryViewModel {
 
     /// `url` relative to the device root, for progress and detail lines.
     nonisolated private static func devicePath(_ url: URL, under root: URL) -> String {
-        let prefix = root.standardizedFileURL.path + "/"
-        let path = url.standardizedFileURL.path
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+        DeviceMusicListing.relativePath(of: url, under: root) ?? url.path
     }
 
     /// Each copy's source (`DeviceSyncQueuePlanner.source`), by source path,

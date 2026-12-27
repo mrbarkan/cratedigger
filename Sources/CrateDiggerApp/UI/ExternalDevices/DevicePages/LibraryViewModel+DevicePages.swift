@@ -239,8 +239,10 @@ extension LibraryViewModel {
     private func lookOnceAtSpace(of profileID: UUID) async {
         guard let device = mountedDevice(forProfileID: profileID), !isDeviceBusy, syncingQueueProfileID == nil,
               !isLeftAloneForDiskMode(device) else { return }
-        let volume = device.volumeURL
-        guard let room = await quietDeviceRead({ DeviceRoom.read(volumeRoot: volume) }),
+        guard let room = await quietDeviceRead({
+            DeviceFileExecutor.isVolume(device.volumeUUID, mountedAt: device.volumeURL)
+                ? DeviceRoom.read(volumeRoot: device.volumeURL) : nil
+        }),
               mountedDevice(forProfileID: profileID) == device else { return }
         var now = DeviceSpaceNow(device: device, room: room)
         if let earlier = devicePages.space[profileID], earlier.device == device { now.measured = earlier.measured }
