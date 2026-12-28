@@ -52,9 +52,12 @@ final class ArtworkPageValuesTests: XCTestCase {
 
     func testSizesOnlyForMakeSmallerWithTheSavedOne() {
         XCTAssertEqual(values(facts { $0.artworkMaxDimension = 1024 }).covers.sizes.map(\.title),
-                       ["Original", "300 pixels", "500 pixels", "600 pixels", "800 pixels", "1000 pixels", "1024 pixels", "1400 pixels"])
+                       ["300 pixels", "500 pixels", "600 pixels", "800 pixels", "1000 pixels", "1024 pixels", "1400 pixels"])
         XCTAssertEqual(values(facts { $0.artworkMaxDimension = 1024 }).covers.chosenSize, 1024)
-        XCTAssertEqual(values(facts { $0.artworkMaxDimension = nil }).covers.sizes.count, 7)
+        let none = values(facts { $0.artworkMaxDimension = nil }).covers
+        XCTAssertEqual(none.sizes.first, .init(value: nil, title: "No limit"), "only while it is what is saved")
+        XCTAssertEqual(none.sizes.count, 7)
+        XCTAssertNil(none.chosenSize)
         for mode in [ArtworkMode.preserve, .none] {
             XCTAssertEqual(values(facts { $0.artworkMode = mode }).covers.sizes, [])
         }
@@ -82,14 +85,20 @@ final class ArtworkPageValuesTests: XCTestCase {
 
     func testTheGreyCoversWarning() {
         let keep: (inout ExternalDeviceTransferSettings) -> Void = { $0.artworkMode = .preserve }
-        XCTAssertEqual(values(facts(keep)).covers.warning,
-                       "Large covers inside songs can come out grey on the iPod. It uses the cover.jpg first.")
-        XCTAssertEqual(values(facts { $0.artworkMode = .preserve; $0.writesFolderCoverArt = false }).covers.warning,
+        let noFile: (inout ExternalDeviceTransferSettings) -> Void = { $0.artworkMode = .preserve; $0.writesFolderCoverArt = false }
+        XCTAssertNil(values(facts(noFile)).covers.warning, "PodBox draws them, only slower")
+        func rockbox(_ change: (inout ExternalDeviceTransferSettings) -> Void) -> String? {
+            var facts = facts(change)
+            facts.device.takesArtistPictures = false
+            return values(facts).covers.warning
+        }
+        XCTAssertNil(rockbox(keep), "the cover.jpg is shown")
+        XCTAssertEqual(rockbox(noFile),
                        "Large covers inside songs can come out grey on the iPod. A cover.jpg in each folder avoids that.")
-        XCTAssertNotNil(values(facts { $0.mode = .copyOriginals }).covers.warning)
-        XCTAssertNil(values(facts()).covers.warning)
+        XCTAssertNotNil(rockbox { $0.mode = .copyOriginals; $0.writesFolderCoverArt = false })
+        XCTAssertNil(rockbox { $0.writesFolderCoverArt = false }, "they are made smaller")
         XCTAssertNil(values(facts(kind: .sdCard, keep)).covers.warning)
-        var card = facts(kind: .sdCard, keep)
+        var card = facts(kind: .sdCard, noFile)
         card.device.found = .init(model: nil, firmwareName: "Rockbox", firmwareBuildDay: nil, otherFirmwares: [],
                                   hasRockboxFolder: true, hasFirmwareCopy: false, hasUnfinishedFirmware: false,
                                   videoLimit: nil, notes: [])
@@ -97,16 +106,33 @@ final class ArtworkPageValuesTests: XCTestCase {
     }
 
     func testNoCoverAnywhereSaysSo() {
-        XCTAssertEqual(values(facts { $0.artworkMode = ArtworkMode.none }).covers.note, "The iPod uses the cover.jpg.")
+        XCTAssertEqual(values(facts { $0.artworkMode = ArtworkMode.none }).covers.note, "Songs come without a cover inside.")
         XCTAssertEqual(values(facts { $0.artworkMode = ArtworkMode.none; $0.writesFolderCoverArt = false }).covers.note,
                        "New music then shows no covers.")
+    }
+
+    func testWhyCoversAreMadeSmallerIsSaidInOneLine() {
+        XCTAssertEqual(values(facts()).covers.lead, "Large covers take the iPod longer to get ready. "
+                       + "What you choose counts for music you send from now on; your library stays as it is.")
+        XCTAssertEqual(values(facts(kind: .sdCard)).covers.lead, "Smaller covers leave more room for music. "
+                       + "What you choose counts for music you send from now on; your library stays as it is.")
+    }
+
+    func testTheCaptionFitsTheSwitch() {
+        func caption(_ isOn: Bool, _ kind: ExternalDeviceKind = .rockboxIPod) -> String {
+            values(facts(kind: kind) { $0.writesFolderCoverArt = isOn }).covers.coverFile.caption
+        }
+        XCTAssertEqual(caption(true), "Beside the songs, 400 pixels large. The iPod shows this one first.")
+        XCTAssertEqual(caption(false), "It would stand beside the songs, 400 pixels large, and the iPod would show it first.")
+        XCTAssertEqual(caption(true, .sdCard), "Beside the songs, 400 pixels large.")
+        XCTAssertEqual(caption(false, .sdCard), "It would stand beside the songs, 400 pixels large.")
     }
 
     /// The iPod uses the cover.jpg: said once, wherever it matters.
     func testWhichCoverIsShownIsSaidOnce() {
         for mode in [ArtworkMode.preserve, .compatReembed, .none] {
             let words = PageWords.of(values(facts { $0.artworkMode = mode }).covers).filter {
-                $0.contains("shows first") || $0.contains("uses the cover.jpg")
+                $0.contains("shows this one first") || $0.contains("uses the cover.jpg")
             }
             XCTAssertEqual(words.count, 1, "\(mode): \(words)")
         }
@@ -119,9 +145,7 @@ final class ArtworkPageValuesTests: XCTestCase {
             return values(facts).covers
         }
         XCTAssertEqual(covers(.none).note, "New music then shows no covers.")
-        XCTAssertEqual(covers(.preserve).warning,
-                       "Large covers inside songs can come out grey on the iPod. Make them smaller to avoid that.")
-        XCTAssertFalse(covers(.compatReembed).coverFile.caption.contains("shows first"))
+        XCTAssertFalse(covers(.compatReembed).coverFile.caption.contains("first"))
     }
 
     // MARK: The example
@@ -195,6 +219,7 @@ final class ArtworkPageValuesTests: XCTestCase {
         plainRockbox.device.takesArtistPictures = false
         XCTAssertNil(values(plainRockbox).pictures)
         let away = values(facts(connected: false, matched: false))
+        XCTAssertEqual(away.message?.text, "Not connected. What you change here is used at the next Sync.")
         XCTAssertEqual(away.pictures?.remove.isOn, false)
         XCTAssertEqual(away.pictures?.whyNot, "Connect the iPod first.")
         XCTAssertEqual(away.pictures?.open.isOn, true, "it shows what is in the library")
@@ -203,9 +228,11 @@ final class ArtworkPageValuesTests: XCTestCase {
 
     func testHeldByFirmwareNothingTouchesIt() {
         var held = facts()
-        held.device.firmwareHoldLine = "Keep it plugged in."
+        held.device.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
         let values = values(held)
-        XCTAssertEqual(values.message?.text, "Keep it plugged in.")
+        XCTAssertEqual(values.message?.text,
+                       "The iPod's firmware is being changed. Keep it plugged in; this page works again afterwards.")
+        XCTAssertNil(values.pictures?.whyNot, "said on top")
         XCTAssertEqual(values.pictures?.open.isOn, false)
         XCTAssertEqual(values.pictures?.remove.isOn, false)
     }
@@ -223,11 +250,12 @@ final class ArtworkPageValuesTests: XCTestCase {
             facts.tried = [.picture]
             let values = values(facts)
             XCTAssertEqual(values.pictures?.remove.isOn, false)
-            XCTAssertEqual(values.pictures?.whyNot, facts.device.whyBusy)
+            let isOwnSync = job == .sync(of: nil, .starting)
+            XCTAssertEqual(values.pictures?.whyNot, isOwnSync ? nil : "Wait until the job in the bar below is done.")
             XCTAssertEqual(values.firstTry?.first?.isOn, false)
             XCTAssertEqual(values.firstTry?.passed.isOn, true, "that is only the owner's word")
             XCTAssertEqual(values.pictures?.open.isOn, true)
-            XCTAssertNil(values.message)
+            XCTAssertEqual(values.message?.text, isOwnSync ? "A Sync is running. The keys that are off wait until it is done." : nil)
         }
     }
 

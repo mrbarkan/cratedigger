@@ -154,6 +154,7 @@ struct MainShell: View {
         }
         .frame(maxWidth: browserMaxWidth, maxHeight: .infinity)
         .clipShape(wellClip)
+        .background { if device != nil { DevicePageTabStops() } }
     }
 
     private func devicePageKeys(open: DevicePage) -> AnyView {

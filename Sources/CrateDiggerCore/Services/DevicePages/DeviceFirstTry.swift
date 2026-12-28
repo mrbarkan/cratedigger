@@ -14,6 +14,15 @@ public enum DeviceFirstTry: String, CaseIterable, Sendable {
         }
     }
 
+    /// What it is about, in every place that names it.
+    public var subject: String {
+        switch self {
+        case .picture: return "Artist pictures"
+        case .playlists: return "Playlists"
+        case .removal: return "Removing music"
+        }
+    }
+
     /// What was done on this very disk, by CrateDigger's own records
     /// (`DeviceWriteJournal.records`, read off the main actor). A record or a
     /// disk with no ID never counts, as it could be another device. What was

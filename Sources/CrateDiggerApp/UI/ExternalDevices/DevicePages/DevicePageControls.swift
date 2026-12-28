@@ -33,10 +33,7 @@ struct DeviceSwitch: View {
     let set: (Bool) -> Void
 
     var body: some View {
-        Button {
-            ClickPlayer.shared.play(.key)
-            set(!isOn)
-        } label: {
+        Button(action: press) {
             Capsule()
                 .fill(isOn ? theme.orange : theme.pageInks.track)
                 .overlay(Capsule().strokeBorder(isOn ? Color.black.opacity(0.12) : theme.pageInks.edge, lineWidth: 1))
@@ -53,11 +50,17 @@ struct DeviceSwitch: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.carbonHover)
+        .deviceKeyFocus(press)
         .disabled(!canChange)
         // A button that only says "On" is not known as something to switch.
         .accessibilityRepresentation {
             Toggle(label, isOn: Binding(get: { isOn }, set: set)).disabled(!canChange)
         }
+    }
+
+    private func press() {
+        ClickPlayer.shared.play(.key)
+        set(!isOn)
     }
 }
 
@@ -86,11 +89,12 @@ struct DeviceChoice<Value: Hashable & Sendable>: View {
 
     private func key(_ option: DevicePageChoice<Value>) -> some View {
         let isOn = option.value == selection
-        return Button {
+        func press() {
             guard !isOn else { return }
             ClickPlayer.shared.play(.key)
             choose(option.value)
-        } label: {
+        }
+        return Button(action: press) {
             // Both weights, so that the others stay where they are.
             ZStack {
                 Text(option.title).font(CarbonFont.sans(11.5, weight: .semibold)).opacity(isOn ? 1 : 0)
@@ -113,6 +117,7 @@ struct DeviceChoice<Value: Hashable & Sendable>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.carbonHover)
+        .deviceKeyFocus(press)
         .accessibilityLabel(option.title)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -159,8 +164,37 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
         .buttonStyle(.carbonHover)
         .menuIndicator(.hidden)
         .fixedSize()
+        .deviceKeyFocus(openList)
         .disabled(!canChange)
     }
+
+    /// From the keyboard, under the key that has the focus.
+    private func openList() {
+        guard let view = NSApp.keyWindow?.firstResponder as? DeviceKeyFocusView else { return }
+        let menu = NSMenu()
+        for option in options {
+            let item = DevicePopUpItem(option.title) { if option.value != selection { choose(option.value) } }
+            item.state = option.value == selection ? .on : .off
+            menu.addItem(item)
+        }
+        let chosen = menu.items.first { $0.state == .on }
+        menu.popUp(positioning: chosen, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY : 0), in: view)
+    }
+}
+
+private final class DevicePopUpItem: NSMenuItem {
+    private let choose: () -> Void
+
+    init(_ title: String, choose: @escaping () -> Void) {
+        self.choose = choose
+        super.init(title: title, action: #selector(pick), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func pick() { choose() }
 }
 
 /// A field to type in. Escape empties it, unless it holds something saved.
@@ -308,24 +342,33 @@ struct DeviceMessageBoard: View {
 
 /// What PodBox's settings on the iPod mean for this page.
 struct DeviceNotesBoard: View {
-    @Environment(\.carbon) private var theme
     let notes: [PodBoxNote]
 
     var body: some View {
         DeviceBoard(title: "Good to know") {
             ForEach(notes) { note in
                 if note.id != notes.first?.id { DeviceRowLine(inset: 14) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: note.text)
-                        .font(CarbonFont.sans(12))
-                        .foregroundStyle(theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let path = note.menuPath { DeviceMenuPath(path: path) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+                DeviceNoteRow(note: note)
             }
         }
+    }
+}
+
+/// One of them, on whichever board it is about.
+struct DeviceNoteRow: View {
+    @Environment(\.carbon) private var theme
+    let note: PodBoxNote
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: note.text)
+                .font(CarbonFont.sans(12))
+                .foregroundStyle(theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let path = note.menuPath { DeviceMenuPath(path: path) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 }

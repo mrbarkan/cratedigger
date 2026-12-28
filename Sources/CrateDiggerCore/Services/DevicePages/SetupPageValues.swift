@@ -139,13 +139,13 @@ public struct SetupPageValues: Equatable, Sendable {
                 text: "Your \(device.noun) is not connected. What you change here is saved all the same.", key: nil)
         } else {
             // Its key is at Where it is.
-            message = device.pageMessage.map { DevicePageMessage(text: $0.text, key: nil) }
+            message = device.pageMessage().map { DevicePageMessage(text: $0.text, key: nil) }
         }
         sending = Sending(facts)
         tries = TryRow.rows(device)
         self.device = Device(facts)
         upkeep = Upkeep(facts)
-        if device.pageMessage?.key?.isOn == true {
+        if device.pageMessage()?.key?.isOn == true {
             mainKey = .chooseRoot
         } else {
             // Sync in the bar below is lit while it can be pressed.
@@ -310,9 +310,8 @@ extension SetupPageValues.TryRow {
             let works = works(check)
             return Self(title: title, works: works, key: works ? "Try Again" : "Show Me How", action: works ? passed ?? action : action)
         }
-        func first(_ title: String, _ first: DeviceFirstTry) -> Self { row(title, first.check, .showTry(first)) }
-        return (device.hasPodBoxBoards ? [first("Artist pictures", .picture), first("Playlists from CrateDigger", .playlists)] : [])
-            + [first("Removing music with Sync", .removal)]
+        func first(_ first: DeviceFirstTry) -> Self { row(first.subject, first.check, .showTry(first)) }
+        return (device.hasPodBoxBoards ? [first(.picture), first(.playlists)] : []) + [first(.removal)]
             + (device.isIPod
                 ? [row("Changing the firmware", FirmwareActions.m16aCheck, .showFirmwareTry, passed: .openPage(.firmware))] : [])
     }
@@ -333,7 +332,7 @@ extension SetupPageValues.Device {
         }
         name = profile.name
         picture = profile.iconID
-        nameNote = device.pageMessage?.key == nil ? nil : "CrateDigger finds it by this name until you choose where it is."
+        nameNote = device.pageMessage()?.key == nil ? nil : "CrateDigger finds it by this name until you choose where it is."
         kinds = ExternalDeviceKind.allCases.map { .init(value: $0, title: $0.title) }
         kind = profile.kind
         canChange = !isHeld && !device.isSyncing

@@ -448,6 +448,7 @@ extension LibraryViewModel {
         profile = now
         guard !refuseNoDisk(chosen, for: profile) else { return nil }
         let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
+        guard !refuseTakenDisk(chosen, volumeUUID: uuid, for: profile) else { return nil }
         // Another disk than the device's own is not its new place: nothing is
         // saved, and the caller says so and writes nothing.
         if let uuid, let known = profile.volumeUUID, uuid != known { return chosen }
@@ -469,13 +470,15 @@ extension LibraryViewModel {
                   let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
             guard !isDeviceHeldStill(profileID) else { return showDeviceBusyAlert("Choose where it is") }
             guard !refuseNoDisk(chosen, for: profile) else { return }
+            let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
+            guard !refuseTakenDisk(chosen, volumeUUID: uuid, for: profile) else { return }
             guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else {
                 appAlert = .error(title: "CrateDigger cannot keep that folder",
                                   message: "Nothing was changed. Check that \(profile.name) is still connected and choose it again.")
                 return
             }
-            _ = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: DeviceFileExecutor.systemVolumeUUID(chosen),
-                                      of: profile, presentingFrom: host) { [self] in
+            _ = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: uuid, of: profile,
+                                      presentingFrom: host) { [self] in
                 guard isDeviceHeldStill(profileID) else { return true }
                 showDeviceBusyAlert("Choose where it is")
                 return false
@@ -488,6 +491,17 @@ extension LibraryViewModel {
     private func refuseNoDisk(_ chosen: URL, for profile: ExternalDeviceProfile) -> Bool {
         guard let refusal = ChosenDevicePlace(chosen).refusal(for: profile) else { return false }
         appAlert = .error(title: "Nothing was changed", message: refusal)
+        return true
+    }
+
+    /// true, once the owner was told, for the disk of another saved device.
+    @MainActor
+    private func refuseTakenDisk(_ chosen: URL, volumeUUID: String?, for profile: ExternalDeviceProfile) -> Bool {
+        let saved = prefs.savedExternalDeviceProfiles
+        let mounted = saved.reduce(into: [UUID: String]()) { $0[$1.id] = mountedDevice(forProfileID: $1.id)?.volumeURL.path }
+        guard let refusal = DeviceSetupChange.takenDisk(for: profile, volumeUUID: volumeUUID, path: chosen.path,
+                                                        saved: saved, mounted: mounted) else { return false }
+        appAlert = .error(title: refusal.title, message: refusal.message)
         return true
     }
 

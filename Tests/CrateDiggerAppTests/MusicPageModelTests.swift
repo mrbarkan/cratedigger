@@ -116,6 +116,30 @@ final class MusicPageModelTests: XCTestCase {
         XCTAssertFalse(values { $0.held = (one.id, "IPOD", "Wait.") }.isDoneDue(after: nil))
     }
 
+    /// With nothing ticked, what was copied before is only said when it was.
+    func testWhatWasCopiedBeforeBelongsToOneDevice() throws {
+        var (one, two, known) = twoIPods()
+        func hasCopied(_ profile: ExternalDeviceProfile) throws -> Bool? {
+            known.doneNow(on: try XCTUnwrap(known.mounted[profile.id]), of: profile)?.hasCopiedForTicks
+        }
+        known.done[two.id]?.hasCopiedForTicks = true
+        XCTAssertNil(try hasCopied(one))
+        XCTAssertEqual(try hasCopied(two), true)
+        two.volumeUUID = "C"
+        known.mounted[two.id] = device("/Volumes/TWO", "C")
+        XCTAssertNil(try hasCopied(two), "another disk")
+    }
+
+    /// Overview offers tries the Music page does not show, and asks about one
+    /// of them before it waits again.
+    func testATryIsFoundWhetherThePageShowsItOrNot() throws {
+        var (one, _, known) = twoIPods()
+        one.changePodBox { $0.keptPlaylists = [] }
+        let values = known.values(of: one, lastSeen: DeviceLastSeen()), music = try XCTUnwrap(values.music)
+        XCTAssertFalse(music.otherTries.isEmpty)
+        for card in music.tries + music.otherTries { XCTAssertEqual(values.tryCard(card.id), card) }
+    }
+
     func testARemovedDeviceLeavesNothing() {
         let (_, two, known) = twoIPods()
         let pages = DevicePagesModel(lastSeenStore: DeviceLastSeenStore(directory: FileManager.default.temporaryDirectory

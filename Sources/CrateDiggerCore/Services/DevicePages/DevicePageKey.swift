@@ -72,6 +72,19 @@ extension DeviceOverviewFacts {
     /// A Sync of this very device runs, its questions included.
     var isSyncing: Bool { job?.isSyncOfThisDevice == true }
 
+    /// Not passed, and something that is chosen or ticked waits for them.
+    var offeredTries: [DeviceFirstTry] {
+        DeviceFirstTry.allCases.filter { first in
+            guard !preferences.passedChecks.contains(first.check) else { return false }
+            switch first {
+            case .picture: return hasPodBoxBoards && preferences.artistPictures != .off
+            // Away, its catalog cannot be asked for.
+            case .playlists: return hasPodBoxBoards && (takesPlaylists || !isConnected) && !preferences.keptPlaylists.isEmpty
+            case .removal: return !preferences.keepRules.isEmpty
+            }
+        }
+    }
+
     /// Each Sync and transfer ends with these, songs or not.
     var syncWritesPlaylists: Bool {
         takesPlaylists && isMatchedByUUID && !preferences.keptPlaylists.isEmpty
@@ -86,7 +99,7 @@ extension DeviceOverviewFacts {
     var whyNotNow: String? {
         if let firmwareHoldLine { return firmwareHoldLine }
         guard isConnected else { return "Connect the \(noun) first." }
-        return isMatchedByUUID ? nil : "CrateDigger knows this \(noun) only by its name. Choose where it is again first."
+        return isMatchedByUUID ? nil : "CrateDigger knows this \(noun) only by its name. Choose its disk first."
     }
 
     /// Why nothing else can be started on a device now: the app does one such
@@ -95,17 +108,33 @@ extension DeviceOverviewFacts {
         job == nil ? nil : isSyncing ? "Wait until the Sync is done." : "Wait until the job in the bar below is done."
     }
 
-    /// The first line of a page: firmware work, that it is away, or that it is
-    /// known only by its name.
-    var pageMessage: DevicePageMessage? {
+    /// `why`, as it stands beside a key. nil when the first line of the page
+    /// says it for every key: firmware work, and a Sync of this device.
+    func besideKey(_ why: String?) -> String? {
+        firmwareHoldLine != nil || (isSyncing && why == whyBusy) ? nil : why
+    }
+
+    static func knownByName(_ noun: String) -> String {
+        "CrateDigger knows this \(noun) only by its name, and another one can have the same. "
+            + "Until you choose its disk, Sync only copies to it."
+    }
+
+    /// The first line of a page: firmware work, that it is away, that it is
+    /// known only by its name, or that it syncs. `away`, `syncing`: what that
+    /// means on this page.
+    func pageMessage(away: String? = nil, syncing: String? = nil) -> DevicePageMessage? {
         let choose = DevicePageKey(title: "Choose…", action: .chooseRoot, isOn: !isSyncing)
-        if isConnected, firmwareHoldLine == nil {
-            return isMatchedByUUID ? nil : DevicePageMessage(
-                text: "CrateDigger knows this \(noun) only by its name, so it changes little on it. Choose where it is again.",
-                key: choose)
+        if let firmwareHoldLine {
+            let isAsUsual = firmwareHoldLine == FirmwareSheetText.paneLine(isSilent: false)
+            return DevicePageMessage(text: "The \(noun)'s firmware is being changed. "
+                + (isAsUsual ? "Keep it plugged in; this page works again afterwards." : firmwareHoldLine + "."), key: nil)
         }
-        return DevicePageMessage(text: DeviceOverview.line(self, []),
-                                 key: firmwareHoldLine == nil && !hasPlace ? choose : nil)
+        guard isConnected else {
+            return DevicePageMessage(text: hasPlace ? away ?? DeviceOverview.line(self, []) : DeviceOverview.line(self, []),
+                                     key: hasPlace ? nil : choose)
+        }
+        guard isMatchedByUUID else { return DevicePageMessage(text: Self.knownByName(noun), key: choose) }
+        return isSyncing ? syncing.map { DevicePageMessage(text: $0, key: nil) } : nil
     }
 
     /// PodBox's notes that belong on `page`, those of the last time while it is away.

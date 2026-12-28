@@ -227,11 +227,7 @@ struct FirmwareGuideView: View {
     private func chooser(_ row: FirmwarePageValues.GuideRow) -> some View {
         if let entry = FirmwareGuide.entry(id: row.id) {
             let isOn = row.id == shown
-            Button {
-                ClickPlayer.shared.play(.key)
-                chosen = row.id
-                didChoose()
-            } label: {
+            Button { choose(row.id) } label: {
                 HStack(spacing: 11) {
                     FirmwareSketch(id: row.id, width: 58)
                     VStack(alignment: .leading, spacing: 3) {
@@ -258,10 +254,17 @@ struct FirmwareGuideView: View {
                 .contentShape(shape)
             }
             .buttonStyle(.carbonHover)
+            .deviceKeyFocus { choose(row.id) }
             .accessibilityLabel("\(entry.name). \(entry.wish)")
             .accessibilityValue(word(row) ?? "")
             .accessibilityAddTraits(isOn ? .isSelected : [])
         }
+    }
+
+    private func choose(_ id: String) {
+        ClickPlayer.shared.play(.key)
+        chosen = id
+        didChoose()
     }
 
     private func word(_ row: FirmwarePageValues.GuideRow) -> String? {

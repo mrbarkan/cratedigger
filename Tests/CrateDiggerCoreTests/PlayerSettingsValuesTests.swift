@@ -460,8 +460,8 @@ final class PlayerSettingsValuesTests: XCTestCase {
 
     /// The firmware in place may be another one a moment later.
     func testNothingIsShownWhileFirmwareWorkHasIt() {
-        assertNothing(values(firmware("eq enabled: on")) { $0.firmwareHoldLine = "Keep it plugged in." },
-                      says: "Keep it plugged in.")
+        assertNothing(values(firmware("eq enabled: on")) { $0.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false) },
+                      says: "The iPod's firmware is being changed. Keep it plugged in; this page works again afterwards.")
     }
 
     func testOneKnownByItsNameIsStillRead() throws {

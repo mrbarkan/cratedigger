@@ -184,6 +184,35 @@ final class DeviceSetupChangeTests: XCTestCase {
         }
     }
 
+    /// Two saved devices with one disk would each be the other.
+    func testADiskOfAnotherDeviceIsRefused() throws {
+        let one = iPod
+        var two = ExternalDeviceProfile.rockboxIPod(name: "Nano")
+        two.volumeUUID = "2222"
+        func taken(_ uuid: String?, _ path: String = "/Volumes/IPOD", by device: ExternalDeviceProfile? = nil,
+                   _ others: [ExternalDeviceProfile]? = nil, mounted: [UUID: String] = [:]) -> String? {
+            DeviceSetupChange.takenDisk(for: device ?? one, volumeUUID: uuid, path: path, saved: others ?? [one, two],
+                                        mounted: mounted)?.message
+        }
+        let refusal = "This disk belongs to Nano, which CrateDigger already knows. Open that one, or remove it first."
+        XCTAssertEqual(taken("2222"), refusal)
+        XCTAssertEqual(taken("2222", "/Volumes/IPOD/Music"), refusal)
+        XCTAssertNil(taken("1111"), "its own")
+        XCTAssertNil(taken("3333", mounted: [two.id: "/Volumes/IPOD"]), "both have an ID, and they differ")
+
+        // Without an ID only the place can tell.
+        XCTAssertEqual(taken(nil, mounted: [two.id: "/Volumes/IPOD"]), refusal)
+        XCTAssertEqual(taken(nil, "/Volumes/IPOD/Music", mounted: [two.id: "/Volumes/IPOD"]), refusal)
+        XCTAssertNil(taken(nil, "/Volumes/IPOD 1", mounted: [two.id: "/Volumes/IPOD"]))
+        XCTAssertNil(taken(nil), "it is not there now")
+        XCTAssertNil(taken(nil, mounted: [one.id: "/Volumes/IPOD"]), "its own")
+        var byName = two
+        byName.volumeUUID = nil
+        XCTAssertEqual(taken("3333", by: one, [one, byName], mounted: [byName.id: "/Volumes/IPOD"]), refusal)
+        XCTAssertNil(taken("3333", by: one, [one, byName]))
+        XCTAssertNil(taken("1111", by: one, [one, byName], mounted: [byName.id: "/Volumes/IPOD"]), "its own")
+    }
+
     // MARK: Convert Again
 
     private func entry(_ name: String, converted: Bool) -> DeviceSyncQueueEntry {

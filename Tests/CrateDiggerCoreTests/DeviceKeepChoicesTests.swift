@@ -139,20 +139,68 @@ final class DeviceKeepChoicesTests: XCTestCase {
 
     func testTheKindsStandInTwoColumns() {
         func titles(_ choices: DeviceKeepChoices) -> [[String]] { choices.columns.map { $0.map(\.title) } }
-        XCTAssertEqual(titles(choices()), [["Playlists", "Crates"], ["Smart crates", "Artists"]])
+        XCTAssertEqual(titles(choices()), [["Playlists"], ["Crates", "Smart crates"]])
+        XCTAssertEqual(choices().wide.map(\.title), ["Artists"], "under them, over the full width")
         let rules = DeviceKeepRules(artists: ["Nobody"])
-        XCTAssertEqual(titles(choices(rules)), [["Not in the library", "Playlists", "Crates"], ["Smart crates", "Artists"]],
+        XCTAssertEqual(titles(choices(rules)), [["Not in the library", "Playlists"], ["Crates", "Smart crates"]],
                        "what is gone comes first, whatever it was")
-        XCTAssertEqual(titles(choices(filter: "bjo")), [["Artists"], []])
         XCTAssertEqual(titles(choices(filter: "zzz")), [[], []])
+        XCTAssertEqual(choices(filter: "zzz").wide, [])
+    }
+
+    /// Both columns end at about the same height, whatever there is much of.
+    func testTheColumnsAreAboutAsTall() {
+        func titles(_ playlists: Int, _ crates: Int, _ smart: Int) -> [[String]] {
+            func names(_ count: Int) -> [String] { (0..<count).map { "\($0)" } }
+            return DeviceKeepChoices(playlists: names(playlists), crates: names(crates), smartCrates: names(smart), artists: [],
+                                     rules: DeviceKeepRules()).columns.map { $0.map(\.title) }
+        }
+        XCTAssertEqual(titles(40, 3, 3), [["Playlists"], ["Crates", "Smart crates"]])
+        XCTAssertEqual(titles(3, 3, 40), [["Playlists", "Crates"], ["Smart crates"]])
+    }
+
+    func testTheOnlyKindHasTheFullWidth() {
+        for (filter, title) in [("bjo", "Artists"), ("party", "Playlists"), ("jazz", "Crates")] {
+            let found = choices(filter: filter)
+            XCTAssertEqual(found.columns, [[], []])
+            XCTAssertEqual(found.wide.map(\.title), [title])
+        }
+    }
+
+    /// Down, then across, a block at a time.
+    func testAWideGroupReadsDownThenAcrossInBlocks() throws {
+        func blocks(_ count: Int) throws -> [[[String]]] {
+            let artists = (0..<count).map { "\($0)" }
+            let found = DeviceKeepChoices(playlists: [], crates: [], smartCrates: [], artists: artists, rules: DeviceKeepRules())
+            return try XCTUnwrap(found.wide.first).blocks.map { [$0.left, $0.right].map { $0.map(\.source.name) } }
+        }
+        XCTAssertEqual(try blocks(1), [[["0"], []]])
+        XCTAssertEqual(try blocks(5), [[["0", "1", "2"], ["3", "4"]]])
+        let many = try blocks(50)
+        XCTAssertEqual(many.count, 3)
+        XCTAssertEqual(many[0][0], (0..<12).map(String.init))
+        XCTAssertEqual(many[0][1], (12..<24).map(String.init))
+        XCTAssertEqual(many[2], [["48"], ["49"]])
+    }
+
+    func testNothingTickedMatches() {
+        let rules = DeviceKeepRules(lists: [jazz])
+        let hidden = choices(rules, filter: "vinyl", onlyTicked: true)
+        XCTAssertEqual(hidden.emptyLine, "Nothing ticked matches “vinyl”.")
+        XCTAssertTrue(hidden.canShowAll)
+        XCTAssertFalse(choices(rules, filter: "zzz", onlyTicked: true).canShowAll, "there would be none either")
+        XCTAssertTrue(choices(onlyTicked: true).canShowAll)
+        XCTAssertFalse(choices(filter: "zzz").canShowAll)
+        XCTAssertFalse(choices(rules, onlyTicked: true).canShowAll, "some are shown")
     }
 
     /// Else half the room stays empty.
-    func testAnEmptyColumnTakesFromTheOther() {
+    func testOneKindOfListHasTheFullWidthToo() {
         let left = DeviceKeepChoices(playlists: ["Party"], crates: ["Jazz"], smartCrates: [], artists: [], rules: DeviceKeepRules())
         XCTAssertEqual(left.columns.map { $0.map(\.title) }, [["Playlists"], ["Crates"]])
         let right = DeviceKeepChoices(playlists: [], crates: [], smartCrates: ["Unplayed"], artists: ["Air"], rules: DeviceKeepRules())
-        XCTAssertEqual(right.columns.map { $0.map(\.title) }, [["Smart crates"], ["Artists"]])
+        XCTAssertEqual(right.columns, [[], []])
+        XCTAssertEqual(right.wide.map(\.title), ["Smart crates", "Artists"], "neither leaves half the width empty")
     }
 
     /// Typed in the filter, the list is made again at each key.

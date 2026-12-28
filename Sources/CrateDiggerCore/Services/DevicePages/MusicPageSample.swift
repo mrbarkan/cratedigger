@@ -6,7 +6,9 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
     /// Much to add and to remove.
     case fine
     case allThere = "all-there"
+    /// Nothing ticked, never and no longer.
     case none
+    case copiedBefore = "copied-before"
     case gone
     case comparing, unread
     /// Compared by Sync alone.
@@ -61,7 +63,7 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         switch self {
         case .held: device.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
         case .syncing: device.job = .sync(of: nil, .copying(.init(done: 12, total: 58)))
-        case .plays: device.notes = [Self.playLogOff]
+        case .noLog: device.notes = [Self.playLogOff]
         case .unplugged:
             device.lastSeen.connected = .init(
                 .init(model: "iPod Video", firmwareName: "PodBox", firmwareBuildDay: nil, otherFirmwares: [],
@@ -73,8 +75,9 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
 
         var facts = MusicPageFacts(device: device)
         facts.isLibraryConnected = self != .libraryAway
-        facts.takesPlays = isPodBox && !isAway && self != .noLog
+        facts.takesPlays = isPodBox && !isAway
         if [.fine, .plays, .passed, .unplugged].contains(self) { facts.lastImport = .init(date: Self.day, plays: 37, skips: 2) }
+        facts.hasCopiedForTicks = self == .copiedBefore
         if self == .tried { facts.tried = [.playlists, .removal] }
         if self == .owners { facts.unproven = [.playlists] }
         if isPodBox, !isAway, self != .noCatalog {
@@ -87,14 +90,14 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
 
     private var preferences: PodBoxPreferences {
         var preferences = PodBoxPreferences()
-        guard self != .none else { return preferences }
+        guard self != .none, self != .copiedBefore else { return preferences }
         preferences.keptPlaylists = Self.lists
         preferences.keptArtists = ["Björk", "Milton Nascimento", "Nina Simone"]
         if self == .gone {
             preferences.keptPlaylists.append(KeptPlaylist(kind: .crate, name: "Summer 2019"))
             preferences.keptArtists.append("Os Mutantes")
         }
-        if [.fine, .allThere, .plays, .passed, .syncing, .held, .unplugged, .noCatalog].contains(self) {
+        if [.fine, .allThere, .plays, .passed, .syncing, .held, .unplugged, .noCatalog, .noLog, .noPodBox].contains(self) {
             preferences.passedChecks = [DevicePlaylistPlanner.m7Check, DeviceKeepPlanner.m15Check]
         }
         preferences.keptListsAreIncomplete = self == .incomplete
@@ -107,7 +110,8 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         let rules = preferences.keepRules
         guard self != .comparing else { return work }
         work.comparedRules = rules
-        work.isUnread = self == .unread || self == .onlySync
+        work.isOutOfDate = self == .outOfDate
+        work.isUnread = [.unread, .onlySync, .outOfDate].contains(self)
         work.isLeftToSync = self == .onlySync
         if self == .cannotSend {
             work.unsent.missingOnMac = 1
@@ -117,7 +121,9 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         }
         if self == .plays { work.newPlays = 84 }
         if let stop { work.stops = [stop] }
-        guard ![.none, .allThere, .unread, .onlySync, .cannotSend, .outOfDate].contains(self) else { return work }
+        // Files on the drive that is away cannot be sent either.
+        if self == .libraryAway { work.unsent.missingOnMac = 46 }
+        guard ![.none, .copiedBefore, .allThere, .unread, .onlySync, .cannotSend, .outOfDate, .libraryAway].contains(self) else { return work }
         work.additions = [.init(source: .list(Self.lists[8]), songs: 42), .init(source: .list(Self.lists[7]), songs: 3),
                           .init(source: .list(Self.lists[0]), songs: 1)]
         work.toAdd = 46
@@ -139,7 +145,6 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
         switch self {
         case .gone: return .sourceNotFound(.list(KeptPlaylist(kind: .crate, name: "Summer 2019")))
         case .libraryAway: return .libraryDisconnected
-        case .outOfDate: return .catalogOutOfDate
         case .damaged: return .memoryDamaged
         case .newer: return .memoryFromNewerVersion
         case .emptied: return .sourceEmptied(.list(Self.lists[4]))
@@ -160,7 +165,7 @@ public enum MusicPageSample: String, CaseIterable, Sendable {
     /// 24 Dec 2026.
     private static let day = Date(timeIntervalSince1970: 1_798_113_600)
 
-    private static let playLogOff = PodBoxNote(kind: .playLogOff, text: "This player keeps no log of what you play.",
+    private static let playLogOff = PodBoxNote(kind: .playLogOff, text: "The play log is off on this iPod, so plays cannot be imported.",
                                                menuPath: "Settings ▸ Playback Settings ▸ Logging")
 }
 #endif

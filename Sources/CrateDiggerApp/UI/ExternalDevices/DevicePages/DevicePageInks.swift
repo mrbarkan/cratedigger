@@ -8,10 +8,13 @@ struct DevicePageInks {
     let quiet: Color
     /// `ink2`, likewise.
     let second: Color
+    /// The name of what is not ticked: the ink of the ticked ones, fainter.
+    /// `ink2` is a bright colour in some themes and would stand out more.
+    let unticked: Color
     /// The accent for small symbols and words.
     let accent: Color
-    /// On the key of a page that is not open.
-    let pageKey: Color
+    /// On the key of a page that is not open, and of the one that is.
+    let pageKey, openPageKey: Color
     /// On a key lit in the accent.
     let onAccent: Color
     /// Behind what is said of the firmware in use.
@@ -32,11 +35,22 @@ struct DevicePageInks {
             .map { $0.paletteColor.composited(over: paper) } + [inUse.paletteColor.composited(over: paper)]
         quiet = Color(palette: ReadableInk.settled(theme.ink3.paletteColor, toward: ink, on: surfaces))
         second = Color(palette: ReadableInk.settled(theme.ink2.paletteColor, toward: ink, on: surfaces))
+        unticked = Color(palette: ReadableInk.settled(theme.ink.opacity(0.75).paletteColor.composited(over: paper),
+                                                      toward: ink, on: surfaces))
         let accents = [theme.orange, theme.orangeLo, theme.orangeHi].map(\.paletteColor)
         accent = Color(palette: ReadableInk.settled(ReadableInk.clearest(of: accents, on: surfaces), toward: ink, on: surfaces))
-        pageKey = Color(palette: ReadableInk.settled(
-            theme.keyPrint(theme.ink3).paletteColor, toward: theme.keyPrint(theme.ink).paletteColor,
-            on: [theme.metal.paletteColor]))
+        // A cap is lit from above and in shade below, and Soft Blocks fills it
+        // with a colour of its own.
+        let metal = theme.metal.paletteColor
+        let caps = [metal, theme.metalHi.opacity(0.2).paletteColor.composited(over: metal),
+                    theme.metalLo.opacity(0.15).paletteColor.composited(over: metal)]
+            + [InterfaceStyleDelivery.softSurfaces(for: .softBlocks, theme: theme)?.metal.paletteColor].compactMap { $0 }
+        let print = theme.keyPrint(theme.ink).paletteColor
+        let strongest = ReadableInk.clearest(of: [PaletteColor(r: 0, g: 0, b: 0), PaletteColor(r: 1, g: 1, b: 1)], on: caps)
+        // A little more than asked for, as thin letters come out paler.
+        let open = ReadableInk.settled(print, toward: strongest, on: caps, minimum: 4.8)
+        openPageKey = Color(palette: open)
+        pageKey = Color(palette: ReadableInk.settled(theme.keyPrint(theme.ink3).paletteColor, toward: open, on: caps, minimum: 4.8))
         onAccent = Color(palette: ReadableInk.first(
             of: [theme.accentInk, theme.ink, theme.paper, .black, .white].map(\.paletteColor), on: theme.orange.paletteColor))
 

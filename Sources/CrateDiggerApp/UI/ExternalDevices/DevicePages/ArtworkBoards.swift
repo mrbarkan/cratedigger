@@ -9,8 +9,8 @@ struct ArtworkCoversBoard: View {
 
     var body: some View {
         DeviceBoard {
-            DeviceSettingRow(title: "Covers inside the songs", note: covers.offLine?.text ?? covers.note, isNoteBelow: true) {
-                DeviceChoice(label: "Covers inside the songs", options: covers.choices, selection: covers.chosen,
+            DeviceSettingRow(title: "Covers in the songs", note: covers.offLine?.text ?? covers.note, isNoteBelow: true) {
+                DeviceChoice(label: "Covers in the songs", options: covers.choices, selection: covers.chosen,
                              canChange: covers.offLine == nil) { change(.coverMode($0)) }
             }
             if let key = covers.offLine?.key {
@@ -95,7 +95,7 @@ struct ArtworkExampleBoard: View {
     var body: some View {
         if isColumn {
             VStack(alignment: .leading, spacing: 14) {
-                FirmwarePartTitle(title, note: "An example, with the choices made here.")
+                FirmwarePartTitle(title, note: "An example, with the choices made here.", isNoteBelow: true)
                 board(title: nil)
             }
         } else {
@@ -158,7 +158,7 @@ struct ArtworkPicturesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FirmwarePartTitle("Artist pictures", note: ArtworkPageValues.Pictures.lead)
+            FirmwarePartTitle("Artist pictures", note: ArtworkPageValues.Pictures.lead, isNoteBelow: true)
             if !notes.isEmpty { DeviceNotesBoard(notes: notes) }
             if isTryNext { card }
             VStack(alignment: .leading, spacing: 6) {
@@ -191,7 +191,7 @@ struct ArtworkPicturesView: View {
                 }
             }
             DeviceRowLine(inset: 14)
-            DeviceSettingRow(title: "Who has one", note: ArtworkPageValues.Pictures.openText) {
+            DeviceSettingRow(title: "See all pictures", note: ArtworkPageValues.Pictures.openText) {
                 DeviceActionKey(key: pictures.open, main: main, press: pressPage)
             }
         }

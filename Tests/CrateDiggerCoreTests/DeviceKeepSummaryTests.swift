@@ -199,6 +199,8 @@ final class DeviceKeepSummaryTests: XCTestCase {
         let stale = DeviceSyncWork(plan, summary(adding: album("Bloom", count: 2)), rules: DeviceKeepRules(artists: ["Can"]))
         XCTAssertEqual(stale.toAdd, 0)
         XCTAssertTrue(stale.isUnread && stale.isLive)
+        XCTAssertTrue(stale.isOutOfDate)
+        XCTAssertFalse(DeviceSyncWork(DeviceKeepPlan(), summary(), rules: DeviceKeepRules(artists: ["Can"])).isOutOfDate)
     }
 
     func testNoRoomForTheQueueAloneSaysNothingOfTicks() {

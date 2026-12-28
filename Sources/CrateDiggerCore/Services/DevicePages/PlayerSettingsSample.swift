@@ -22,7 +22,7 @@ public enum PlayerSettingsSample: String, CaseIterable, Sendable {
             device.lastSeen.noteSettings(of: firmware, at: Date().addingTimeInterval(-4 * 86_400), volumeUUID: nil)
         }
         if self == .changed {
-            device.notes = [PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported.",
+            device.notes = [PodBoxNote(kind: .playLogOff, text: "The play log is off on this iPod, so plays cannot be imported.",
                                        menuPath: PlayerSettingsTable.menuPath("play log"))]
         }
         return PlayerSettingsFacts(device: device, firmware: isAway ? nil : firmware)

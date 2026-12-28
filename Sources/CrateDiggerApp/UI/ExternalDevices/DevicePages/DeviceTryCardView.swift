@@ -27,26 +27,31 @@ struct DeviceTryCardView: View {
     private var passed: some View {
         HStack(alignment: .center, spacing: 12) {
             icon("checkmark.circle")
-            DeviceNote(card.text).frame(maxWidth: .infinity, alignment: .leading)
-            if let again = card.again { DeviceLinkKey(title: again.title, isOn: again.isOn) { press(again.action) } }
+            title.frame(maxWidth: .infinity, alignment: .leading)
+            if let again = card.again {
+                DeviceLinkKey(title: again.title, isOn: again.isOn, spoken: card.againSpoken) { press(again.action) }
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .frame(minHeight: 40)
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(card.title)
+                .font(CarbonFont.sans(12.5, weight: .semibold))
+                .foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            DeviceNote(card.text)
+        }
     }
 
     private var waiting: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 12) {
                 icon("hand.raised")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title)
-                        .font(CarbonFont.sans(12.5, weight: .semibold))
-                        .foregroundStyle(theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    DeviceNote(card.text)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                title.frame(maxWidth: .infinity, alignment: .leading)
                 DeviceLinkKey(title: isOpen ? "Hide Steps" : "Show Steps") { showsSteps = !isOpen }
                     .padding(.top, -4)
             }

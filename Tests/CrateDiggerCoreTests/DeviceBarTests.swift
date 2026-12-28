@@ -73,9 +73,9 @@ final class DeviceBarTests: XCTestCase {
     }
 
     func testWhatSyncWouldDo() {
-        XCTAssertEqual(DeviceBar(ticked { $0.toAdd = 46; $0.toRemove = 12 }).headline, "46 songs to add, 12 to remove")
+        XCTAssertEqual(DeviceBar(ticked { $0.toAdd = 46; $0.toRemove = 12 }).headline, "46 songs to add, 12 it offers to remove")
         XCTAssertEqual(DeviceBar(ticked { $0.toAdd = 1 }).headline, "1 song to add")
-        XCTAssertEqual(DeviceBar(ticked { $0.toRemove = 2 }).headline, "2 songs to remove")
+        XCTAssertEqual(DeviceBar(ticked { $0.toRemove = 2 }).headline, "2 songs it offers to remove")
         XCTAssertEqual(DeviceBar(ticked()).headline, "No songs to sync", "playlists and pictures can still follow")
         XCTAssertEqual(DeviceBar(facts()).headline, "Nothing to sync")
         XCTAssertEqual(DeviceBar(ticked { $0.hasUnnotedTicks = true }).headline, "Ticks changed since the last sync")
@@ -95,9 +95,39 @@ final class DeviceBarTests: XCTestCase {
     func testTicksNotComparedYet() {
         var old = ticked { $0.toAdd = 46 }
         old.preferences.keptArtists = ["Can"]
-        XCTAssertEqual(DeviceBar(old).headline, "Ticked music not compared yet")
+        XCTAssertEqual(DeviceBar(old).headline, "Comparing…")
+        XCTAssertTrue(DeviceBar(old).isComparing)
+        old.queue = queue(3)
+        XCTAssertEqual(DeviceBar(old).headline, "3 songs queued (21 MB), comparing…")
         XCTAssertEqual(DeviceBar(ticked { $0.isUnread = true }).headline, "Ticked music not compared yet")
+        XCTAssertFalse(DeviceBar(ticked { $0.isUnread = true }).isComparing)
         XCTAssertTrue(DeviceBar(old).canSync)
+    }
+
+    func testFilesThatChangedNeedARescan() {
+        var changed = ticked { $0.isUnread = true; $0.isOutOfDate = true }
+        XCTAssertEqual(DeviceBar(changed).headline, "Rescan first to see what Sync would do")
+        XCTAssertFalse(DeviceBar(changed).isSyncLit)
+        changed.queue = queue(3)
+        XCTAssertEqual(DeviceBar(changed).headline, "3 songs queued (21 MB). Rescan first to see what Sync would do")
+        XCTAssertTrue(DeviceBar(changed).isSyncLit)
+    }
+
+    func testSyncIsLitOnlyForSomethingToDo() {
+        func isLit(_ facts: DeviceOverviewFacts) -> Bool { DeviceBar(facts).isSyncLit }
+        XCTAssertFalse(isLit(ticked()), "all there")
+        XCTAssertFalse(isLit(facts()), "nothing ticked")
+        XCTAssertTrue(isLit(ticked { $0.toAdd = 1 }))
+        XCTAssertTrue(isLit(ticked { $0.toRemove = 1 }))
+        XCTAssertTrue(isLit(ticked { $0.hasUnnotedTicks = true }), "the new ticks are written down")
+        XCTAssertTrue(isLit(ticked { $0.isUnread = true }), "only Sync can tell")
+        XCTAssertFalse(isLit(ticked { $0.comparedRules = nil; $0.toAdd = 1 }), "of other ticks")
+        XCTAssertFalse(isLit(ticked { $0.newPlays = 3 }))
+        XCTAssertTrue(isLit(ticked { $0.newPlays = 3; $0.bringsPlaysBack = true }))
+        XCTAssertTrue(isLit(facts { $0.queue = queue(2, missing: 1) }))
+        XCTAssertFalse(isLit(facts { $0.queue = queue(2, missing: 2) }), "none of them can be sent")
+        XCTAssertFalse(isLit(facts { $0.queue = queue(2); $0.waitingSend = 1 }), "CNVRT comes first")
+        XCTAssertFalse(isLit(facts { $0.queue = queue(2); $0.job = .rip }), "it is off")
     }
 
     func testPlaysOnlyWhenSyncBringsThemBack() {
@@ -206,12 +236,12 @@ final class DeviceBarTests: XCTestCase {
 
     func testTheFirmwareLineComesBeforeEverything() {
         let bar = DeviceBar(facts {
-            $0.firmwareHoldLine = "Keep it plugged in"
+            $0.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
             $0.job = .reading
             $0.queue = queue(3, missing: 1)
         })
-        XCTAssertEqual(bar.headline, "Keep it plugged in")
-        XCTAssertEqual(bar.note, "Its firmware is being worked on.")
+        XCTAssertEqual(bar.headline, "Sync waits for the firmware")
+        XCTAssertNil(bar.note)
         XCTAssertFalse(bar.canSync)
     }
 }

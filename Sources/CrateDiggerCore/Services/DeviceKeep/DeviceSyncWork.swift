@@ -60,6 +60,9 @@ public struct DeviceSyncWork: Equatable, Sendable {
     /// With `isUnread`: CrateDigger does not read this device by itself, so
     /// only SYNC compares it.
     public var isLeftToSync = false
+    /// With `isUnread`: its files were read, and are not the ones there now.
+    /// Only a rescan can tell what SYNC would do.
+    public var isOutOfDate = false
     /// Nothing to copy or remove, but the ticks changed since the last sync.
     public var hasUnnotedTicks = false
     /// Why SYNC would remove nothing.
@@ -73,8 +76,9 @@ public struct DeviceSyncWork: Equatable, Sendable {
     public init(_ plan: DeviceKeepPlan, _ summary: DeviceKeepSummary, rules: DeviceKeepRules) {
         comparedRules = rules
         // Worked out against files the device no longer has, or has besides.
-        isUnread = plan.stops.contains(.catalogOutOfDate)
-        guard !isUnread else { return }
+        isOutOfDate = plan.stops.contains(.catalogOutOfDate)
+        isUnread = isOutOfDate
+        guard !isOutOfDate else { return }
         toAdd = summary.tracksToAdd
         toRemove = summary.tracksToRemove
         bytesToAdd = summary.bytesToAdd

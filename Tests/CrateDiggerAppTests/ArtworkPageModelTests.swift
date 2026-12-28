@@ -76,7 +76,7 @@ final class ArtworkPageModelTests: XCTestCase {
     func testAJobOnAnyDeviceTurnsTheKeysOff() throws {
         var (one, two, known) = twoIPods()
         known.jobs.syncing = (one.id, "IPOD")
-        XCTAssertEqual(try artwork(one, known).pictures?.whyNot, "Wait until the Sync is done.")
+        XCTAssertEqual(try artwork(one, known).pictures?.remove.isOn, false)
         XCTAssertEqual(try artwork(two, known).pictures?.whyNot, "Wait until the job in the bar below is done.")
         XCTAssertEqual(try artwork(two, known).pictures?.remove.isOn, false)
     }

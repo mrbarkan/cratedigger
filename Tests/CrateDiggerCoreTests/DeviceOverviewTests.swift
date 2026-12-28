@@ -296,11 +296,26 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(all.map(\.id), ["firstTry.M5", "firstTry.M7", "firstTry.M15"])
         XCTAssertEqual(all.map(\.action), [.openPage(.artwork), .openPage(.music), .openPage(.music)])
         XCTAssertEqual(Set(all.map(\.key)), ["Show Me How"])
+        XCTAssertEqual(all.map(\.title), ["Try one picture first", "Try one playlist first", "Try removing one album first"],
+                       "as the cards they lead to")
         XCTAssertEqual(Set(all.map(\.level)), [.firstTry])
 
         facts.preferences.passedChecks = [ArtistPictureSession.m5Check, DevicePlaylistPlanner.m7Check,
                                           DeviceKeepPlanner.m15Check]
         XCTAssertEqual(cards(facts), [])
+    }
+
+    /// The Overview and the Music page offer the same ones, also while it is away.
+    func testAwayTheTriesAreThoseOfTheMusicPage() {
+        for isConnected in [true, false] {
+            var facts = facts(connected: isConnected)
+            facts.takesPlaylists = isConnected
+            facts.takesArtistPictures = isConnected
+            facts.preferences.keptPlaylists = [KeptPlaylist(kind: .playlist, name: "Road")]
+            let music = MusicPageValues(MusicPageFacts(device: facts)).tries
+            XCTAssertEqual(music.map(\.id), [.playlists, .removal])
+            XCTAssertEqual(cards(facts).filter { $0.level == .firstTry }.map(\.title), music.map(\.title))
+        }
     }
 
     func testNoPlaylistTryOnADeviceThatTakesNone() {

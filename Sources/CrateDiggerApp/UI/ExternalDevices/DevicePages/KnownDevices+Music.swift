@@ -11,6 +11,8 @@ struct DeviceDoneNow: Equatable {
     let playersOwn: [DevicePlaylistFile]
     /// Clear Now… removed something on it.
     var hasClearedMacFiles = false
+    /// By what a Sync remembers of it (`DeviceKeepMemory.covered`).
+    var hasCopiedForTicks = false
 }
 
 extension KnownDevices {
@@ -24,6 +26,7 @@ extension KnownDevices {
         page.tried = done?.tried ?? []
         page.unproven = unproven.tries(profileID: profile.id, volumeUUID: device.volumeUUID)
         page.madeOnIPod = done?.playersOwn ?? []
+        page.hasCopiedForTicks = done?.hasCopiedForTicks == true
         return page
     }
 
@@ -34,10 +37,13 @@ extension KnownDevices {
 }
 
 extension DeviceOverviewValues {
-    /// The owner can say of this try that it worked.
-    func canPass(_ first: DeviceFirstTry) -> Bool {
-        ((music?.tries ?? []) + [artwork?.firstTry].compactMap { $0 }).first { $0.id == first }?.passed.isOn == true
+    /// The one of the Music or the Artwork page, shown there or not.
+    func tryCard(_ first: DeviceFirstTry) -> DeviceTryCard? {
+        ((music?.tries ?? []) + (music?.otherTries ?? []) + [artwork?.firstTry].compactMap { $0 }).first { $0.id == first }
     }
+
+    /// The owner can say of this try that it worked.
+    func canPass(_ first: DeviceFirstTry) -> Bool { tryCard(first)?.passed.isOn == true }
 
     /// What was done on it may have changed since `before`, or can be read only
     /// now: another device, one that came back, PodBox was found, a job ended.

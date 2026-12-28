@@ -227,8 +227,7 @@ public struct DeviceOverview: Equatable, Sendable {
         }
         guard !facts.isMatchedByUUID else { return nil }
         return DeviceCard(id: "knownByName", level: .knownByName, title: "Known only by its name",
-                          text: "CrateDigger knows this \(facts.noun) only by its name, so it changes little on it. "
-                              + "Choose where it is again.",
+                          text: DeviceOverviewFacts.knownByName(facts.noun),
                           key: "Open \(DevicePage.setup.title)", action: .openPlace)
     }
 
@@ -323,22 +322,17 @@ public struct DeviceOverview: Equatable, Sendable {
     /// Only for what is switched on. The firmware's try is offered by the
     /// update card.
     private static func firstTries(_ facts: DeviceOverviewFacts) -> [DeviceCard] {
-        let preferences = facts.preferences
-        func card(_ check: String, isOn: Bool, _ title: String, _ text: String, _ page: DevicePage) -> DeviceCard? {
-            guard isOn, !preferences.passedChecks.contains(check) else { return nil }
-            return DeviceCard(id: "firstTry.\(check)", level: .firstTry, title: title, text: text,
+        facts.offeredTries.map { first in
+            let text: String, page: DevicePage
+            switch first {
+            case .picture: (text, page) = ("Only one artist picture is sent until you have seen it show up.", .artwork)
+            case .playlists: (text, page) = ("No playlists are written after a transfer or Sync until you have tried one.", .music)
+            case .removal: (text, page) = ("A Sync removes one album at most until you have tried it.", .music)
+            }
+            return DeviceCard(id: "firstTry.\(first.check)", level: .firstTry,
+                              title: DeviceTryCard(first, facts, tried: []).title, text: text,
                               key: "Show Me How", action: .openPage(page))
         }
-        return [
-            card(ArtistPictureSession.m5Check, isOn: facts.takesArtistPictures && preferences.artistPictures != .off,
-                 "Try artist pictures first",
-                 "Only one artist picture is sent until you have seen it show up.", .artwork),
-            card(DevicePlaylistPlanner.m7Check, isOn: facts.takesPlaylists && !preferences.keptPlaylists.isEmpty,
-                 "Try playlists first",
-                 "No playlists are written after a transfer or Sync until you have tried one.", .music),
-            card(DeviceKeepPlanner.m15Check, isOn: !preferences.keepRules.isEmpty, "Try removing music first",
-                 "A Sync removes one album at most until you have tried it.", .music),
-        ].compactMap { $0 }
     }
 
     private static func stepOnIPod(_ facts: DeviceOverviewFacts) -> DeviceCard? {

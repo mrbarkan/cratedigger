@@ -27,13 +27,38 @@ final class DevicePageInkTests: XCTestCase {
             }
             let inks = theme.pageInks
             let inUse = Color(palette: inks.inUse.paletteColor.composited(over: theme.paper.paletteColor))
-            for (what, ratio) in [("quiet", contrast(inks.quiet, theme.paper)), ("second", contrast(inks.second, theme.paper)),
+            for (what, ratio) in [("quiet", contrast(inks.quiet, theme.paper)), ("second", contrast(inks.second, theme.paper)), ("unticked", contrast(inks.unticked, theme.paper)),
                                   ("accent", contrast(inks.accent, theme.paper)),
                                   ("quiet, in use", contrast(inks.quiet, inUse)), ("ink, in use", contrast(theme.ink, inUse)),
                                   ("page key", contrast(inks.pageKey, theme.metal)),
                                   ("on the accent", contrast(inks.onAccent, theme.orange))] {
                 XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(name): \(what)")
             }
+        }
+    }
+
+    /// The words on a page's key: its cap is lit from above and in shade below,
+    /// and Soft Blocks fills it with a colour of its own.
+    func testTheNamesOnThePageKeysCanBeRead() throws {
+        for (name, theme) in try themes() {
+            let metal = theme.metal.paletteColor
+            let caps = [("the cap", metal),
+                        ("its lit part", theme.metalHi.opacity(0.2).paletteColor.composited(over: metal)),
+                        ("its shade", theme.metalLo.opacity(0.15).paletteColor.composited(over: metal)),
+                        ("Soft Blocks", try XCTUnwrap(InterfaceStyleDelivery.softSurfaces(for: .softBlocks, theme: theme)).metal.paletteColor)]
+            for (what, cap) in caps {
+                for (state, ink) in [("closed", theme.pageInks.pageKey), ("open", theme.pageInks.openPageKey)] {
+                    XCTAssertGreaterThanOrEqual(PaletteColor.contrast(ink.paletteColor, cap), 4.5, "\(name): \(state), \(what)")
+                }
+            }
+        }
+    }
+
+    func testANameThatIsNotTickedNeverStandsOutMoreThanATickedOne() throws {
+        for (name, theme) in try themes() {
+            let paper = theme.paper.paletteColor
+            XCTAssertLessThan(PaletteColor.contrast(theme.pageInks.unticked.paletteColor, paper),
+                              PaletteColor.contrast(theme.ink.paletteColor, paper), name)
         }
     }
 
