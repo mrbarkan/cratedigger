@@ -39,7 +39,7 @@ final class PodBoxDryRunTests: XCTestCase {
     func testReportCountsCandidates() {
         let text = report()
         // Two tracks and a cover, each with a twin.
-        XCTAssertTrue(text.contains("3 Mac metadata files would be removed"), text)
+        XCTAssertTrue(text.contains("3 Mac leftovers would be cleared"), text)
         XCTAssertTrue(text.contains("Music/Classics/Beach House/2010 Teen Dream/._01 - Zebra.m4a"), text)
         XCTAssertTrue(text.contains("not media: 1"), text)
         XCTAssertTrue(text.contains("4096 bytes or less: 3"), text)
@@ -79,6 +79,14 @@ final class PodBoxDryRunTests: XCTestCase {
         XCTAssertTrue(text.contains("Music/Odd/What?.m4a"), text)
         XCTAssertTrue(text.contains("Music/Odd/Vol."), text)
         XCTAssertFalse(text.contains("Music/Odd/Fine.m4a"), text)
+    }
+
+    func testDryRunDoesNotEnterAParkedFirmwareFolder() throws {
+        try iPod.addFile("Music/.rockbox-cd-x/What?.m4a", Data("x".utf8))
+        try iPod.addFile("Music/.rockbox-cd-x/._What?.m4a", FakeIPod.appleDoubleBytes())
+        let text = report()
+        XCTAssertTrue(text.contains("3 Mac leftovers would be cleared"), text)
+        XCTAssertFalse(text.contains("What?"), text)
     }
 
     func testNoRockboxSaysSo() throws {

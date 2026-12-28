@@ -41,10 +41,10 @@ final class ExternalDeviceProfileLossyDecodeTests: XCTestCase {
         XCTAssertEqual(Set(prefs.savedExternalDeviceProfiles.map(\.id)), [a.id, b.id])
     }
 
-    func testUpsertKeepsUnknownElement() throws {
+    func testAddingKeepsUnknownElement() throws {
         let (prefs, defaults) = makeStore()
         try store([try encoded(profile("A")), try futureElement(), try encoded(profile("B"))], in: defaults)
-        prefs.upsertExternalDeviceProfile(profile("C"))
+        prefs.addExternalDeviceProfile(profile("C"))
         let elements = try storedElements(defaults)
         XCTAssertEqual(elements.count, 4)
         XCTAssertEqual(elements.filter { $0["kind"] as? String == "stock_ipod" }.count, 1)
@@ -99,7 +99,7 @@ final class ExternalDeviceProfileLossyDecodeTests: XCTestCase {
         defaults.set(junk, forKey: key)
         XCTAssertEqual(prefs.savedExternalDeviceProfiles, [])
         XCTAssertEqual(defaults.data(forKey: key), junk)
-        prefs.upsertExternalDeviceProfile(profile("A"))
+        prefs.addExternalDeviceProfile(profile("A"))
         XCTAssertEqual(prefs.savedExternalDeviceProfiles.count, 1)
     }
 }

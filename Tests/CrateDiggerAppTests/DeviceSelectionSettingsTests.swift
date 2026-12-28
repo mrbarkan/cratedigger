@@ -165,5 +165,201 @@ final class DeviceSelectionSettingsTests: XCTestCase {
         let settings = userSelection().seeded(from: base).deviceTransferSettings(over: base)
         XCTAssertEqual(settings.mode, .convertDuringTransfer)
     }
+
+    // MARK: A send waiting in CNVRT while its device changes
+
+    /// A device saved in a store of its own, and a send to it waiting in CNVRT.
+    @MainActor
+    private func waitingSend(_ settings: ExternalDeviceTransferSettings) throws
+        -> (prefs: PreferencesStore, defaults: UserDefaults, pending: PendingDeviceConversion, selection: ConversionOptionsSelection) {
+        let suite = "DeviceSelectionSettings.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let prefs = PreferencesStore(defaults: defaults)
+        let profile = ExternalDeviceProfile(name: "IPOD", kind: .rockboxIPod, transferSettings: settings)
+        prefs.addExternalDeviceProfile(profile)
+        let pending = PendingDeviceConversion(profileID: profile.id, deviceName: "IPOD",
+                                              destinationRoot: URL(fileURLWithPath: "/nowhere"), tracks: [],
+                                              openedSettings: settings)
+        return (prefs, defaults, pending, userSelection().seeded(from: settings))
+    }
+
+    @MainActor
+    func testABitrateChangedOnTheDeviceReachesTheSendAndKeepsItsFormat() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        selection.bitDepth = 24
+        let changed = try XCTUnwrap(prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.bitrateKbps = 128
+        })
+
+        pending.follow(changed, selection: &selection)
+
+        XCTAssertEqual(selection.outputFormat, .flac)
+        XCTAssertEqual(selection.bitrate, 128)
+        XCTAssertEqual(selection.bitDepth, 24, "a device stores no depth, so none was changed on it")
+        XCTAssertEqual(pending.openedSettings, changed.transferSettings)
+
+        pending.keep(selection, in: prefs)
+        let kept = try XCTUnwrap(prefs.savedExternalDeviceProfiles.first).transferSettings
+        XCTAssertEqual(kept.outputFormat, .flac)
+        XCTAssertEqual(kept.bitrateKbps, 128)
+    }
+
+    /// The device keeps a layout of three tokens, which the cockpit pads to five.
+    @MainActor
+    func testASendCancelledUnchangedLeavesTheDeviceByteForByte() throws {
+        var settings = deviceSettings()
+        settings.mode = .copyOriginals
+        settings.templateConfig = FolderTemplateConfig(preset: .artistYearAlbum,
+                                                       tokenOrder: TemplatePreset.artistYearAlbum.defaultTokenOrder)
+        var (prefs, defaults, pending, selection) = try waitingSend(settings)
+        let key = "cratedigger.externalDevices.profiles"
+        let before = try XCTUnwrap(defaults.data(forKey: key))
+        pending.keep(selection, in: prefs)
+        XCTAssertEqual(defaults.data(forKey: key), before)
+
+        // Nor does a change of something else give the layout another form.
+        pending.follow(try XCTUnwrap(prefs.savedExternalDeviceProfiles.first), selection: &selection)
+        selection.bitrate = 128
+        pending.keep(selection, in: prefs)
+        settings.bitrateKbps = 128
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles.first?.transferSettings, settings)
+    }
+
+    /// What was picked in CNVRT and never seen by the device's page is written
+    /// beside what changed there, not over it.
+    @MainActor
+    func testKeepingTheCockpitsChangesLeavesTheOthers() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.artworkMaxDimension = 600
+            $0.transferSettings.mode = .copyOriginals
+        }
+        pending.keep(selection, in: prefs)
+        var expected = deviceSettings()
+        expected.outputFormat = .flac
+        expected.artworkMaxDimension = 600
+        expected.mode = .copyOriginals
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles.first?.transferSettings, expected)
+    }
+
+    /// The rows changed again while a send runs: what the send wrote on the
+    /// device as it started does not come back to the panel as a change of it.
+    @MainActor
+    func testWhatWasPickedDuringARunStays() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.outputFormat = .flac
+        pending.keep(selection, in: prefs)
+        selection.outputFormat = .aac
+
+        let saved = try XCTUnwrap(prefs.savedExternalDeviceProfiles.first)
+        XCTAssertEqual(saved.transferSettings.outputFormat, .flac)
+        pending.follow(saved, selection: &selection)
+        XCTAssertEqual(selection.outputFormat, .aac)
+    }
+
+    /// Re-embed picked in CNVRT and sent; while the send runs, the device is set
+    /// to Keep on its Artwork page.
+    @MainActor
+    func testAChangeOfTheDeviceDuringARunStays() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        selection.artworkMode = .compatReembed
+        pending.keep(selection, in: prefs)
+        let changed = try XCTUnwrap(prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.artworkMode = .preserve
+        })
+        pending.follow(changed, selection: &selection)
+        XCTAssertEqual(selection.artworkMode, .preserve)
+
+        pending.keep(selection, in: prefs)
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles.first?.transferSettings.artworkMode, .preserve)
+    }
+
+    /// FLAC picked in the Convert Selected sheet while the bitrate changed on
+    /// the device, sent, and the route then cancelled in CNVRT.
+    @MainActor
+    func testWhatTheSheetSentIsNotUndoneByTheNextCancel() throws {
+        var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
+        let opened = pending.openedSettings
+        var sheet = selection
+        sheet.outputFormat = .flac
+        sheet.bitDepth = 24
+        let changed = try XCTUnwrap(prefs.changeExternalDeviceProfile(pending.profileID) {
+            $0.transferSettings.bitrateKbps = 128
+        })
+        pending.follow(changed, selection: &selection)
+
+        selection = pending.selection(fromSheet: sheet, openedAs: opened)
+        XCTAssertEqual(selection.outputFormat, .flac)
+        XCTAssertEqual(selection.bitrate, 128)
+        XCTAssertEqual(selection.bitDepth, 24)
+
+        for _ in ["SEND", "CANCEL"] {
+            pending.keep(selection, in: prefs)
+            let kept = try XCTUnwrap(prefs.savedExternalDeviceProfiles.first).transferSettings
+            XCTAssertEqual(kept.outputFormat, .flac)
+            XCTAssertEqual(kept.bitrateKbps, 128)
+        }
+    }
+
+    /// The sheet has no row for the art mode or the separators: it hands them
+    /// on for a device, which keeps them, and not for an ordinary conversion,
+    /// which would lose its covers without a word.
+    @MainActor
+    func testTheSheetHandsOnTheArtModeOnlyForADevice() {
+        var opened = userSelection()
+        opened.artworkMode = .none
+        opened.separators = [.space]
+        func built(isForDevice: Bool) -> ConversionOptionsSelection {
+            ConversionOptionsSheetView(initialSelection: opened, outputFormats: [], bitrateOptions: [],
+                                       sampleRateOptions: [], isForDevice: isForDevice) { _ in }.buildSelection()
+        }
+        XCTAssertEqual(built(isForDevice: true).artworkMode, ArtworkMode.none)
+        XCTAssertEqual(built(isForDevice: true).separators, [.space])
+        XCTAssertEqual(built(isForDevice: false).artworkMode, .preserve)
+        XCTAssertEqual(built(isForDevice: false).separators, [])
+    }
+
+    // MARK: Where the send goes
+
+    private func track(_ name: String) -> LoadedTrack {
+        LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: "/Src/\(name).flac"), title: name, artist: "Air",
+                                      album: "Demos"),
+                    metadata: ConversionMetadata(title: name, artist: "Air", albumArtist: "Air", album: "Demos"))
+    }
+
+    private let root = URL(fileURLWithPath: "/nowhere/IPOD", isDirectory: true)
+
+    private func device(_ id: UUID = UUID(), name: String = "IPOD", folder: String = "Music") -> ExternalDeviceProfile {
+        ExternalDeviceProfile(id: id, name: name, kind: .rockboxIPod, rootDisplayPath: root.path,
+                              musicDirectorySubpath: folder, transferSettings: deviceSettings())
+    }
+
+    func testAnotherMusicFolderKeepsTheTracksThatWait() {
+        let iPod = device()
+        var waiting = PendingDeviceConversion(to: iPod, mountedAt: root, tracks: [track("One")], joining: nil)
+        waiting.openedSettings.bitrateKbps = 96
+
+        let next = PendingDeviceConversion(to: device(iPod.id, folder: "Songs"), mountedAt: root,
+                                           tracks: [track("Two")], joining: waiting)
+        XCTAssertEqual(next.tracks.map(\.track.title), ["One", "Two"])
+        XCTAssertEqual(next.destinationRoot.path, "/nowhere/IPOD/Songs")
+        XCTAssertEqual(next.openedSettings.bitrateKbps, 96)
+
+        let other = PendingDeviceConversion(to: device(), mountedAt: root, tracks: [track("Two")], joining: waiting)
+        XCTAssertEqual(other.tracks.map(\.track.title), ["Two"])
+    }
+
+    func testAWaitingSendFollowsTheNameAndTheMusicFolder() {
+        let iPod = device()
+        var waiting = PendingDeviceConversion(to: iPod, mountedAt: root, tracks: [track("One")], joining: nil)
+        var selection = userSelection().seeded(from: iPod.transferSettings)
+        waiting.follow(device(iPod.id, name: "Kitchen", folder: "Songs"), selection: &selection)
+        XCTAssertEqual(waiting.deviceName, "Kitchen")
+        XCTAssertEqual(waiting.destinationRoot.path, "/nowhere/IPOD/Songs")
+        XCTAssertEqual(waiting.tracks.count, 1)
+    }
 }
 #endif

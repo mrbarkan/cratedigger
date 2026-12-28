@@ -50,6 +50,8 @@ extension LibraryViewModel {
     private func enqueue(_ tracks: [LoadedTrack], next: Bool) {
         let queueable = tracks.filter { !$0.track.fileURL.path.isEmpty }
         guard !queueable.isEmpty else { return }
+        // An open file would keep the iPod from unmounting in the middle of a run.
+        guard !refuseDuringFirmwareRun(queueable, "Queue music from it") else { return }
 
         // A stream owns playback exclusively; queueing a file has to end it or
         // the queue would fill up behind something that never advances.

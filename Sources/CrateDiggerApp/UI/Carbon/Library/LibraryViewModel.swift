@@ -67,6 +67,9 @@ struct ConversionProgressSnapshot: Equatable, Sendable {
     var jobsTotal: Int
     var currentFilename: String?
     var isRunning: Bool
+    /// How far the current file is, 0 to 1, where that is known (videos,
+    /// which can take an hour each).
+    var partOfCurrent: Double = 0
     /// When the run began, so elapsed time and speed can be *measured* rather
     /// than displayed as a made-up constant. Nil for progress that never started.
     var startedAt: Date?
@@ -86,6 +89,17 @@ struct DeviceSyncProgressSnapshot: Equatable, Sendable {
     var total: Int
     var failed: Int
     var isRunning: Bool
+    /// Taking files away rather than copying them.
+    var isRemoving = false
+    var wasCancelled = false
+    /// Copies the queue and nothing else: nothing for the ticks, no removal.
+    var isQueueOnly = true
+
+    /// What a finished run did to the tracks it counts.
+    var doneWord: String { isQueueOnly ? "Synced" : "Done" }
+    /// Where a track that failed is now. One that is ticked is in no queue:
+    /// the next SYNC works it out again.
+    var failedNote: String { isQueueOnly ? "Kept in queue" : "At next SYNC" }
 }
 
 enum LibrarySource: Hashable, Sendable {
@@ -281,6 +295,7 @@ final class LibraryViewModel: ObservableObject {
         // Picking a record from outside the columns ends "Show Artist", even
         // when it is the record already selected.
         updateArtistPage(resolving: false) { $0.selectionChanged() }
+        devicePages.handle(.reveal)
         browser.reveal(track: loaded, in: browsedIndex, context: facetContext)
         revealTick &+= 1
     }
@@ -297,11 +312,13 @@ final class LibraryViewModel: ObservableObject {
         while view.columnCount < count, view.adding() != view { view = view.adding() }
         while view.columnCount > count, view.droppingLast() != view { view = view.droppingLast() }
         browserView = view
+        devicePages.handle(.columnsOrGallery)
     }
 
     /// Swap what one column shows, keeping the others.
     func setFacet(_ facet: BrowserFacet, column: Int) {
         browserView = browserView.replacing(column: column, with: facet)
+        devicePages.handle(.columnsOrGallery)
     }
 
     /// The tracks under one row of a value column — what it drags, what its
@@ -407,6 +424,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var isDeviceTransferRunning = false
     /// Live SYNC-to-device run (DEV OLED readout). nil when no sync has run.
     @Published var deviceSyncProgress: DeviceSyncProgressSnapshot?
+    /// What Cancel sets while a SYNC writes; nil when none does.
+    @Published var deviceSyncCancellation: DeviceSyncCancellation?
 
     // MARK: Busy Signals (`+BusySignals`)
 
@@ -480,9 +499,7 @@ final class LibraryViewModel: ObservableObject {
     /// device* (the panel says those rows belong to it), drop the route, and
     /// restore their own conversion selection.
     func clearPendingDeviceConversion() {
-        if let pending = pendingDeviceConversion {
-            persistSelectionToDevice(conversionSelection, profileID: pending.profileID)
-        }
+        persistSelectionToDevice()
         pendingDeviceConversion = nil
         if let restore = conversionSelectionBeforeDevice {
             conversionSelectionBeforeDevice = nil
@@ -495,13 +512,8 @@ final class LibraryViewModel: ObservableObject {
     /// album shouldn't mean re-choosing it every time. Tracks sent to the
     /// device while the run got ready stay queued. CANCEL is what unroutes.
     func removeFromPendingDeviceQueue(_ paths: Set<String>, profileID: UUID) {
-        guard let pending = pendingDeviceConversion, pending.profileID == profileID else { return }
-        pendingDeviceConversion = PendingDeviceConversion(
-            profileID: pending.profileID,
-            deviceName: pending.deviceName,
-            destinationRoot: pending.destinationRoot,
-            tracks: pending.tracks.filter { !paths.contains($0.track.fileURL.path) }
-        )
+        guard pendingDeviceConversion?.profileID == profileID else { return }
+        pendingDeviceConversion?.tracks.removeAll { paths.contains($0.track.fileURL.path) }
     }
 
     @Published var conversionSelection: ConversionOptionsSelection = ConversionOptionsSelection(
@@ -530,7 +542,10 @@ final class LibraryViewModel: ObservableObject {
     @Published var inspectorCollapsed: Bool = false
     @Published var showArtworkGallery: Bool = false {
         // The gallery has no artist column: the page shows only for "Show Artist" there.
-        didSet { updateArtistPage() }
+        didSet {
+            updateArtistPage()
+            if oldValue != showArtworkGallery { devicePages.handle(.columnsOrGallery) }
+        }
     }
 
     /// Which inspector tab is showing. Model state rather than view `@State` so
@@ -632,6 +647,9 @@ final class LibraryViewModel: ObservableObject {
         if !browserCollapsed && inspectorCollapsed {
             inspectorCollapsed = false
         }
+        // The short list opens into the columns it stands for, not into the
+        // page the device was left on.
+        if browserCollapsed { devicePages.handle(.chose(.browse)) }
         browserCollapsed.toggle()
     }
 
@@ -1121,6 +1139,9 @@ final class LibraryViewModel: ObservableObject {
 
     // MARK: - New Sources & Playlists State
     @Published var currentSource: LibrarySource = .localAll
+    /// The saved device `currentSource` shows, which stays the same one when
+    /// it mounts under another path.
+    private(set) var browsedDeviceID: UUID?
     @Published var availableCrates: [String] = []
     @Published var prepCrateTracks: [LoadedTrack] = []
     /// Tracks explicitly lined up for conversion ("Add to Convert Queue").
@@ -1205,12 +1226,41 @@ final class LibraryViewModel: ObservableObject {
     /// What the read-only probe found on each mounted device's `.rockbox`
     /// folder (`LibraryViewModel+PodBox`). Probed at mount, never saved, and
     /// dropped when the device goes. A device with no `.rockbox` has no entry.
-    @Published var deviceFirmware: [MountedDevice.ID: DeviceFirmware] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
-    /// A Clean Up Mac Files run is planning or removing (`LibraryViewModel+PodBox`).
+    @Published var deviceFirmware: [MountedDevice.ID: DeviceFirmware] = [:]
+    /// The firmware folders and the last update check of each mounted saved
+    /// device, by profile (`LibraryViewModel+Firmware`).
+    @Published var firmwareStates: [UUID: FirmwareState] = [:]
+    /// How the last look at each of them went, also where it found nothing.
+    @Published var firmwareLooks: [UUID: FirmwareLookOutcome] = [:]
+    /// The run of the firmware installer that is on (`+FirmwareInstall`). The
+    /// iPod is its own until it ends: nothing else reads it or looks for it.
+    @Published var firmwareRun: FirmwareRun?
+    /// The owner closed the sheet of an iPod that stopped answering, and the
+    /// run still hangs there. It begins nothing new, but finishes a switch it
+    /// was in the middle of.
+    @Published var givenUpFirmwareRun: FirmwareRun?
+    /// The iPod of a run that is over or was given up, until it has answered or
+    /// was unplugged. `iPodHeldByFirmware` keeps everybody's hands off it.
+    @Published var iPodWaitedFor: MountedDevice?
+    /// Asks it. Ends when it has answered.
+    var iPodAnswer: Task<Void, Never>?
+    /// It has not answered for so long that it has to be unplugged.
+    @Published var isIPodSilent = false
+    /// The owner restarts the iPod between the two halves of a switch to another
+    /// firmware (`+FirmwareRestart`). Nobody else reads it when it comes back.
+    @Published var firmwareRestart: FirmwareRestart?
+    /// The connection on which the iPod was last seen in Apple's disk mode,
+    /// where it cannot be trusted with a long read (`isInDiskMode`).
+    var diskModeConnection: UInt64?
+    /// The iPod as the USB bus shows it. `FirmwareScenario` has its own, for a
+    /// disk image that hangs on no USB device.
+    var usbSighting: @Sendable (URL) -> FirmwareUSBSighting? = { FirmwareUSB.sighting(volumeRoot: $0) }
+    /// How the run is doing, for DEVICES.
+    @Published var firmwareRunTicker = ""
+    /// The firmware sheet, from its question to its end. `LibraryPresentations`
+    /// presents each new one.
+    @Published var firmwareSheet: FirmwareSheetModel?
+    /// A Clear Mac Leftovers run is planning or removing (`LibraryViewModel+PodBox`).
     @Published var isCleaningDeviceFiles = false
     @Published var deadTracks: [LoadedTrack] = []
     /// Tracks the last cleanup scan could not check: their drive is not connected.
@@ -1256,9 +1306,12 @@ final class LibraryViewModel: ObservableObject {
     @Published var isRepairingMetadata = false
     /// FIX ART sweep over a mounted device (see `fixDeviceAlbumArt`).
     @Published var isFixingDeviceArt = false
-    /// Artist pictures are being written to or removed from a device
-    /// outside a transfer (`LibraryViewModel+ArtistPictures`).
-    @Published var isWritingArtistPictures = false
+    /// Artist pictures or playlists are being written to or removed from a
+    /// device outside a transfer (`+ArtistPictures`, `+DevicePlaylists`).
+    @Published var isWritingDeviceExtras = false
+    /// A device's play log or one of its playlists is being read for the
+    /// owner (`+DevicePlays`, `+DevicePlaylists`).
+    @Published var isReadingDevice = false
     /// Background cover embeds still rewriting files
     /// (`embedCoverIntoTracksInBackground`). Quit waits for them: one cut off
     /// mid-file leaves that track without its art.
@@ -1300,6 +1353,9 @@ final class LibraryViewModel: ObservableObject {
     /// the sidebar observes, so a count landing redraws nothing else. See
     /// `LibraryViewModel+SmartCrates`.
     let smartCratesModel = SmartCratesModel()
+    /// The pages of the device chosen in SOURCES, which only their views
+    /// observe. See `LibraryViewModel+DevicePages`.
+    let devicePages = DevicePagesModel()
     /// The background fill of bit depths older scans never recorded. See
     /// `LibraryViewModel+BitDepthBackfill`.
     let bitDepthBackfill = BitDepthBackfillState()
@@ -1357,21 +1413,52 @@ final class LibraryViewModel: ObservableObject {
     /// One long-lived run for the owner's lookups, so its request spacing
     /// holds from one Look Up Again to the next.
     var artistForegroundLookup: ArtistLookupRun?
-    /// Readiness notes per mounted PodBox device (`PodBoxAdvisor`), for
-    /// Preferences ▸ Devices. Read-only work, redone after the probe and
+    /// Readiness notes per mounted PodBox device (`PodBoxAdvisor`), for its
+    /// pages. Read-only work, redone after the probe and
     /// after each session.
-    @Published var deviceNotes: [MountedDevice.ID: [PodBoxNote]] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var deviceNotes: [MountedDevice.ID: [PodBoxNote]] = [:]
     /// What the owner still has to do on an iPod, by profile: the DEVICES
     /// ticker shows it ("NEXT ON IPOD · UPDATE ART CACHE") until the player
     /// has done it.
     @Published var pendingIPodStep: [UUID: String] = [:]
+    /// Plays waiting on each saved device, and the last import from it, by
+    /// profile (`LibraryViewModel+DevicePlays`).
+    @Published var devicePlays: [UUID: DevicePlaysState] = [:]
+    /// The newest `refreshDevicePlays`; an older one's answer is dropped.
+    var devicePlaysGeneration = 0
+    /// An import left the counts and the list of imported plays disagreeing:
+    /// neither importing nor undoing is safe until the app restarts.
+    var devicePlayImportsBlocked = false
+    /// The Import Plays preview to present. One-shot, like the Artist Pictures sheet.
+    @Published var devicePlayImportRequest: DevicePlayImportRequest?
+    /// What each mounted device's ticks would have SYNC do, by profile
+    /// (`LibraryViewModel+DeviceKeep`); `syncWork(for:)` is the whole answer.
+    @Published var deviceKeepWork: [UUID: DeviceSyncWork] = [:]
+    /// The newest `refreshDeviceKeep`; an older one's answer is dropped.
+    var deviceKeepGeneration = 0
+    /// Each device's file list as last read, until something is written to it.
+    var deviceKeepListings: [MountedDevice.ID: DeviceMusicListing] = [:]
+    /// Stops one read of a device made for the app's own sake (`quietDeviceRead`).
+    var quietDeviceReads: [UUID: @MainActor () async -> Void] = [:]
+    /// By saved device: its space being measured (`deviceSpaceUse`).
+    var deviceSpaceMeasures: [UUID: Task<DeviceSpaceUse?, Never>] = [:]
+    /// How often `stopQuietDeviceReads` ran: a firmware check that started
+    /// before the last one reads nothing more.
+    var quietDeviceReadStops = 0
+    /// `checkDueFirmware` is at work.
+    var isCheckingDueFirmware = false
+    var deviceKeepCancellables = Set<AnyCancellable>()
+    /// The question before a SYNC removes anything. One-shot, and always
+    /// answered: `LibraryPresentations` presents it and clears it.
+    @Published var deviceRemovalRequest: DeviceRemovalRequest?
     /// The Artist Pictures sheet to present, for this profile. One-shot:
     /// `LibraryPresentations` presents it and clears it.
     @Published var artistPicturesRequest: UUID?
+    /// The videos being chosen, converted or reported on (`+Videos`). It
+    /// outlives its sheet, which can be hidden while a conversion runs.
+    var videosSheet: VideosSheetModel?
+    /// Present `videosSheet`. One-shot.
+    @Published var videosSheetRequested = false
     /// The in-flight FIX TAGS run, so it can be cancelled — a whole-library
     /// selection is thousands of ffprobe reads and there was no way out.
     var metadataRepairTask: Task<Void, Never>?
@@ -1412,6 +1499,8 @@ final class LibraryViewModel: ObservableObject {
     /// Tag writes whose files or index update have not landed. Quit waits for
     /// them.
     var tagWritesRunning = 0
+    /// Scans that read a whole device, also one the owner has browsed away from.
+    var deviceScansRunning = 0
     /// Set by a quit that is waiting for `tagWritesRunning` to reach 0.
     var onTagWritesFinished: (() -> Void)?
     /// Set by a quit, so a batch ends after the file it is on.
@@ -1828,6 +1917,10 @@ final class LibraryViewModel: ObservableObject {
         self.mountedDevices = detectSavedDevices()
         // Devices already plugged in at launch are probed too (read-only).
         refreshDeviceFirmware()
+        wireDeviceKeep()
+        wireFirmwareChecks()
+        wireFirmwareInstall()
+        wireDevicePages()
 
         if let outputUID = prefs.selectedOutputDeviceUID {
             playback.setOutputDeviceUID(outputUID)
@@ -1849,6 +1942,8 @@ final class LibraryViewModel: ObservableObject {
         refreshLibraryIndexCopyInBackground()
         streams = streamStore.all()
         selectSource(.localAll)
+        // Undo Last Import needs no device, so it is looked up without one.
+        refreshDevicePlays()
         restorePlaybackSnapshot()
         // After selectSource: the widget's idle covers come from All Records.
         startWidgetFeed()
@@ -1958,6 +2053,7 @@ final class LibraryViewModel: ObservableObject {
         observe("CrateDiggerCratesFolderChanged") { [weak self] _ in
             Task { @MainActor in
                 self?.refreshAvailableCrates()
+                self?.refreshDevicePlays()
                 self?.selectSource(self?.currentSource ?? .localAll)
             }
         }
@@ -2298,6 +2394,15 @@ final class LibraryViewModel: ObservableObject {
         let previousSource = currentSource
         currentSource = source
         switch source {
+        case .device(let path):
+            browsedDeviceID = mountedDevices.first { $0.volumeURL.path == path }.flatMap(deviceProfile(for:))?.id
+        case .offlineDevice(let profileID):
+            browsedDeviceID = profileID
+        default:
+            browsedDeviceID = nil
+        }
+        refreshDevicePages()
+        switch source {
         case .localAll:
             var all: [LoadedTrack] = []
             for name in availableCrates {
@@ -2609,7 +2714,9 @@ final class LibraryViewModel: ObservableObject {
     // MARK: - CD Rip integration
 
     /// Wired to the volume mount/unmount observers, plus sidebar appear.
+    /// Held like `refreshDevices`: it lists the root of every volume.
     func refreshCDs() {
+        guard iPodHeldByFirmware == nil else { return }
         let before = Set(mountedCDs.map(\.volumeURL.path))
         mountedCDs = cdRipper.detectAudioCDs()
         let after = Set(mountedCDs.map(\.volumeURL.path))
@@ -2629,32 +2736,33 @@ final class LibraryViewModel: ObservableObject {
 
     /// Re-detect mounted removable devices. Wired to the volume mount/unmount
     /// observers (see `setupVolumeObservers`) plus init + sidebar appear.
+    /// Held while the firmware installer runs, which unmounts the iPod and
+    /// mounts it again: it is still the same one, and it is not to be read.
+    /// Also after a run, until the iPod has answered: this reads it on the main
+    /// thread.
     func refreshDevices() {
+        guard iPodHeldByFirmware == nil else { return }
         let detected = detectSavedDevices()
         backfillVolumeUUIDs(for: detected)
         if detected != mountedDevices {
+            // Two iPods take turns at one path: nothing found on the one that
+            // left may be shown for the other.
+            for gone in Set(mountedDevices).subtracting(detected) {
+                deviceIndexCache[gone.volumeURL.path] = nil
+                deviceFirmware[gone.id] = nil
+                deviceNotes[gone.id] = nil
+            }
             mountedDevices = detected
             // The one thing a mount does to a device: read it.
             refreshDeviceFirmware()
         }
-        // Drop cached scans for devices that are no longer mounted.
-        let mountedPaths = Set(detected.map { $0.volumeURL.path })
-        deviceIndexCache = deviceIndexCache.filter { mountedPaths.contains($0.key) }
-        // If the device we're browsing was unplugged, fall back to its offline
-        // view when we can identify the profile, else to the library.
-        if case .device(let path) = currentSource,
-           !detected.contains(where: { $0.volumeURL.path == path }) {
-            if let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.rootDisplayPath == path }) {
-                selectSource(.offlineDevice(profileID: profile.id))
-            } else {
-                selectSource(.localAll)
-            }
+        let connected = detected.compactMap { device in
+            deviceProfile(for: device).map { (device.volumeURL.path, $0.id) }
         }
-        // If the offline profile we're browsing just mounted, jump to the live view.
-        if case .offlineDevice(let pid) = currentSource,
-           let dev = detected.first(where: { deviceProfile(for: $0)?.id == pid }) {
-            selectSource(.device(volumePath: dev.volumeURL.path))
-        }
+        let next = currentSource.following(
+            device: browsedDeviceID, connected: Dictionary(connected, uniquingKeysWith: { first, _ in first }),
+            saved: Set(prefs.savedExternalDeviceProfiles.map(\.id)))
+        if next != currentSource { selectSource(next) }
     }
 
     /// Mounted removable volumes that match a device profile saved in Settings
@@ -2671,6 +2779,11 @@ final class LibraryViewModel: ObservableObject {
     /// known, else configured root path, else name), or nil for an unknown volume.
     func deviceProfile(for device: MountedDevice) -> ExternalDeviceProfile? {
         ExternalDeviceProfile.match(device, in: prefs.savedExternalDeviceProfiles)
+    }
+
+    /// The name its owner gave it, or its volume's when it is not saved.
+    func name(of device: MountedDevice) -> String {
+        deviceProfile(for: device)?.name ?? device.name
     }
 
     /// Saved profiles with no mounted volume right now — shown dimmed in Sources.
@@ -2797,7 +2910,8 @@ final class LibraryViewModel: ObservableObject {
     /// fresh walk of the whole volume. The walk is the one browsing makes
     /// (same scanner, root and catalog key, progress on SCAN, a busy job), so
     /// browsing the device afterwards opens on it with no second walk. nil
-    /// when the walk was cancelled or the device went away during it.
+    /// when the walk was cancelled or the device was away before its end: the
+    /// folder it was mounted on can stay behind, and that one is empty.
     @MainActor
     func currentDeviceCatalog(for device: MountedDevice) async -> [LoadedTrack]? {
         let key = device.catalogKey
@@ -2824,18 +2938,20 @@ final class LibraryViewModel: ObservableObject {
         let token = catalogs.scanToken(key: key)
         scanGeneration += 1
         let generation = scanGeneration
+        let wasThere = await isMounted(device)
         scanProgress = ScanProgress(folderName: device.name, filesProbed: 0, totalCandidates: nil, isRunning: true)
         oledView = .scan
         let busyJob = beginBusyJob(.scan, on: .scan)
+        deviceScansRunning += 1
         let scanned = await scanner.scanFolder(
             device.volumeURL,
             onProgress: scanProgressReporter(generation: generation, folderName: device.name, baseProbed: 0)
         )
+        deviceScansRunning -= 1
         if scanGeneration == generation { scanProgress = .idle }
 
-        let stillMounted = mountedDevices.contains { $0.volumeURL.path == volumePath }
-            && FileManager.default.fileExists(atPath: volumePath)
-        guard !Task.isCancelled, stillMounted else {
+        let isStillThere = await isMounted(device)
+        guard !Task.isCancelled, wasThere, isStillThere else {
             endBusyJob(busyJob, Task.isCancelled ? .cancelled : .failed)
             AppLog.library.notice("Device scan before a transfer did not finish for \(device.name, privacy: .public)")
             return nil
@@ -2855,11 +2971,21 @@ final class LibraryViewModel: ObservableObject {
             return newer ?? scanned
         }
         let built = buildIndex(scanned)
-        deviceIndexCache[volumePath] = built
+        keepDeviceIndex(built, of: device)
         if case .device(let current) = currentSource, current == volumePath {
             adoptDeviceIndex(built)
         }
+        refreshDeviceKeep(readingDevices: true)
         return scanned
+    }
+
+    /// Whether `device` itself, and no other volume or empty folder, is at its
+    /// path right now. Asks the disk, off the main actor.
+    private func isMounted(_ device: MountedDevice) async -> Bool {
+        guard mountedDevices.contains(device) else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            DeviceFileExecutor.isVolume(device.volumeUUID, mountedAt: device.volumeURL)
+        }.value
     }
 
     /// What is already known of a mounted device, without walking it: the
@@ -2912,7 +3038,7 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         let built = buildIndex(patched)
-        deviceIndexCache[volumePath] = built
+        keepDeviceIndex(built, of: device)
         if browsing { adoptDeviceIndex(built) }
     }
 
@@ -2923,12 +3049,10 @@ final class LibraryViewModel: ObservableObject {
     /// for the usual one-profile-one-device case; re-add the profile to re-point it.
     private func backfillVolumeUUIDs(for devices: [MountedDevice]) {
         for device in devices {
-            guard let uuid = device.volumeUUID,
-                  var profile = deviceProfile(for: device),
-                  profile.volumeUUID == nil else { continue }
-            profile.volumeUUID = uuid
-            profile.updatedAt = Date()
-            prefs.upsertExternalDeviceProfile(profile)
+            guard let uuid = device.volumeUUID, let profile = deviceProfile(for: device) else { continue }
+            prefs.changeExternalDeviceProfile(profile.id) {
+                if $0.volumeUUID == nil { $0.volumeUUID = uuid }
+            }
         }
     }
 
@@ -2953,12 +3077,13 @@ final class LibraryViewModel: ObservableObject {
         if !forceRescan, let saved = deviceCatalogs.load(key: key),
            DeviceCatalogStore.describes(saved, deviceAt: device.volumeURL) {
             let built = buildIndex(saved)
-            deviceIndexCache[volumePath] = built
+            keepDeviceIndex(built, of: device)
             oledView = .scan
             adoptDeviceIndex(built)
             return
         }
         index = .empty
+        guard iPodHeldByFirmware == nil else { return showOLEDNotice("FIRMWARE COMES FIRST") }
         let token = deviceCatalogs.scanToken(key: key)
         scanGeneration += 1
         let generation = scanGeneration
@@ -2970,6 +3095,8 @@ final class LibraryViewModel: ObservableObject {
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
+            self.deviceScansRunning += 1
+            let wasThere = await self.isMounted(device)
             let scanned = await self.scanner.scanFolder(
                 root,
                 onProgress: self.scanProgressReporter(
@@ -2978,7 +3105,15 @@ final class LibraryViewModel: ObservableObject {
                     baseProbed: 0
                 )
             )
+            self.deviceScansRunning -= 1
             if Task.isCancelled { return }
+            // What an empty folder left at its mount point holds is not what
+            // is on the device.
+            let isStillThere = await self.isMounted(device)
+            guard wasThere, isStillThere else {
+                if self.scanGeneration == generation { self.scanProgress = .idle }
+                return self.endBusyJob(busyJob, .failed)
+            }
             // Persist the catalog off-main so a big iPod doesn't hitch the UI,
             // unless a transfer patched it (or RESCAN or FIX ART dropped it)
             // since this walk began: the walk may predate those writes.
@@ -2994,9 +3129,10 @@ final class LibraryViewModel: ObservableObject {
                 // cached: `currentDeviceCatalog` would save a cached index as
                 // the catalog, and this walk may predate the write that
                 // refused it. The next browse or transfer walks again.
-                self.deviceIndexCache[volumePath] = (saved || newer != nil) ? built : nil
+                self.keepDeviceIndex(saved || newer != nil ? built : nil, of: device)
                 self.scanProgress = .idle
                 self.endBusyJob(busyJob, .completed)
+                self.refreshDeviceKeep(readingDevices: true)
                 // Only adopt the result if the user is still on this device.
                 guard case .device(let current) = self.currentSource, current == volumePath else { return }
                 self.adoptDeviceIndex(built)
@@ -3017,6 +3153,26 @@ final class LibraryViewModel: ObservableObject {
         let queued = entries.map(\.track).filter { !cachedPaths.contains($0.track.fileURL.path) }
         adoptDeviceIndex(buildIndex(cached + queued))
         oledView = .devices
+    }
+
+    /// What is on a device was read: the pages show it, and note it for when it
+    /// is away. Not once another device may be at its path.
+    private func keepDeviceIndex(_ built: LibraryIndex?, of device: MountedDevice) {
+        guard mountedDevices.contains(device) else { return }
+        deviceIndexCache[device.volumeURL.path] = built
+        noteMusic(on: device)
+    }
+
+    /// How many songs are on a mounted device; nil until they were read.
+    func deviceSongCount(_ device: MountedDevice) -> Int? {
+        deviceIndexCache[device.volumeURL.path]?.allTracks.count
+    }
+
+    /// The songs of a saved device as last seen, connected or not. nil when
+    /// they were never read. Nothing is read on it.
+    func songsLastSeen(on profile: ExternalDeviceProfile) -> [LoadedTrack]? {
+        mountedDevice(forProfileID: profile.id).flatMap { deviceIndexCache[$0.volumeURL.path]?.allTracks }
+            ?? deviceCatalogs.load(key: catalogKey(for: profile))
     }
 
     private func adoptDeviceIndex(_ built: LibraryIndex) {
@@ -3397,13 +3553,19 @@ final class LibraryViewModel: ObservableObject {
 
     private func selectPlaylist(name: String) {
         guard let pl = playlists.first(where: { $0.name == name }) else { return }
-        
-        // Match M3U URLs to the library's tracks, then the Prep Crate's,
-        // falling back to temporary audio tracks.
+        let tracks = resolvedTracks(of: pl)
+        playlistTracks = tracks
+        playlistIndex = buildIndex(tracks)
+        index = playlistIndex
+    }
+
+    /// A playlist's entries as the library's tracks, else the Prep Crate's,
+    /// else a bare track named after its file.
+    func resolvedTracks(of playlist: Playlist) -> [LoadedTrack] {
         let store = currentTrackStore()
         let staged = Dictionary(prepCrateTracks.map { (TrackStore.key(for: $0.track.fileURL), $0) },
                                 uniquingKeysWith: { first, _ in first })
-        let tracks = pl.trackURLs.map { url -> LoadedTrack in
+        return playlist.trackURLs.map { url -> LoadedTrack in
             let key = TrackStore.key(for: url)
             if let matched = store.track(path: key) ?? staged[key] {
                 return matched
@@ -3411,10 +3573,6 @@ final class LibraryViewModel: ObservableObject {
             let audioTrack = AudioTrack(fileURL: url, title: url.deletingPathExtension().lastPathComponent)
             return LoadedTrack(track: audioTrack, metadata: ConversionMetadata(title: audioTrack.title))
         }
-
-        playlistTracks = tracks
-        playlistIndex = buildIndex(tracks)
-        index = playlistIndex
     }
 
     // MARK: - Metadata Editor Actions
@@ -3439,7 +3597,7 @@ final class LibraryViewModel: ObservableObject {
 
     func updateTrackMetadata(_ track: LoadedTrack, newMetadata: ConversionMetadata) {
         guard !stagingCDEdits([(track, newMetadata)]).isEmpty else { return }
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun([track], "Edit tags") else { return }
         guard let editor = metadataEditor else { return }
 
         // The file and the library need different forms of an emptied box: see
@@ -4241,7 +4399,7 @@ final class LibraryViewModel: ObservableObject {
     /// per-file rewrite (ffmpeg `-c copy`, dominated by the audio, not the image)
     /// happens quietly in the background.
     func embedCoverIntoTracksInBackground(for album: Album, deviceCompatible: Bool = true) {
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun(album.tracks, "Change covers") else { return }
         guard let folder = album.tracks.first?.track.fileURL.deletingLastPathComponent() else { return }
         // Prefer the manifest's .cover-roled file, else cover.jpg. `roles` is a
         // dictionary, so `.first(where:)` picked a different file run to run when
@@ -4339,7 +4497,9 @@ final class LibraryViewModel: ObservableObject {
     /// is bit-identical — but the pictures themselves are gone afterwards,
     /// which is why the ART tab confirms before staging this.
     func stripEmbeddedArtworkInBackground(for album: Album) {
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun(album.tracks, "Change covers") else { return }
+        // Counted with the embeds: the files are rewritten just the same.
+        artworkEmbedsRunning += 1
         let tracks = album.tracks
         let title = album.title
         let folderPath = album.tracks.first?.track.fileURL.deletingLastPathComponent().path
@@ -4362,6 +4522,7 @@ final class LibraryViewModel: ObservableObject {
             let unwritable = failed
             await MainActor.run { [weak self] in
                 guard let self else { return }
+                self.finishArtworkEmbed(albumTitle: title, failed: [])
                 if unwritable > 0 {
                     self.appAlert = .error(
                         title: "Some tracks kept their cover",
@@ -5009,10 +5170,14 @@ final class LibraryViewModel: ObservableObject {
 
     /// A crate is a membership list of standardized file paths into the store.
     private func crateMembership(name: String) -> [String] {
+        readableCrateMembership(name: name) ?? []
+    }
+
+    /// nil when the crate's file is gone or does not read, which is not the
+    /// same as a crate with nothing in it.
+    func readableCrateMembership(name: String) -> [String]? {
         let url = cratesDirectoryURL.appendingPathComponent("\(name).cdcrate")
-        guard let data = try? Data(contentsOf: url),
-              let paths = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return paths
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
     }
 
     func loadCrateTracks(name: String) -> [LoadedTrack] {

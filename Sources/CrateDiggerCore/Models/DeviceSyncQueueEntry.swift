@@ -27,6 +27,9 @@ public struct DeviceSyncQueueEntry: Codable, Hashable, Sendable, Identifiable {
     /// recorded (no decision, or a queue saved before kinds were); a
     /// decision without one is asked again at SYNC.
     public var decisionKind: DeviceDifferenceKind?
+    /// `ConversionPreset.recipe` of the file in the staging tree. nil when it
+    /// was made before this was noted, or there is none.
+    public var madeWith: String?
 
     public init(
         id: UUID = UUID(),

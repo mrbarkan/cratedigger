@@ -9,14 +9,22 @@ public enum DeviceFileRole: String, Sendable, Hashable, CaseIterable {
     case artistPicture, artistFolderPicture         // phase 2
     case lyrics, playlist                           // phase 4
     case centralCover, ignoreMarker, knownArtists   // phase 5
+    case video, videoPoster                         // only on a player that shows video
+
+    /// What a session that sends videos enables.
+    public static let forVideos: Set<DeviceFileRole> = [.temp, .video, .videoPoster]
 }
 
 /// Why a file is being deleted from a device.
 public enum DeviceDeleteReason: String, Sendable, Hashable {
     /// A macOS `._` twin; the executor re-proves its bytes before deleting.
     case appleDouble
-    /// A file the journal proves CrateDigger wrote.
+    /// A file the journal proves CrateDigger wrote, by its hash.
     case ownedByCrateDigger
+    /// An audio file CrateDigger wrote that the owner no longer keeps on the
+    /// device. Audio has no hash in the journal, so the executor asks for more
+    /// (`DeviceFileOperation.deleteSentAudio`).
+    case sentAudio
     /// An audio file the user chose to Replace (the duplicates spec).
     case userReplace
     /// A leftover `.cdtmp` from an interrupted write.
@@ -45,6 +53,7 @@ public enum DeviceWritePolicyError: Error, Equatable, LocalizedError {
 /// different file on the device than it does here (`.rockbox.`, `ROCKBO~1`).
 public struct DeviceWritePolicy: Sendable {
     /// Folders that are never written or deleted in, whatever the profile says.
+    /// Ask `isDenied(component:)`, which also covers every `.rockbox…` name.
     public static let deniedTrees = [
         ".rockbox", ".rockbox_backup", ".backup", "iPod_Control", ".Trashes", ".Spotlight-V100", ".fseventsd",
     ]
@@ -54,13 +63,17 @@ public struct DeviceWritePolicy: Sendable {
     static let knownArtistsKey = ".rockbox/library/user/known_artists.txt"
 
     /// What a `._` twin may belong to for an AppleDouble delete (spec D21):
-    /// audio, pictures, playlists, lyrics and documents PodBox reads. The
+    /// audio, video, pictures, playlists, lyrics and documents PodBox reads. The
     /// policy's own audio extensions count too. Other twins are not ours to tidy.
     public static let appleDoubleMediaExtensions: Set<String> = LibraryScanService.defaultSupportedExtensions.union([
         "jpg", "jpeg", "png", "bmp", "gif", "webp", "m3u", "m3u8", "lrc", "lrc8", "snc", "epub", "pdf", "cue",
+        "m4v", "mp4", "mov", "mkv",
     ])
 
     private static let deniedKeys = Set(deniedTrees.map(componentKey))
+    /// Any name beginning with this is a firmware folder: the live one, a
+    /// parked one, one being built, or a copy the owner set aside.
+    private static let firmwarePrefix = ".rockbox"
     private static let tempSuffix = ".cdtmp"
 
     public let musicSubpath: String
@@ -84,6 +97,12 @@ public struct DeviceWritePolicy: Sendable {
 
     // MARK: - Checks
 
+    /// Whether a folder or file of this name belongs to the player.
+    public static func isDenied(component: String) -> Bool {
+        let key = componentKey(component)
+        return deniedKeys.contains(key) || key.hasPrefix(firmwarePrefix)
+    }
+
     public func checkWrite(_ relativePath: String, role: DeviceFileRole) throws {
         let keys = try Self.validatedKeys(relativePath)
         // The one exception, matched on its exact key before the denied trees.
@@ -103,7 +122,7 @@ public struct DeviceWritePolicy: Sendable {
         let keys = try Self.validatedKeys(relativePath)
         try Self.refuseProtected(keys)
         switch reason {
-        case .userReplace:
+        case .userReplace, .sentAudio:
             try checkWrite(relativePath, role: .audio)
         case .staleTemp:
             try checkWrite(relativePath, role: .temp)
@@ -206,7 +225,7 @@ public struct DeviceWritePolicy: Sendable {
     /// refused too: odd, and not worth being wrong about), and the root
     /// `.scrobbler.log`.
     private static func refuseProtected(_ keys: [String]) throws {
-        if let denied = keys.first(where: { deniedKeys.contains($0) }) {
+        if let denied = keys.first(where: { isDenied(component: $0) }) {
             throw DeviceWritePolicyError.forbidden("\(denied) belongs to the player")
         }
         if keys == [scrobblerLogKey] {
@@ -266,6 +285,31 @@ public struct DeviceWritePolicy: Sendable {
             }
         case .knownArtists:
             throw forbidden("the known artists file has one fixed place") // handled in checkWrite
+        case .video:
+            guard Self.isVideoFolder(folder) else {
+                throw forbidden("videos go in Movies, TV Shows or Music Videos")
+            }
+            guard ext == "m4v" else { throw forbidden("a video is an .m4v file") }
+        case .videoPoster:
+            let isShelfPoster = folder.count == 2 && nameKey == "poster.jpg"
+                && [Self.moviesKey, Self.tvKey].contains(folder[0])
+            guard isShelfPoster || (folder == [Self.musicVideosKey] && ext == "jpg") else {
+                throw forbidden("a video's poster goes beside its video")
+            }
+        }
+    }
+
+    private static let moviesKey = componentKey(VideoDestination.moviesFolder)
+    private static let tvKey = componentKey(VideoDestination.tvFolder)
+    private static let musicVideosKey = componentKey(VideoDestination.musicVideosFolder)
+
+    /// Movies/<movie>, TV Shows/<show>/Season <n>, or Music Videos, and no other folder.
+    private static func isVideoFolder(_ folder: [String]) -> Bool {
+        switch folder.first {
+        case moviesKey: return folder.count == 2
+        case tvKey: return folder.count == 3 && folder[2].hasPrefix("season ")
+        case musicVideosKey: return folder.count == 1
+        default: return false
         }
     }
 

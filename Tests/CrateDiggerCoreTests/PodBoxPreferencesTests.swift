@@ -57,8 +57,8 @@ final class PodBoxPreferencesTests: XCTestCase {
             with: #""name":"PodBox iPod","podBox":{"artistPictures":"somewhereNew","passedChecks":["M5"]},"#)
         let profile = try JSONDecoder().decode(ExternalDeviceProfile.self, from: Data(newer.utf8))
         XCTAssertEqual(profile.name, "PodBox iPod")
-        XCTAssertNil(profile.podBox)
         XCTAssertEqual(profile.podBoxPreferences.artistPictures, .off)
+        XCTAssertEqual(profile.podBoxPreferences.passedChecks, ["M5"], "the rest is kept")
 
         let list = "[" + newer + "," + savedBeforePodBox + "]"
         XCTAssertEqual(try JSONDecoder().decode([ExternalDeviceProfile].self, from: Data(list.utf8)).count, 2)
@@ -78,6 +78,42 @@ final class PodBoxPreferencesTests: XCTestCase {
                                            from: Data(#"{"lastSeenFirmware":"PodBox layout 5","passedChecks":["M5"]}"#.utf8))
         XCTAssertEqual(old.passedChecks, ["M5"])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(old), as: UTF8.self).contains("lastSeenFirmware"))
+    }
+
+    func testBringingPlaysBackOnSyncIsOffAndSaved() throws {
+        XCTAssertFalse(try JSONDecoder().decode(PodBoxPreferences.self, from: Data("{}".utf8)).importsPlaysOnSync)
+        var preferences = PodBoxPreferences()
+        preferences.importsPlaysOnSync = true
+        XCTAssertEqual(try JSONDecoder().decode(PodBoxPreferences.self, from: JSONEncoder().encode(preferences)), preferences)
+    }
+
+    func testATickThisBuildCannotReadIsNotedAndStaysNoted() throws {
+        let json = #"{"keptPlaylists":[{"kind":"crate","name":"Jazz"},{"kind":"mood","name":"Rain"}],"keptArtists":["Beach House"]}"#
+        let read = try JSONDecoder().decode(PodBoxPreferences.self, from: Data(json.utf8))
+        XCTAssertEqual(read.keepRules, DeviceKeepRules(lists: [KeptPlaylist(kind: .crate, name: "Jazz")],
+                                                       artists: ["Beach House"], isIncomplete: true))
+        // Saved by this build, the lost tick is gone, and the note is not.
+        let again = try JSONDecoder().decode(PodBoxPreferences.self, from: JSONEncoder().encode(read))
+        XCTAssertTrue(again.keepRules.isIncomplete)
+        XCTAssertFalse(PodBoxPreferences().keepRules.isIncomplete)
+    }
+
+    /// A version from before the ticks drops their key and keeps the checks.
+    func testTicksAnOlderVersionDroppedAreNoted() throws {
+        func read(_ json: String) throws -> PodBoxPreferences { try JSONDecoder().decode(PodBoxPreferences.self, from: Data(json.utf8)) }
+        XCTAssertTrue(try read(#"{"passedChecks":["M5","M7"]}"#).keptListsAreIncomplete)
+        XCTAssertTrue(try read(#"{"passedChecks":["M15"]}"#).keptListsAreIncomplete)
+        XCTAssertFalse(try read(#"{"passedChecks":["M5"]}"#).keptListsAreIncomplete)
+        XCTAssertFalse(try read(#"{"passedChecks":["M7"],"keptPlaylists":[]}"#).keptListsAreIncomplete, "unticked by the owner")
+    }
+
+    func testPreferencesThatCannotBeReadAtAllCountAsIncomplete() throws {
+        var profile = ExternalDeviceProfile(name: "iPod", kind: .rockboxIPod)
+        profile.podBox = PodBoxPreferences()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(profile)) as? [String: Any])
+        object["podBox"] = "not an object"
+        let read = try JSONDecoder().decode(ExternalDeviceProfile.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(read.podBoxPreferences.keepRules.isIncomplete)
     }
 
     func testRoundTrip() throws {

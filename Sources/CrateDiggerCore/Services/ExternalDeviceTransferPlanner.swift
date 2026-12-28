@@ -214,7 +214,7 @@ public struct ExternalDeviceTransferPlanner {
 
     /// `~` followed by a digit becomes `-`: such a name can be taken for a
     /// FAT 8.3 short name (`ROCKBO~1`) and the policy refuses it.
-    private static func withoutShortNameMarker(_ name: String) -> String {
+    static func withoutShortNameMarker(_ name: String) -> String {
         var scalars = Array(name.unicodeScalars)
         for index in scalars.indices.dropLast() where scalars[index] == "~" && ("0"..."9").contains(scalars[index + 1]) {
             scalars[index] = "-"

@@ -39,8 +39,10 @@ public enum ArtistPictureSession {
 
     public static let picturesOff = "Artist pictures are off for this device."
     public static let notPodBox = "This device is not PodBox."
-    public static let needsVolumeID = "Artist pictures need a device matched by its volume ID."
-    public static let waitsForM5 = "Artist pictures wait for the M5 check on this iPod."
+    public static let needsVolumeID = "CrateDigger knows this device only by its name, so it leaves its artist pictures alone. "
+        + "Open Setup on its pages and choose where it is again."
+    public static let waitsForM5 = "Artist pictures wait until you have tried one on this iPod. "
+        + "The steps are on its Artwork page."
     public static let notAtMount = "Nothing is written to a device when it is plugged in."
 
     /// The DEVICES ticker's reminder after covers or pictures changed on PodBox.
@@ -257,8 +259,8 @@ public enum ArtistPictureSession {
     // MARK: - Apply in the Artist Pictures sheet
 
     /// The footer while check M5 has not been marked passed on this iPod.
-    public static let oneFirstFooter = "Writing one picture first. Check it on the iPod, then mark the check as "
-        + "passed in Preferences ▸ Devices to write the rest."
+    public static let oneFirstFooter = "Writing one picture first. Look at it on the iPod, "
+        + "then press It Shows Up on its Artwork page to write the rest."
 
     /// What Apply writes of a plan. Until the owner has marked M5 passed
     /// (`passedM5`), at most one artist's picture: the first ready one the
@@ -269,7 +271,7 @@ public enum ArtistPictureSession {
                                       passedM5: Bool) -> (operations: [DeviceFileOperation], heldBack: Int) {
         guard !passedM5 else { return (plan.operations, 0) }
         let bySubject = Dictionary(plan.operations.compactMap { op -> (String, DeviceFileOperation)? in
-            guard case let .write(_, _, _, _, subject?) = op else { return nil }
+            guard case let .write(_, _, _, _, subject?, _) = op else { return nil }
             return (subject, op)
         }, uniquingKeysWith: { first, _ in first })
         func operation(for name: String) -> DeviceFileOperation? {
@@ -281,6 +283,24 @@ public enum ArtistPictureSession {
             return ([], plan.operations.count)
         }
         return ([chosen], plan.operations.count - 1)
+    }
+
+    /// The write of one artist's picture. nil when it is not ready.
+    public static func operation(for name: String, in plan: ArtistPicturePlan) -> DeviceFileOperation? {
+        let keys = [PodBoxArtName.key(name), PodBoxArtName.altKey(name)].filter { $0 != 0 }.map(String.init)
+        return keys.lazy.compactMap { key in
+            plan.operations.first { if case .write(_, _, _, _, key?, _) = $0 { true } else { false } }
+        }.first
+    }
+
+    /// Whose picture goes first while only one may: `applySelection` for an
+    /// owner who changed nothing. nil when none is ready.
+    public static func firstArtist(_ plan: ArtistPicturePlan, artists: [ArtistOnDevice]) -> String? {
+        let first = applySelection(plan, artists: artists, changedNames: [], passedM5: false).operations.first
+        guard case let .write(_, _, _, _, subject?, _)? = first else { return nil }
+        return artists.first { artist in
+            [PodBoxArtName.key(artist.name), PodBoxArtName.altKey(artist.name)].contains { $0 != 0 && String($0) == subject }
+        }?.name
     }
 
     /// Asked before Apply writes every ready picture (M5 passed).

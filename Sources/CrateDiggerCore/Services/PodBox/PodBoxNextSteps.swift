@@ -12,6 +12,7 @@ public struct DeviceWriteChanges: OptionSet, Sendable, Hashable {
     public static let playlists = DeviceWriteChanges(rawValue: 1 << 4)
     public static let cleanup = DeviceWriteChanges(rawValue: 1 << 5)
     public static let knownArtists = DeviceWriteChanges(rawValue: 1 << 6)
+    public static let videos = DeviceWriteChanges(rawValue: 1 << 7)
 }
 
 /// The steps left for the user on the iPod after CrateDigger wrote to it.
@@ -20,12 +21,15 @@ public struct DeviceWriteChanges: OptionSet, Sendable, Hashable {
 public enum PodBoxNextSteps {
     static let ejectAndUpdate = "Eject the iPod. PodBox adds the new music when it restarts. If it does not appear: Settings ▸ Library ▸ Maintenance ▸ Update Database."
     static let ejectOnly = "Eject the iPod."
-    static let updateArtCache = "Then on the iPod: Settings ▸ Library ▸ Maintenance ▸ Update Art Cache."
+    static let videos = "PodBox adds the videos after it restarts, once it has gone through its files. If they do not appear: Settings ▸ Library ▸ Maintenance ▸ Rebuild File Index."
+    /// Where on the iPod its art cache is rebuilt.
+    public static let artCacheMenuPath = "Settings ▸ Library ▸ Maintenance ▸ Update Art Cache"
+    static let updateArtCache = "Then on the iPod: \(artCacheMenuPath)."
     static let unreadableClears = "The unreadable-files list clears at the next scan."
     static let soundAnalysis = "Update Sound Analysis measures the new tracks."
     static let ejectDevice = "Eject the device before unplugging."
 
-    /// Lines in reading order. PodBox: new music or playlists, then pictures,
+    /// Lines in reading order. PodBox: new music or playlists, then videos, then pictures,
     /// then cleanup, then sound analysis when the playlist engine is on and
     /// tracks were added. Lyrics alone (and known artists alone) give no
     /// line. Any other firmware, or none known: one line.
@@ -37,9 +41,10 @@ public enum PodBoxNextSteps {
         let pictures = !changes.isDisjoint(with: [.covers, .pictures])
         if !changes.isDisjoint(with: [.audio, .playlists]) {
             lines.append(ejectAndUpdate)
-        } else if pictures {
+        } else if pictures || changes.contains(.videos) {
             lines.append(ejectOnly)
         }
+        if changes.contains(.videos) { lines.append(videos) }
         if pictures { lines.append(updateArtCache) }
         if changes.contains(.cleanup) { lines.append(unreadableClears) }
         if changes.contains(.audio), firmware.config.value("playlist engine")?.lowercased() == "on" {

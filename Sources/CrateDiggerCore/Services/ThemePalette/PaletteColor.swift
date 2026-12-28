@@ -138,7 +138,7 @@ public struct PaletteColor: Equatable, Hashable, Sendable {
     // MARK: Internals
 
     /// Source-over onto an opaque background; the result is opaque.
-    private func composited(over bg: PaletteColor) -> PaletteColor {
+    public func composited(over bg: PaletteColor) -> PaletteColor {
         PaletteColor(r: r * a + bg.r * (1 - a),
                      g: g * a + bg.g * (1 - a),
                      b: b * a + bg.b * (1 - a))

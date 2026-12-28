@@ -87,6 +87,24 @@ final class DeviceTransferExecutorTests: XCTestCase {
         XCTAssertEqual(outcome.removedPaths, [gone.path], "the catalog still drops a file that is already gone")
     }
 
+    // MARK: - The journal
+
+    func testEachCopyIsRecordedAgainstItsLibraryTrack() throws {
+        let new = try copyItem("01 So What.flac", to: "Miles Davis/Kind of Blue/01 So What.flac", album: kindOfBlue)
+        let side = try copyItem("Side A.flac", to: "Miles Davis/Kind of Blue/02 Freddie Freeloader.flac", album: kindOfBlue)
+        let slice = DeviceTransferFilePlan.Copy(source: side.source, destinationURL: side.destinationURL, overwrites: false,
+                                                kind: .new, album: kindOfBlue, isRecordingSlice: true)
+
+        // The bytes come from a staging folder, as a conversion's do.
+        let staged = try file(scratch, "Staging/x.flac", "converted")
+        let outcome = executor.run(plan([new, slice]), source: { _ in staged })
+
+        XCTAssertEqual(outcome.written, [new, slice])
+        XCTAssertEqual(executor.door.journal.libraryPathHints(volumeUUID: "TEST-VOLUME"),
+                       ["music/miles davis/kind of blue/01 so what.flac": ListeningStore.key(for: new.source.track.fileURL)],
+                       "a slice of a recording is no track's copy")
+    }
+
     // MARK: - Temp files
 
     func testCopiesAreWrittenToATempFirst() throws {

@@ -239,7 +239,13 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
         // Lenient: a value this build cannot read (one written by a newer
         // build) leaves the defaults rather than failing the whole profile,
         // which would make every saved profile read as gone.
-        podBox = (try? container.decodeIfPresent(PodBoxPreferences.self, forKey: .podBox)) ?? nil
+        do {
+            podBox = try container.decodeIfPresent(PodBoxPreferences.self, forKey: .podBox)
+        } catch {
+            var unread = PodBoxPreferences()
+            unread.keptListsAreIncomplete = true
+            podBox = unread
+        }
 
         if kind == .rockboxIPod {
             let stored = try container.nestedContainer(
@@ -291,6 +297,26 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
             rootDisplayPath: rootDisplayPath,
             musicDirectorySubpath: "Music",
             transferSettings: ExternalDeviceTransferSettings(
+                folderStructureMode: .metadataTemplate,
+                templateConfig: FolderTemplateConfig(
+                    preset: .artistYearAlbum,
+                    tokenOrder: TemplatePreset.artistYearAlbum.defaultTokenOrder
+                )
+            )
+        )
+    }
+
+    public static func sdCard(name: String = "SD Card Player") -> ExternalDeviceProfile {
+        ExternalDeviceProfile(
+            name: name,
+            kind: .sdCard,
+            musicDirectorySubpath: "Music",
+            transferSettings: ExternalDeviceTransferSettings(
+                mode: .convertDuringTransfer,
+                outputFormat: .aac,
+                bitrateKbps: 192,
+                sampleRateHz: 44_100,
+                artworkMaxDimension: 600,
                 folderStructureMode: .metadataTemplate,
                 templateConfig: FolderTemplateConfig(
                     preset: .artistYearAlbum,
@@ -384,6 +410,13 @@ public struct ExternalDeviceProfile: Identifiable, Codable, Hashable, Sendable {
             return (profile.rootDisplayPath.map { $0 == device.volumeURL.path } ?? false)
                 || profile.name.caseInsensitiveCompare(device.name) == .orderedSame
         }
+    }
+
+    /// True only when both the profile and the volume carry a UUID and they
+    /// agree: a profile matched by name or mount path could be another iPod.
+    public func isMatchedByUUID(_ device: MountedDevice) -> Bool {
+        guard let deviceUUID = device.volumeUUID, let volumeUUID else { return false }
+        return deviceUUID == volumeUUID
     }
 
     /// The music directory a device profile points at, relative to the volume

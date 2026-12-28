@@ -35,9 +35,9 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testMacFilesNote() throws {
         let found = try XCTUnwrap(note(.macFiles, in: notes(firmware(macFiles: 3))))
-        XCTAssertEqual(found.text, "PodBox is reading 3 Mac files as music.")
+        XCTAssertEqual(found.text, "PodBox is reading 3 Mac leftovers as music.")
         XCTAssertNil(found.menuPath)
-        XCTAssertEqual(note(.macFiles, in: notes(firmware(macFiles: 1)))?.text, "PodBox is reading 1 Mac file as music.")
+        XCTAssertEqual(note(.macFiles, in: notes(firmware(macFiles: 1)))?.text, "PodBox is reading 1 Mac leftover as music.")
     }
 
     func testNoMacFilesNoteAtZero() {
@@ -46,7 +46,7 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testArtistArtOff() throws {
         let found = try XCTUnwrap(note(.artistArtOff, in: notes(firmware("database artist art: off\n"))))
-        XCTAssertEqual(found.text, "Artist pictures are switched off on this player.")
+        XCTAssertEqual(found.text, "Artist pictures are switched off on this iPod.")
         XCTAssertEqual(found.menuPath, "Settings ▸ Appearance ▸ Interface Elements ▸ Art Rows ▸ Artist Art Rows")
         XCTAssertNil(note(.artistArtOff, in: notes(firmware("database artist art: on\n"))))
     }
@@ -54,19 +54,31 @@ final class PodBoxAdvisorTests: XCTestCase {
     func testMusicOutsideScanPaths() throws {
         let found = try XCTUnwrap(note(.musicNotScanned,
                                        in: notes(firmware("database scan paths: /Podcasts:/Mus\n"))))
-        XCTAssertEqual(found.text, "This player only scans /Podcasts, /Mus. Music in /Music will not appear.")
+        XCTAssertEqual(found.text, "This iPod only scans /Podcasts, /Mus. Music in /Music will not appear.")
+        XCTAssertEqual(found.menuPath,
+                       "Settings ▸ Library ▸ Database ▸ Select Directories to Scan (Settings Mode: Everything)")
     }
 
     func testScanRootCoversEverything() {
+        XCTAssertEqual(note(.musicNotScanned, in: notes(firmware("database scan paths:\n")))?.text,
+                       "This iPod scans no folder. Music in /Music will not appear.")
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /\n"))))
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /Podcasts:/music/\n"))),
                      "FAT ignores case, and a trailing slash is the same folder")
         XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /Media\n"), music: "Media/Music")))
     }
 
+    func testAScanPathMayStartWithTheDisk() throws {
+        XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>/Music\n"))))
+        XCTAssertNil(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>\n"))))
+        XCTAssertEqual(note(.musicNotScanned, in: notes(firmware("database scan paths: /<HDD0>/Pod\u{202E}casts/\n")))?.text,
+                       "This iPod only scans /Podcasts. Music in /Music will not appear.", "as the row names it")
+    }
+
     func testPlayLogOff() throws {
         let found = try XCTUnwrap(note(.playLogOff, in: notes(firmware("play log: off\n"))))
-        XCTAssertEqual(found.text, "The play log is off on this player, so plays cannot be imported.")
+        XCTAssertEqual(found.text, "The play log is off on this iPod, so plays cannot be imported.")
+        XCTAssertEqual(found.menuPath, "Settings ▸ Playback Settings ▸ Logging (Settings Mode: Everything)")
         XCTAssertNil(note(.playLogOff, in: notes(firmware("play log: last.fm\n"))))
     }
 
@@ -100,10 +112,10 @@ final class PodBoxAdvisorTests: XCTestCase {
         let long = "Music/" + String(repeating: "a", count: 200) + "/" + String(repeating: "b", count: 50) + ".mp3"
         let catalog = [track(long, artist: "Air"), track("Music/Air/Moon Safari/01.mp3", artist: "Air")]
         let found = try XCTUnwrap(note(.pathTooLong, in: notes(firmware(), catalog: catalog)))
-        XCTAssertEqual(found.text, "1 file has a path too long for the player.")
+        XCTAssertEqual(found.text, "1 file has a path too long for the iPod.")
         XCTAssertEqual(found.items, [long])
         let two = notes(firmware(), catalog: [track(long, artist: "Air"), track(long + "x.mp3", artist: "Air")])
-        XCTAssertEqual(note(.pathTooLong, in: two)?.text, "2 files have paths too long for the player.")
+        XCTAssertEqual(note(.pathTooLong, in: two)?.text, "2 files have paths too long for the iPod.")
     }
 
     func testCompilationWithoutAlbumArtist() throws {
@@ -124,7 +136,7 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testEmbeddedOnly() throws {
         let found = try XCTUnwrap(note(.embeddedArtOnly, in: notes(firmware("art cache album source: embedded\n"))))
-        XCTAssertEqual(found.text, "This player is set to use embedded covers only.")
+        XCTAssertEqual(found.text, "This iPod is set to use only the covers inside songs.")
         XCTAssertEqual(found.menuPath, "Settings ▸ Library ▸ Art Cache ▸ Album Art Source")
         for mixed in ["files", "files then embedded", "embedded then files", "Image Files, Then Embedded"] {
             XCTAssertNil(note(.embeddedArtOnly, in: notes(firmware("art cache album source: \(mixed)\n"))), mixed)
@@ -133,13 +145,23 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testNewerLayout() throws {
         let found = try XCTUnwrap(note(.newerLayout, in: notes(firmware(layout: 6))))
-        XCTAssertEqual(found.text, "This player runs a newer PodBox library layout (6) than CrateDigger knows (5)")
+        XCTAssertEqual(found.text, "This iPod runs a newer PodBox library layout (6) than CrateDigger knows (5)")
         XCTAssertNil(note(.newerLayout, in: notes(firmware(layout: 5))))
+    }
+
+    /// Rockbox runs on other players too.
+    func testAnotherPlayerIsNotCalledAnIPod() {
+        let sansa = DeviceFirmware(flavour: .podBox, layout: 6, build: RockboxBuildInfo(target: "sansaclipplus", version: nil),
+                                   config: PodBoxConfig(defaultConfig: nil, config: "play log: off\n"),
+                                   playerPathPrefix: "/<HDD0>", unreadableAppleDoubleCount: 0)
+        let texts = notes(sansa).map(\.text)
+        XCTAssertTrue(texts.contains { $0.contains("this player") }, "\(texts)")
+        XCTAssertFalse(texts.contains { $0.contains("iPod") }, "\(texts)")
     }
 
     func testNotBooted() throws {
         let found = try XCTUnwrap(note(.notBooted, in: notes(firmware(layout: nil))))
-        XCTAssertEqual(found.text, "Start the player once so PodBox can finish setting up")
+        XCTAssertEqual(found.text, "Start the iPod once so PodBox can finish setting up")
     }
 
     func testOrderFollowsTheKinds() {

@@ -1,0 +1,30 @@
+{
+ "tag_name": "v3.0.1",
+ "name": "RockWheel 3.0.1",
+ "draft": false,
+ "prerelease": false,
+ "body": "RockWheel 3.0.1 fixes intermittent USB read errors, interrupted file transfers and several crashes in Control Center. It also protects files, settings and play counts when a disk or memory card fails to respond. [RockWheel README](https://github.com/ssarkisy/RockWheel#readme)\r\n",
+ "assets": [
+  {
+   "name": "bootloader-ipodvideo.ipod",
+   "size": 51996,
+   "digest": "sha256:19dfa0e930689f5afdeaae18f4c56b472cbed9c6c3a7039bb32b646d8040298f",
+   "updated_at": "2026-12-24T18:12:05Z",
+   "browser_download_url": "https://github.com/ssarkisy/RockWheel/releases/download/v3.0.1/bootloader-ipodvideo.ipod"
+  },
+  {
+   "name": "rockbox-ipod6g.zip",
+   "size": 75136233,
+   "digest": "sha256:6e66a0d895cb9b0b5c7fd88296dc00553ce717481ec0031262463bfbe51151dc",
+   "updated_at": "2026-12-24T18:12:33Z",
+   "browser_download_url": "https://github.com/ssarkisy/RockWheel/releases/download/v3.0.1/rockbox-ipod6g.zip"
+  },
+  {
+   "name": "rockbox.zip",
+   "size": 75088529,
+   "digest": "sha256:c7a6ebcf513779cc7dc5dfb644f17c790b246116ad2a54f1a017c87ce493ba99",
+   "updated_at": "2026-12-24T18:12:53Z",
+   "browser_download_url": "https://github.com/ssarkisy/RockWheel/releases/download/v3.0.1/rockbox.zip"
+  }
+ ]
+}

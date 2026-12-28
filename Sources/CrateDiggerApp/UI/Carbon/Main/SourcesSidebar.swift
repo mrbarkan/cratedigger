@@ -15,6 +15,7 @@ struct SourcesSidebar: View {
     @State private var newCrateName = ""
     @State private var targetedCrate: String? = nil
     @State private var targetedPlaylist: String? = nil
+    @State private var targetedDevice: MountedDevice.ID? = nil
     @State private var editTarget: SidebarEditTarget? = nil
     @State private var editText: String = ""
     @FocusState private var editFieldFocused: Bool
@@ -212,34 +213,59 @@ struct SourcesSidebar: View {
                         }
                     }
 
-                    if !model.mountedDevices.isEmpty || !model.offlineDeviceProfiles.isEmpty {
+                    HStack {
                         sectionHeader("Devices", trailing: "")
-                        sectionRows("Devices") {
+                        Spacer()
+                        AddDeviceMenu(find: model.devicesToAdd, add: { profile in
+                            if isCollapsed("Devices") { toggleSection("Devices") }
+                            model.addDevice(profile)
+                        }) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(theme.ink2)
+                        }
+                        .buttonStyle(.carbonHover)
+                        .padding(.trailing, 12)
+                        .padding(.top, 10)
+                        .carbonTip("Add a device")
+                    }
+
+                    sectionRows("Devices") {
                         ForEach(model.mountedDevices) { device in
+                            let profile = model.deviceProfile(for: device)
+                            let name = profile?.name ?? device.name
                             VStack(alignment: .leading, spacing: 4) {
                                 sidebarItem(
                                     icon: deviceIcon(for: device),
-                                    title: device.name,
+                                    title: name,
                                     count: isSelectedDevice(device.volumeURL.path) ? "\(model.index.allTracks.count)" : "—",
                                     selected: isSelectedDevice(device.volumeURL.path),
                                     action: { model.selectSource(.device(volumePath: device.volumeURL.path)) }
                                 )
                                 .lazyContextMenu {
-                                    Button("Clean Up Mac Files…") { model.cleanUpMacFiles(device: device, scope: nil) }
+                                    if model.firmware(for: device) != nil {
+                                        Button("Send Videos…") { model.sendVideos(to: device) }
+                                        Divider()
+                                    }
+                                    Button("Clear Mac Leftovers…") { model.cleanUpMacFiles(device: device, scope: nil) }
                                         .disabled(!model.capabilities(for: device).contains(.appleDoubleSweep)
                                                   || model.isDeviceBusy)
-                                    if model.capabilities(for: device).contains(.centralPeopleArtwork),
-                                       let profile = model.deviceProfile(for: device) {
+                                    if model.capabilities(for: device).contains(.centralPeopleArtwork), let profile {
                                         Button("Artist Pictures…") { model.showArtistPictures(profileID: profile.id) }
+                                    }
+                                    if model.capabilities(for: device).contains(.playbackLogImport), let profile {
+                                        Button("Import Plays…") { model.importDevicePlays(profileID: profile.id) }
+                                            .disabled(model.isDeviceBusy)
+                                        Button("Undo Last Import…") { model.undoLastPlayImport(profileID: profile.id) }
+                                            .disabled(model.devicePlays[profile.id]?.lastImport == nil)
                                     }
                                     Divider()
                                     Button("Eject") { model.ejectDevice(device) }
                                         .disabled(model.isDeviceBusy)
                                 }
-                                if let profile = model.deviceProfile(for: device),
-                                   let queued = model.syncQueueCounts[profile.id], queued > 0 {
-                                    Button(action: { model.syncQueuedTransfers(profileID: profile.id) }) {
-                                        Text("SYNC \(queued)")
+                                if let profile, case let work = model.syncWork(for: profile), work.isLive {
+                                    Button(action: { model.syncDevice(profileID: profile.id) }) {
+                                        Text(work.trackCount > 0 ? "SYNC \(work.trackCount)" : "SYNC")
                                             .font(CarbonFont.mono(8, weight: .bold))
                                             .foregroundColor(theme.accentInk)
                                             .padding(.horizontal, 8)
@@ -250,7 +276,26 @@ struct SourcesSidebar: View {
                                     .buttonStyle(.carbonHover)
                                     .padding(.leading, 36)
                                     .padding(.bottom, 6)
-                                    .carbonTip("Copy \(queued) queued track\(queued == 1 ? "" : "s") onto \(device.name)")
+                                    .carbonTip(work.hasMoreThanQueue
+                                               ? "Bring \(name) in step with what is ticked for it"
+                                               : "Copy \(work.queued) queued track\(work.queued == 1 ? "" : "s") onto \(name)")
+                                }
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(targetedDevice == device.id ? theme.cyan : Color.clear, lineWidth: 1.5)
+                            )
+                            .animation(CarbonMotion.hover, value: targetedDevice == device.id)
+                            // Videos open the videos sheet; anything else goes
+                            // to the Prep Crate, as a drop on the window does.
+                            .dropDestination(for: URL.self) { urls, _ in
+                                model.dropFiles(urls, on: device)
+                                return true
+                            } isTargeted: { targeted in
+                                if targeted {
+                                    targetedDevice = device.id
+                                } else if targetedDevice == device.id {
+                                    targetedDevice = nil
                                 }
                             }
                         }
@@ -263,7 +308,6 @@ struct SourcesSidebar: View {
                                 action: { model.selectSource(.offlineDevice(profileID: profile.id)) }
                             )
                             .opacity(0.55)
-                        }
                         }
                     }
 
@@ -503,24 +547,35 @@ struct SourcesSidebar: View {
         }
     }
 
-    /// Device rows show the real thing: the profile's chosen device portrait
-    /// (e.g. an iPod) when one is set, else the volume's own Finder icon.
-    private func deviceIcon(for device: MountedDevice) -> Image {
-        if let nsImage = DeviceSystemIcons.image(for: model.deviceProfile(for: device)?.iconID) {
-            return DeviceSystemIcons.sidebarImage(nsImage, points: 16)
+    /// Device rows show the real thing: the picture on the device's own page,
+    /// else the volume's Finder icon.
+    @ViewBuilder
+    private func deviceIcon(for device: MountedDevice) -> some View {
+        if let picture = model.deviceProfile(for: device)?.pictureID {
+            devicePicture(picture)
+        } else {
+            DeviceSystemIcons.sidebarImage(NSWorkspace.shared.icon(forFile: device.volumeURL.path), points: 16)
         }
-        return DeviceSystemIcons.sidebarImage(
-            NSWorkspace.shared.icon(forFile: device.volumeURL.path), points: 16
-        )
     }
 
     /// Offline profiles have no mounted volume to ask Finder about — use the
-    /// profile's chosen portrait, else a generic drive glyph.
-    private func offlineDeviceIcon(for profile: ExternalDeviceProfile) -> Image {
-        if let nsImage = DeviceSystemIcons.image(for: profile.iconID) {
-            return DeviceSystemIcons.sidebarImage(nsImage, points: 16)
+    /// profile's picture, else a symbol of its kind.
+    @ViewBuilder
+    private func offlineDeviceIcon(for profile: ExternalDeviceProfile) -> some View {
+        if let picture = profile.pictureID {
+            devicePicture(picture)
+        } else {
+            Image(systemName: profile.symbolName)
         }
-        return Image(systemName: "externaldrive")
+    }
+
+    @ViewBuilder
+    private func devicePicture(_ id: String) -> some View {
+        if let portrait = DeviceSystemIcons.image(for: id) {
+            DeviceSystemIcons.sidebarImage(portrait, points: 16)
+        } else {
+            IPodIcon(id: id, height: 16)
+        }
     }
 
     /// True for a crate the live search found nothing in.
@@ -529,7 +584,7 @@ struct SourcesSidebar: View {
     }
 
     private func sidebarItem(
-        icon: Image,
+        icon: some View,
         title: String,
         count: String,
         selected: Bool,

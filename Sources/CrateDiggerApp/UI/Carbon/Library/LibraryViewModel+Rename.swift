@@ -36,6 +36,7 @@ extension LibraryViewModel {
                 appAlert = .error(title: "Rename Failed", message: error.localizedDescription)
                 return false
             }
+            keptPlaylistRenamed(.crate, from: oldName, to: newName)
             if targetCrateName == oldName { targetCrateName = newName }
             if case .localCrate(let n) = currentSource, n == oldName {
                 currentSource = .localCrate(name: newName)
@@ -64,6 +65,7 @@ extension LibraryViewModel {
                 appAlert = .error(title: "Rename Failed", message: error.localizedDescription)
                 return false
             }
+            keptPlaylistRenamed(.playlist, from: oldName, to: newName)
             playlists = playlistService.listPlaylists()
             if case .playlist(let n) = currentSource, n == oldName {
                 selectSource(.playlist(name: newName))

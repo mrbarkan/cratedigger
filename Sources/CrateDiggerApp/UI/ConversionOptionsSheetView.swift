@@ -8,8 +8,10 @@ struct ConversionOptionsSheetView: View {
     let outputFormats: [OutputFormat]
     let bitrateOptions: [Int]
     let sampleRateOptions: [Int]
+    /// The cockpit is routed to a device, whose settings these are.
+    let isForDevice: Bool
     let onDecision: (ConversionOptionsSelection?) -> Void
-    /// This sheet has no depth or FLAC level controls; carry the Patch Bay's.
+    /// What this sheet has no control for comes from here; see `buildSelection`.
     private let initialSelection: ConversionOptionsSelection
 
     @State private var batchScope: ConversionBatchScope
@@ -27,11 +29,13 @@ struct ConversionOptionsSheetView: View {
         outputFormats: [OutputFormat],
         bitrateOptions: [Int],
         sampleRateOptions: [Int],
+        isForDevice: Bool,
         onDecision: @escaping (ConversionOptionsSelection?) -> Void
     ) {
         self.outputFormats = outputFormats
         self.bitrateOptions = bitrateOptions
         self.sampleRateOptions = sampleRateOptions
+        self.isForDevice = isForDevice
         self.onDecision = onDecision
         self.initialSelection = initialSelection
 
@@ -267,11 +271,12 @@ struct ConversionOptionsSheetView: View {
         folderStructureMode == .metadataTemplate
     }
 
-    private func buildSelection() -> ConversionOptionsSelection {
+    func buildSelection() -> ConversionOptionsSelection {
         var selection = ConversionOptionsSelection(
             batchScope: batchScope,
             outputFormat: outputFormat,
-            bitrate: bitrateTag > 0 ? bitrateTag : nil,
+            // Lossless has no bitrate, but the last one picked is kept.
+            bitrate: outputFormat.isLossless ? initialSelection.bitrate : bitrateTag > 0 ? bitrateTag : nil,
             sampleRate: sampleRateTag > 0 ? sampleRateTag : nil,
             artworkMaxDimension: Int(artworkSizeRawValue),
             folderStructureMode: folderStructureMode,
@@ -282,6 +287,16 @@ struct ConversionOptionsSheetView: View {
         selection.bitDepth = initialSelection.bitDepth
         selection.flacCompressionLevel = initialSelection.flacCompressionLevel
         selection.writesFolderCoverArt = initialSelection.writesFolderCoverArt
+        // The sheet shows neither the art mode nor the separators. A device
+        // keeps its own; an ordinary conversion copies the covers and makes
+        // each token a folder.
+        if isForDevice {
+            selection.artworkMode = initialSelection.artworkMode
+            if templatePreset == initialSelection.templatePreset,
+               selection.tokenOrder == FolderTokenOrder.normalize(initialSelection.tokenOrder) {
+                selection.separators = initialSelection.separators
+            }
+        }
         selection.omitsMissingYear = initialSelection.omitsMissingYear
         return selection
     }

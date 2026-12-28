@@ -84,7 +84,8 @@ extension LibraryViewModel {
                 kinds: review.differenceKinds,
                 queued: current
             )
-            rememberDeviceAnswers(answers, of: review, profileID: profile.id)
+            // All of them, also what the device already has and so never waits.
+            rememberDeviceAnswers(answers, of: review, sentByHand: tracks, profileID: profile.id)
             if !newEntries.isEmpty {
                 syncQueueStore.save(current + newEntries, profileID: profile.id)
                 refreshSyncQueueCounts()
@@ -128,27 +129,59 @@ extension LibraryViewModel {
         )
     }
 
-    /// A bake is frozen at the settings it was made with — changing the format in
-    /// Preferences ▸ Devices doesn't touch files already converted. This throws
+    /// A bake is frozen at the settings it was made with — changing the format on
+    /// the device's Setup page doesn't touch files already converted. This throws
     /// those bakes away and leaves the entries queued, so the next CONVERT NOW
     /// (or SYNC) remakes them at the current settings. The queue keeps its order
     /// and nothing has to be re-planned.
     @MainActor
     func restageWithCurrentSettings(trackIDs: Set<UUID>) {
         guard case .offlineDevice(let profileID) = currentSource else { return }
-        guard syncingQueueProfileID != profileID else { return showDeviceBusyAlert("Convert the tracks again") }
-        var entries = syncQueueStore.load(profileID: profileID)
-        var changed = false
-        for i in entries.indices where trackIDs.contains(entries[i].track.track.id) && entries[i].isStaged {
-            syncQueueStore.removeStagedFile(for: entries[i], profileID: profileID)
-            entries[i].isStaged = false
-            entries[i].sourceModifiedAt = .distantPast
-            changed = true
+        convertQueueAgain(profileID: profileID, only: trackIDs)
+    }
+
+    /// The same for the whole queue of a device, whichever source is shown.
+    func convertQueueAgain(profileID: UUID, only trackIDs: Set<UUID>? = nil) {
+        guard mayConvertQueueAgain(profileID) else { return }
+        let queued = syncQueueStore.load(profileID: profileID)
+        Task { @MainActor in
+            // The disk with the songs may have to wake up first.
+            let withOriginal = await Task.detached(priority: .userInitiated) {
+                Set(queued.filter { FileManager.default.fileExists(atPath: $0.track.track.fileURL.path) }.map(\.id))
+            }.value
+            convertQueueAgain(profileID: profileID, only: trackIDs, withOriginal: withOriginal)
         }
-        guard changed else { return }
-        syncQueueStore.save(entries, profileID: profileID)
-        refreshSyncQueueCounts()
-        showOLEDNotice("RE-CONVERT QUEUED")
+    }
+
+    private func mayConvertQueueAgain(_ profileID: UUID) -> Bool {
+        // A conversion marks what it made once it is through.
+        guard syncingQueueProfileID != profileID, !isConversionRunning, !isPreparingConversion,
+              deviceSyncProgress?.isRunning != true else {
+            showDeviceBusyAlert("Convert the songs again")
+            return false
+        }
+        return true
+    }
+
+    /// `withOriginal`: the entries whose original was there a moment ago. One
+    /// queued since keeps its converted file.
+    private func convertQueueAgain(profileID: UUID, only trackIDs: Set<UUID>?, withOriginal: Set<UUID>) {
+        guard mayConvertQueueAgain(profileID) else { return }
+        let again = DeviceSyncQueuePlanner.madeAnew(syncQueueStore.load(profileID: profileID), only: trackIDs) {
+            withOriginal.contains($0.id)
+        }
+        guard !again.thrownAway.isEmpty || again.kept > 0 else { return }
+        if !again.thrownAway.isEmpty {
+            // Before their files go: a queue that names one that is gone is worse than a file nobody needs.
+            syncQueueStore.save(again.entries, profileID: profileID)
+            again.thrownAway.forEach { syncQueueStore.removeStagedFile(for: $0, profileID: profileID) }
+            refreshSyncQueueCounts()
+            devicePages.songsMadeAnew[profileID] = (syncQueueSummaries[profileID],
+                                                    DeviceSongsMadeAnew(count: again.thrownAway.count, kept: again.kept))
+        }
+        let converts = prefs.savedExternalDeviceProfiles.first { $0.id == profileID }?.transferSettings.mode != .copyOriginals
+        showOLEDNotice(DeviceSyncQueuePlanner.madeAnewNotice(count: again.thrownAway.count, kept: again.kept, converts: converts),
+                       seconds: 4)
     }
 
     /// True when any of these queued tracks carries staged (baked) bytes —
@@ -240,6 +273,7 @@ extension LibraryViewModel {
                 guard let modified = bakedIDs[current[i].id] else { continue }
                 current[i].isStaged = true
                 current[i].sourceModifiedAt = modified
+                current[i].madeWith = preset.recipe
             }
             let baked = bakedIDs.count
             syncQueueStore.save(current, profileID: profileID)
@@ -263,26 +297,36 @@ extension LibraryViewModel {
 
     // MARK: - Sync (device mounted)
 
-    /// Manual SYNC: write the queue onto the mounted device, through the same
-    /// review as a send to it. The device is the truth now: the queue is
-    /// compared with its catalog (scanned first when there is none), answers
-    /// stored when queuing are used while their album still differs, and the
-    /// sheet asks only about albums that differ and carry no answer. Cancel
-    /// it and nothing happens. Then every copy runs (a current bake copied, a
-    /// stale or missing one and an unbaked entry converted on the way, a
-    /// copy-mode entry copied), each through a hidden partial renamed into
-    /// place, then the deletions of the albums whose copies all landed, the
-    /// covers, and the catalog patch. An entry leaves the queue, staged bytes
-    /// and all, once its file lands or the review finds it needs none
-    /// (already there, left alone); failures stay queued, so SYNC is
-    /// restartable.
+    /// Manual SYNC, in this order:
+    ///
+    /// 1. The plays, when the owner turned that on. Before anything else: a
+    ///    play is matched by what the device holds now, and a smart crate
+    ///    ticked for the device may be about plays.
+    /// 2. What the ticks ask for (`lookAtDevice`).
+    /// 3. The queue and what the ticks add, through the same review as a
+    ///    send: answers stored when queuing are used while their album still
+    ///    differs, and the sheet asks only about albums that differ and carry
+    ///    no answer. Cancel it and nothing is written.
+    /// 4. The removal window, whenever a file would go. Cancel writes nothing.
+    /// 5. A note, on the Mac, of what is about to be copied for the ticks;
+    ///    then the copies, then the deletions of a Replace whose copies all landed,
+    ///    the covers and the catalog; then the removals. The removals go first
+    ///    only when the copies would not fit otherwise.
+    /// 6. The session's end (pictures, playlists), and the note of what the
+    ///    ticks cover now.
+    ///
+    /// Each copy goes through a hidden partial renamed into place, and an
+    /// entry leaves the queue, staged bytes and all, once its file lands or
+    /// the review finds it needs none. What fails or was cancelled stays
+    /// queued, or is worked out again from the ticks, so SYNC is restartable.
     @MainActor
-    func syncQueuedTransfers(profileID: UUID) {
+    func syncDevice(profileID: UUID) {
         guard let host = presentationHostViewController else { return }
         guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Sync") }
         guard var profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
-        let entries = syncQueueStore.load(profileID: profileID)
-        guard !entries.isEmpty else { return }
+        let queued = syncQueueStore.load(profileID: profileID)
+        guard !queued.isEmpty || !profile.podBoxPreferences.keepRules.isEmpty
+                || profile.podBoxPreferences.importsPlaysOnSync else { return }
         guard mountedDevices.contains(where: { deviceProfile(for: $0)?.id == profileID }) else {
             appAlert = .info(
                 title: "Device not connected",
@@ -297,34 +341,74 @@ extension LibraryViewModel {
             guard let mountedRoot = await resolveMountedRoot(for: &profile, presentingFrom: host) else { return }
             // The catalog reviewed and patched must be the volume written to.
             guard let device = mountedDevice(for: profile, at: mountedRoot) else { return }
-            guard let catalog = await currentDeviceCatalog(for: device) else {
-                appAlert = .error(
-                    title: "Couldn't read \(profile.name)",
-                    message: "CrateDigger could not see what is already on the device, so nothing was synced. Check that it is still connected and press SYNC again."
-                )
+            // Stays nil for a sync called off before it wrote: the one before
+            // it is still the last.
+            var ended: DeviceLastSeen.SyncEnd?
+            defer { if let ended { noteSyncEnd(ended, of: device) } }
+            func couldNotRead() -> AppAlert {
+                .error(title: "Couldn't read \(profile.name)",
+                       message: "CrateDigger could not see what is already on the device, so nothing was synced. Check that it is still connected and press SYNC again.")
+            }
+            guard var catalog = await currentDeviceCatalog(for: device) else {
+                ended = .failed
+                appAlert = couldNotRead()
                 return
             }
-            guard let (plan, review, answers) = await reviewedDevicePlan(
-                tracks: entries.map(\.track),
-                profile: profile,
-                mountedRoot: mountedRoot,
-                catalog: catalog,
-                presentingFrom: host,
-                alreadyDecided: DeviceSyncQueuePlanner.storedDecisions(for: entries)
-            ) else { return }
+
+            let plays = await bringPlaysBackOnSync(device: device, profile: profile, catalog: catalog)
+            /// Ends a SYNC that wrote nothing to the device. The plays are in
+            /// the library by now, so it says so.
+            @MainActor func stop(_ title: String, _ message: String) {
+                appAlert = .error(title: title, message: ([message] + [plays].compactMap { $0 }).joined(separator: " "))
+            }
+
+            // The library the ticks are read against is today's.
+            let hasTicks = !profile.podBoxPreferences.keepRules.isEmpty
+            if hasTicks { refreshCrateCounts() }
+            var look = await lookAtDevice(device, profile: profile, catalog: catalog)
+            if look.canBeReadAgain {
+                // Its files changed behind the catalog's back. Copying what
+                // the old one lacks would put a second copy beside some.
+                invalidateDeviceCatalog(for: device)
+                guard let fresh = await currentDeviceCatalog(for: device) else {
+                    ended = .failed
+                    appAlert = couldNotRead()
+                    return
+                }
+                catalog = fresh
+                look = await lookAtDevice(device, profile: profile, catalog: catalog)
+            }
+            let entries = queued + (look.plan.toAdd + look.plan.toCompare).map(Self.entry(forTicked:))
+
+            var plan = DeviceTransferFilePlan(copies: [], deletionsByAlbum: [:], coverFolders: [:], skippedPresent: 0,
+                                              leftAlone: 0, replacedAlbums: 0, keptBothAlbums: 0, gapAlbums: 0)
+            var review = DeviceTransferReview(albums: [])
+            var answers: [DeviceAlbumIdentity: DeviceAlbumDecision] = [:]
+            if !entries.isEmpty {
+                guard let reviewed = await reviewedDevicePlan(
+                    tracks: entries.map(\.track),
+                    profile: profile,
+                    mountedRoot: mountedRoot,
+                    catalog: catalog,
+                    presentingFrom: host,
+                    alreadyDecided: DeviceSyncQueuePlanner.storedDecisions(for: queued)
+                ) else {
+                    if plays != nil, appAlert == nil { stop("Sync cancelled", "Nothing was written to \(profile.name).") }
+                    return
+                }
+                (plan, review, answers) = reviewed
+            }
 
             // The plan covers the queue as it was when SYNC was pressed. If
             // an entry left it since (cleared, removed), writing it anyway
             // would be wrong, and dropping its copy alone could let a Replace
             // delete old files nothing replaced.
-            let live = Set(syncQueueStore.load(profileID: profileID).map(\.id))
-            guard entries.allSatisfy({ live.contains($0.id) }) else {
-                appAlert = .info(
-                    title: "The queue changed",
-                    message: "Tracks left the queue for \(profile.name) while SYNC was getting ready, so nothing was written. Press SYNC again."
-                )
-                return
+            @MainActor func queueHolds(_ entries: [DeviceSyncQueueEntry]) -> Bool {
+                let live = Set(syncQueueStore.load(profileID: profileID).map(\.id))
+                return entries.allSatisfy { live.contains($0.id) }
             }
+            let queueChanged = "Tracks left the queue for \(profile.name) while SYNC was getting ready, so nothing was written. Press SYNC again."
+            guard queueHolds(queued) else { return stop("The queue changed", queueChanged) }
 
             let entryBySource = Dictionary(
                 entries.map { ($0.track.track.fileURL.path, $0) },
@@ -333,88 +417,173 @@ extension LibraryViewModel {
             let written = Set(plan.copies.map(\.source.track.fileURL.path))
             let unplanned = Set(plan.unplanned.map(\.track.fileURL.path))
             // Already there, or left alone: these leave the queue unwritten.
-            let settled = entries.filter {
+            let settled = queued.filter {
                 !written.contains($0.track.track.fileURL.path) && !unplanned.contains($0.track.track.fileURL.path)
             }
+            let notes = DeviceKeepText.notes(look.plan, deviceName: profile.name)
 
-            guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty else {
+            guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty
+                    || !look.plan.toRemove.isEmpty else {
                 // Nothing to write is a finished sync: its answers stand.
-                rememberDeviceAnswers(answers, of: review, profileID: profileID)
+                ended = .nothingToDo
+                rememberDeviceAnswers(answers, of: review, sentByHand: queued.map(\.track), profileID: profileID)
                 dropSettledEntries(settled, profileID: profileID)
                 let closing = await finishSessionWithNothingSent(device: device, profile: profile)
+                let unnoted = await noteWhatTicksCover(device: device, profile: profile)
+                let base = queued.isEmpty
+                    ? "No songs had to be copied to \(profile.name) or removed from it."
+                    : "\(profile.name) needs nothing from the queue: "
+                        + DeviceTransferSummary.statusLine(for: plan, outcome: .init())
+                        + ". Those tracks have left the queue."
                 appAlert = .info(
-                    title: "Nothing to sync",
-                    message: Self.nothingWrittenMessage(
-                        "\(profile.name) needs nothing from the queue: "
-                            + DeviceTransferSummary.statusLine(for: plan, outcome: .init())
-                            + ". Those tracks have left the queue.",
-                        closing: closing)
+                    title: "No songs to sync",
+                    message: Self.nothingWrittenMessage(base, closing: [plays].compactMap { $0 } + notes + closing
+                                                            + [unnoted].compactMap { $0 })
                 )
                 return
             }
 
             // Where each copy's bytes come from, decided once: it sizes the
             // free-space check and tells the loop what to do.
-            let preset = profile.transferSettings.conversionPreset
+            let settings = profile.transferSettings
             let store = syncQueueStore
+            let reviewedPlan = plan
             let sources = await Task.detached(priority: .userInitiated) {
-                Self.syncSources(for: plan, entryBySource: entryBySource, store: store,
-                                 profileID: profileID, converts: preset != nil)
+                Self.syncSources(for: reviewedPlan, entryBySource: entryBySource, store: store,
+                                 profileID: profileID, settings: settings)
             }.value
+            plan = sources.plan
 
             // Found out without writing to the device.
             if let problem = deviceWritabilityProblem(mountedRoot, deviceName: profile.name) {
+                ended = .failed
                 appAlert = problem
                 return
             }
-            // Only what will be written counts: a bake's own size, else the
-            // source's. What a Replace frees is not credited, so the check
-            // stays conservative.
-            let free = mountedRoot.volumeFreeBytes ?? .max
-            guard sources.bytesNeeded < free else {
-                appAlert = .error(
-                    title: "Not enough space on \(profile.name)",
-                    message: String(
-                        format: "This sync needs ~%.1f GB but the device has %.1f GB available.",
-                        Double(sources.bytesNeeded) / 1e9, Double(free) / 1e9
-                    )
-                )
+            // What a Replace frees is not credited, so the check stays
+            // conservative; what the removals free is, as they can go first.
+            @MainActor func order(removing bytes: Int64) -> DeviceKeepSummary.Order {
+                DeviceKeepSummary.order(bytesToAdd: sources.bytesNeeded, bytesToRemove: bytes,
+                                        freeBytes: mountedRoot.volumeFreeBytes)
+            }
+            let noSpace = "Not enough space on \(profile.name)"
+            var syncOrder = order(removing: look.summary.bytesToRemove)
+            if case .doesNotFit(let short) = syncOrder {
+                ended = .failed
+                return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: false,
+                                                                hasTicks: hasTicks))
+            }
+
+            // Every time, with the whole list. No answer but this window's
+            // own button removes a file.
+            var confirmed: [DeviceKeepRemoval] = []
+            var declined: String?
+            if !look.plan.toRemove.isEmpty {
+                switch await confirmRemovals(look.summary, heldBack: look.plan.heldBack, profile: profile) {
+                case .cancel:
+                    if plays != nil, appAlert == nil { stop("Sync cancelled", "Nothing was written to \(profile.name).") }
+                    return
+                case .syncWithoutRemoving:
+                    declined = DeviceKeepText.leftThere(look.plan.toRemove.count, deviceName: profile.name)
+                    syncOrder = order(removing: 0)
+                    if case .doesNotFit(let short) = syncOrder {
+                        ended = .failed
+                        return stop(noSpace, DeviceKeepText.doesNotFit(short: short, deviceName: profile.name, canRemove: true,
+                                                                        hasTicks: hasTicks))
+                    }
+                case .removeAndSync:
+                    confirmed = look.plan.toRemove
+                }
+            }
+
+            let musicFolder = ExternalDeviceTransferPlanner().destinationRoot(for: profile, mountedAt: mountedRoot)
+            guard let door = await makeTransferDoor(for: profile, device: device, musicFolder: musicFolder) else {
+                ended = .failed
                 return
             }
-            let musicFolder = ExternalDeviceTransferPlanner().destinationRoot(for: profile, mountedAt: mountedRoot)
-            guard let door = await makeTransferDoor(for: profile, device: device, musicFolder: musicFolder) else { return }
-            // The scan, the sheet and the door can take a while; another job
-            // may have started meanwhile. Checked after the last await and
-            // set with no suspension between, so two writers can never both
-            // pass it.
+            // The scan, the sheets and the door can take a while: the queue
+            // may have changed and another job may have started. Checked after
+            // the last await and set with no suspension between, so two
+            // writers can never both pass it.
+            guard queueHolds(queued) else { return stop("The queue changed", queueChanged) }
             guard !isDeviceBusy else {
-                appAlert = .error(
-                    title: "Another transfer is running",
-                    message: "Nothing was synced to \(profile.name). Press SYNC again once it finishes."
-                )
-                return
+                return stop("Another transfer is running",
+                            "Nothing was synced to \(profile.name). Press SYNC again once it finishes.")
             }
             // Busy from here until the catalog is patched: the copies'
             // progress ends before the deletions, covers and patch do.
             isDeviceTransferRunning = true
-            defer { isDeviceTransferRunning = false }
-            rememberDeviceAnswers(answers, of: review, profileID: profileID)
+            let cancellation = DeviceSyncCancellation()
+            deviceSyncCancellation = cancellation
+            defer {
+                deviceSyncCancellation = nil
+                isDeviceTransferRunning = false
+            }
+            rememberDeviceAnswers(answers, of: review, sentByHand: queued.map(\.track), profileID: profileID)
 
-            // SYNC reads as running from here until the catalog is patched,
-            // deletions and covers included: that is what keeps ⌘. and the
-            // Patch Bay's Cancel off it (it has no cancel) and its busy job
+            // SYNC reads as running from here until the session is over,
+            // deletions and covers included: that is what keeps its busy job
             // from reading as abandoned.
-            let total = plan.copies.count
+            let copyCount = plan.copies.count
+            let total = copyCount + confirmed.count
+            let removesFirst = syncOrder == .removalsFirst
+            let profileName = profile.name
+            let queuedPaths = Set(queued.map { ListeningStore.key(for: $0.track.track.fileURL) })
+            // Not what the owner queued, nor what replaces a copy of theirs.
+            let forTicks = plan.copies.filter {
+                let path = ListeningStore.key(for: $0.source.track.fileURL)
+                return !queuedPaths.contains(path) && !look.plan.sentByHand.contains(path)
+            }
+            /// Where on the device each of those lands, by its destination.
+            let tickedKeys = await Task.detached(priority: .userInitiated) {
+                Dictionary(forTicks.compactMap { copy in
+                    door.relativePath(of: copy.destinationURL)
+                        .map { (copy.destinationURL, DeviceWritePolicy.key(forRelativePath: $0)) }
+                }, uniquingKeysWith: { first, _ in first })
+            }.value
+            let isQueueOnly = confirmed.isEmpty
+                && (plan.copies.map(\.source) + plan.unplanned).allSatisfy {
+                    queuedPaths.contains(ListeningStore.key(for: $0.track.fileURL))
+                }
             oledView = .devices
             deviceSyncProgress = DeviceSyncProgressSnapshot(
-                profileName: profile.name,
-                currentRelativePath: plan.copies.first.map { Self.devicePath($0.destinationURL, under: mountedRoot) },
-                completed: 0, total: total, failed: 0, isRunning: true
+                profileName: profileName,
+                currentRelativePath: removesFirst ? confirmed.first?.relativePath
+                    : plan.copies.first.map { Self.devicePath($0.destinationURL, under: mountedRoot) },
+                completed: 0, total: total, failed: 0, isRunning: true,
+                isRemoving: !confirmed.isEmpty && (removesFirst || copyCount == 0),
+                isQueueOnly: isQueueOnly
             )
             let busyJob = beginBusyJob(.transfer, on: .devices)
+            /// A late hop must not revive a finished sync.
+            @MainActor func showProgress(_ change: (inout DeviceSyncProgressSnapshot) -> Void) {
+                guard var progress = deviceSyncProgress, progress.isRunning else { return }
+                change(&progress)
+                deviceSyncProgress = progress
+            }
+            @MainActor func runRemovals(after done: Int) async -> DeviceRemovalResult {
+                await removeUnticked(confirmed, device: device, profileID: profileID, door: door,
+                                     cancellation: cancellation) { removed in
+                    showProgress {
+                        $0.isRemoving = true
+                        $0.completed = done + removed
+                        $0.currentRelativePath = confirmed.indices.contains(removed) ? confirmed[removed].relativePath : nil
+                    }
+                }
+            }
+
+            await noteWhatSyncCopies(
+                Dictionary(forTicks.compactMap { copy in
+                    tickedKeys[copy.destinationURL].map { ($0, ListeningStore.key(for: copy.source.track.fileURL)) }
+                }, uniquingKeysWith: { first, _ in first }),
+                arrived: look.plan.arrived, sentIn: door.sessionID, device: device, profile: profile)
+
+            var removals = DeviceRemovalResult()
+            if removesFirst { removals = await runRemovals(after: 0) }
+            let removedBefore = removesFirst ? confirmed.count : 0
 
             // What gets converted needs its artwork bytes back first: the
-            // queue stores art by hash.
+            // queue and the library store art by hash.
             var metadataByPath: [String: ConversionMetadata] = [:]
             let converting = plan.copies.filter { sources.bySource[$0.source.track.fileURL.path] == .convert }
             if !converting.isEmpty {
@@ -435,7 +604,7 @@ extension LibraryViewModel {
                 }
             }
 
-            let profileName = profile.name
+            let preset = settings.conversionPreset
             let job = QueuedSyncJob(
                 plan: plan,
                 entryBySource: entryBySource,
@@ -447,26 +616,25 @@ extension LibraryViewModel {
                 preset: preset,
                 ffmpegURL: customFFmpegExecutableURL(),
                 metadataByPath: metadataByPath,
-                door: door
+                door: door,
+                cancellation: cancellation
             )
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.runQueuedSync(job) { completed, failed in
-                    let next = completed < total
-                        ? Self.devicePath(plan.copies[completed].destinationURL, under: mountedRoot) : nil
+                    let next = completed < copyCount
+                        ? Self.devicePath(job.plan.copies[completed].destinationURL, under: mountedRoot) : nil
                     Task { @MainActor in
-                        // A late hop must not revive a finished sync.
-                        guard self.deviceSyncProgress?.isRunning == true else { return }
-                        self.deviceSyncProgress = DeviceSyncProgressSnapshot(
-                            profileName: profileName,
-                            currentRelativePath: next,
-                            completed: completed, total: total, failed: failed,
-                            isRunning: true
-                        )
+                        showProgress {
+                            // Late: the removals have started.
+                            guard !$0.isRemoving || removesFirst else { return }
+                            $0.isRemoving = false
+                            $0.completed = removedBefore + completed
+                            $0.failed = failed
+                            $0.currentRelativePath = next
+                        }
                     }
                 }
             }.value
-
-            let failed = DeviceTransferSummary.failedCount(for: plan, outcome: outcome)
 
             // A cover only where something actually landed, and never over
             // one a Gaps fill found there.
@@ -482,49 +650,84 @@ extension LibraryViewModel {
                     DeviceCatalogStore.writtenTrack(
                         source: $0.source,
                         destination: $0.destinationURL,
-                        preset: preset?.asWritten,
+                        preset: DeviceCatalogStore.preset(of: $0.destinationURL, from: $0.source.track.fileURL, settings: settings),
                         writesFolderCoverArt: profile.usesFolderCoverArt
                     )
                 },
                 removingPaths: outcome.removedPaths
             )
+            if !removesFirst { removals = await runRemovals(after: copyCount) }
+
             // Once, after the queue has drained.
             let nextSteps = await finishDeviceSession(
                 device: device, profile: profile,
-                written: outcome.written.map(\.destinationURL), deleted: outcome.deleted,
-                changes: outcome.changes(coversWritten: covers)
+                written: outcome.written.map(\.destinationURL),
+                deleted: outcome.deleted + removals.outcome.removed.map { mountedRoot.appendingPathComponent($0.relativePath) },
+                changes: outcome.changes(coversWritten: covers).union(removals.outcome.changes)
             )
+            let copied = Set(outcome.written.compactMap { tickedKeys[$0.destinationURL] })
+            let unnoted = await noteWhatTicksCover(device: device, profile: profile, copied: copied)
+
             // The busy job spans the covers, the patch and the cleanup too.
-            endBusyJob(busyJob, .sync(failed: failed, total: total))
+            let wasCancelled = outcome.wasCancelled || removals.outcome.wasCancelled
+            let failed = DeviceTransferSummary.failedCount(for: plan, outcome: outcome)
+                - DeviceTransferSummary.notSentCount(outcome) + removals.outcome.failed.count
+            endBusyJob(busyJob, .sync(wasCancelled: wasCancelled, failed: failed, total: total))
+            let done = outcome.written.count + removals.outcome.removed.count
+            ended = .init(wasCancelled: wasCancelled, failed: failed, added: outcome.written.count,
+                          removed: removals.outcome.removed.count)
+            // Confirmed, and kept after all by the last look.
+            let notRemoved = confirmed.count - removals.outcome.removed.count
+                - removals.outcome.alreadyGone.count - removals.outcome.failed.count
             deviceSyncProgress = DeviceSyncProgressSnapshot(
                 profileName: profileName, currentRelativePath: nil,
-                completed: total, total: total, failed: failed, isRunning: false
+                completed: wasCancelled ? done : total - notRemoved, total: total, failed: failed, isRunning: false,
+                wasCancelled: wasCancelled, isQueueOnly: isQueueOnly
             )
             refreshSyncQueueCounts()
 
             let title: String
             let tone: StatusTone
-            if failed == 0 {
+            if wasCancelled {
+                title = "Sync stopped"
+                tone = .warning
+            } else if failed == 0 {
                 title = "Synced to \(profileName)"
                 tone = .success
-            } else if outcome.written.isEmpty {
+            } else if done == 0 {
                 title = "Sync failed"
                 tone = .error
             } else {
                 title = "Sync finished with errors"
                 tone = .warning
             }
+            let hasCopies = !entries.isEmpty
+            let lines = outcome.lines + DeviceKeepText.details(removals.outcome)
+            let stopped = wasCancelled ? "Press SYNC again to do the rest." : nil
             presentSummary(
                 report: deviceReport(ConversionReport(
                     title: title,
-                    statusLine: DeviceTransferSummary.statusLine(for: plan, outcome: outcome),
-                    details: outcome.lines.joined(separator: "\n"),
+                    statusLine: DeviceKeepText.result(
+                        copies: hasCopies ? DeviceTransferSummary.statusLine(for: plan, outcome: outcome) : nil,
+                        removals: removals.outcome),
+                    details: lines.joined(separator: "\n"),
                     tone: tone,
-                    showsDetailsButton: !outcome.lines.isEmpty
-                ), nextSteps: nextSteps, device: device),
+                    showsDetailsButton: !lines.isEmpty
+                ), nextSteps: [stopped, plays, declined].compactMap { $0 } + notes
+                    + removals.notes.filter { !notes.contains($0) } + [unnoted].compactMap { $0 } + nextSteps,
+                                     device: device),
                 presentingFrom: host
             )
         }
+    }
+
+    /// A ticked track as the sync loop takes it. It is never saved to the
+    /// queue: a copy that fails is worked out again from the ticks. The path
+    /// only has to be its own, as nothing is staged for it.
+    nonisolated private static func entry(forTicked track: LoadedTrack) -> DeviceSyncQueueEntry {
+        let id = UUID()
+        return DeviceSyncQueueEntry(id: id, track: track, destinationRelativePath: "ticked/\(id.uuidString)",
+                                    isStaged: false, sourceModifiedAt: .distantPast)
     }
 
     /// Entries the review settled without writing (already there, left
@@ -545,20 +748,19 @@ extension LibraryViewModel {
 
     /// `url` relative to the device root, for progress and detail lines.
     nonisolated private static func devicePath(_ url: URL, under root: URL) -> String {
-        let prefix = root.standardizedFileURL.path + "/"
-        let path = url.standardizedFileURL.path
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+        DeviceMusicListing.relativePath(of: url, under: root) ?? url.path
     }
 
     /// Each copy's source (`DeviceSyncQueuePlanner.source`), by source path,
-    /// and the bytes they will write. Stats local files, so off the main actor.
+    /// the plan with the names they land under (`landingAsConverted`), and the
+    /// bytes they will write. Looks at files, so off the main actor.
     nonisolated private static func syncSources(
         for plan: DeviceTransferFilePlan,
         entryBySource: [String: DeviceSyncQueueEntry],
         store: DeviceSyncQueueStore,
         profileID: UUID,
-        converts: Bool
-    ) -> (bySource: [String: DeviceSyncQueuePlanner.SyncSource], bytesNeeded: Int64) {
+        settings: ExternalDeviceTransferSettings
+    ) -> (plan: DeviceTransferFilePlan, bySource: [String: DeviceSyncQueuePlanner.SyncSource], bytesNeeded: Int64) {
         let fm = FileManager.default
         func size(_ url: URL) -> Int64 {
             ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
@@ -573,18 +775,25 @@ extension LibraryViewModel {
                 for: entry,
                 stagedURL: staged,
                 destination: copy.destinationURL,
-                converts: converts,
+                converts: settings.conversionPreset != nil,
                 stagedFileExists: fm.fileExists(atPath: staged.path),
                 sourceModifiedAt: fm.fileExists(atPath: path) ? modificationDate(of: entry.track.track.fileURL) : nil
             )
             bySource[path] = source
             switch source {
-            case .staged: bytes += size(staged)
-            case .convert, .copy: bytes += size(entry.track.track.fileURL)
+            case .staged, .convertedEarlier: bytes += size(staged)
+            case .copy: bytes += size(entry.track.track.fileURL)
+            case .convert:
+                bytes += DeviceKeepSummary.estimatedBytes(entry.track, sourceBytes: size(entry.track.track.fileURL),
+                                                          settings: settings)
             case .unavailable: break
             }
         }
-        return (bySource, bytes)
+        let landing = DeviceSyncQueuePlanner.landingAsConverted(
+            plan, sources: bySource,
+            bakedExtension: { entryBySource[$0.track.fileURL.path].map { store.stagedFileURL(for: $0, profileID: profileID).pathExtension } },
+            fileExists: { fm.fileExists(atPath: $0.path) })
+        return (landing.plan, landing.sources, bytes)
     }
 
     /// Everything the sync loop needs, gathered on the main actor.
@@ -603,6 +812,8 @@ extension LibraryViewModel {
         let metadataByPath: [String: ConversionMetadata]
         /// Every write of this SYNC goes through it.
         let door: DeviceTransferDoor
+        /// Read between copies.
+        let cancellation: DeviceSyncCancellation
     }
 
     /// The sync loop: each copy put on the device through the write door
@@ -681,6 +892,12 @@ extension LibraryViewModel {
         for (index, copy) in job.plan.copies.enumerated() {
             let sourcePath = copy.source.track.fileURL.path
             let name = devicePath(copy.destinationURL, under: job.mountedRoot)
+            if job.cancellation.isCancelled {
+                outcome.wasCancelled = true
+                outcome.failed.append(.init(copy: copy, reason: DeviceTransferExecutor.cancelledReason))
+                outcome.lines.append("[cancelled] \(name)")
+                continue
+            }
             do {
                 if let reason = refusedAlbums[copy.album] { throw syncError(reason) }
                 guard let entry = job.entryBySource[sourcePath],
@@ -711,6 +928,8 @@ extension LibraryViewModel {
                         return output
                     case .unavailable(let reason):
                         throw syncError(reason)   // thrown above already
+                    case .convertedEarlier:
+                        throw syncError("Its converted file has no name to go by")   // it got one, or a reason
                     }
                 }
                 outcome.written.append(copy)
@@ -727,7 +946,7 @@ extension LibraryViewModel {
         }
 
         // Old files go only for albums whose every copy landed.
-        executor.runDeletions(job.plan, after: &outcome)
+        executor.runDeletions(job.plan, after: &outcome, isCancelled: { job.cancellation.isCancelled })
         persistQueue()
         return outcome
     }
@@ -749,8 +968,12 @@ extension LibraryViewModel {
         set {
             objectWillChange.send()
             Self.syncingQueue = newValue
+            NotificationCenter.default.post(name: Self.syncingDeviceChangedNotification, object: nil)
         }
     }
+
+    /// Posted when a SYNC starts or ends, for the device pages.
+    static let syncingDeviceChangedNotification = Notification.Name("CrateDiggerSyncingDeviceChanged")
 
     /// PENDING badge test. Queue membership is a property of the file, not of
     /// where you happen to be browsing — a track waiting for the iPod reads as
@@ -790,16 +1013,7 @@ extension LibraryViewModel {
 
     /// The device whose contents you're looking at, mounted or not.
     var browsedDeviceProfile: ExternalDeviceProfile? {
-        switch currentSource {
-        case .offlineDevice(let profileID):
-            return prefs.savedExternalDeviceProfiles.first { $0.id == profileID }
-        case .device(let volumePath):
-            return mountedDevices
-                .first { $0.volumeURL.path == volumePath }
-                .flatMap { deviceProfile(for: $0) }
-        default:
-            return nil
-        }
+        browsedDeviceID.flatMap { id in prefs.savedExternalDeviceProfiles.first { $0.id == id } }
     }
 
     /// Devices with something waiting, fullest queue first.

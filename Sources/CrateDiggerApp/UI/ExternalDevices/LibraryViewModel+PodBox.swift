@@ -8,28 +8,29 @@ import Foundation
 /// `DeviceWritePolicy`, `DeviceSessionGate`); this keeps the results and
 /// hands them to the views.
 extension LibraryViewModel {
-    /// Posted whenever `deviceFirmware` changes, for Preferences ▸ Devices,
-    /// which is not a view of the model.
-    static let deviceFirmwareChangedNotification = Notification.Name("CrateDiggerDeviceFirmwareChanged")
-
     // MARK: - Busy
 
     /// One truth for "a device is being written": a send or convert run
     /// (through its catalog patch and session finish, artist pictures
-    /// included), SYNC, Clean Up Mac Files, FIX ART, and artist pictures
-    /// written or removed on their own. Every device writer checks it before
-    /// it starts, and both Eject paths do. A new device writer (playlists)
-    /// sets its own flag and joins it here.
-    var isDeviceBusy: Bool {
+    /// and playlists included), SYNC, Clear Mac Leftovers, FIX ART, and
+    /// artist pictures or playlists written or removed on their own; also a
+    /// play log or playlist being read, so nothing ejects it half way; and a
+    /// firmware being installed, or an iPod that has not answered since. Every
+    /// device writer checks it before it starts, and both Eject paths do.
+    var isDeviceBusy: Bool { isDeviceInUse || iPodHeldByFirmware != nil }
+
+    /// Without the hold of the firmware installer, for the two that wait for
+    /// the iPod's answer themselves: its next run, and Eject.
+    var isDeviceInUse: Bool {
         isConversionRunning || deviceSyncProgress?.isRunning == true || isCleaningDeviceFiles || isFixingDeviceArt
-            || isWritingArtistPictures
+            || isWritingDeviceExtras || isReadingDevice
     }
 
     /// The alert a refused start shows.
     @MainActor
     func showDeviceBusyAlert(_ action: String) {
         appAlert = .info(title: "A device is busy",
-                         message: "\(action) once the current transfer, sync, cleanup or FIX ART has finished.")
+                         message: "\(action) once the job running on the device has finished.")
     }
 
     // MARK: - Firmware
@@ -37,20 +38,26 @@ extension LibraryViewModel {
     /// Probes every mounted device off the main actor and keeps what each
     /// one's `.rockbox` folder says, dropping entries for devices that went.
     /// The probe opens files for reading only and holds no handle past its
-    /// return; nothing is written and nothing is saved.
+    /// return; nothing is written and nothing is saved. A run of the firmware
+    /// installer has the iPod to itself, and calls this when it is over.
     @MainActor
     func refreshDeviceFirmware() {
+        guard iPodHeldByFirmware == nil else { return }
         let devices = mountedDevices
         let mountedIDs = Set(devices.map(\.id))
         let kept = deviceFirmware.filter { mountedIDs.contains($0.key) }
         if kept.count != deviceFirmware.count { deviceFirmware = kept }
-        guard !devices.isEmpty else { return }
+        guard !devices.isEmpty else {
+            refreshFirmware()
+            refreshDeviceKeep(readingDevices: true)
+            return refreshDevicePlays()
+        }
         let probed = devices.filter { device in
             DeviceSessionGate.allows(.probe, trigger: .mount,
                                      matchedByUUID: deviceProfile(for: device).map { isMatchedByUUID(device, $0) } ?? false)
         }
         Task { @MainActor in
-            let found = await Task.detached(priority: .utility) {
+            let found = await quietDeviceRead {
                 () -> (firmware: [MountedDevice.ID: DeviceFirmware], stamps: [MountedDevice.ID: Date]) in
                 var result: [MountedDevice.ID: DeviceFirmware] = [:]
                 var stamps: [MountedDevice.ID: Date] = [:]
@@ -60,7 +67,8 @@ extension LibraryViewModel {
                     stamps[device.id] = ArtistPictureSession.artCacheStampModified(volumeRoot: device.volumeURL)
                 }
                 return (result, stamps)
-            }.value
+            }
+            guard iPodHeldByFirmware == nil else { return }
             // Only devices still mounted now: one may have gone during the probe.
             let stillMounted = Set(mountedDevices.map(\.id))
             var next = deviceFirmware.filter { stillMounted.contains($0.key) }
@@ -68,7 +76,10 @@ extension LibraryViewModel {
                 next[device.id] = found.firmware[device.id]
             }
             if next != deviceFirmware { deviceFirmware = next }
+            refreshFirmware()
             refreshArtCacheReminders(stamps: found.stamps)
+            refreshDevicePlays()
+            refreshDeviceKeep(readingDevices: true)
             let notes = deviceNotes.filter { stillMounted.contains($0.key) }
             if notes.count != deviceNotes.count { deviceNotes = notes }
             for device in probed where stillMounted.contains(device.id) { refreshDeviceNotes(for: device) }
@@ -80,10 +91,13 @@ extension LibraryViewModel {
     }
 
     /// What may be offered for `device`: from its probe and its file system
-    /// (`statfs`'s type name, "msdos", "exfat", "apfs").
+    /// (`statfs`'s type name, "msdos", "exfat", "apfs"), which comes from the
+    /// system's list: this is called while views are drawn, and an iPod that
+    /// hangs would stop the app.
     func capabilities(for device: MountedDevice) -> DeviceCapabilities {
         DeviceCapabilities(firmware: firmware(for: device),
-                           fileSystem: AppleDoubleSweeper.systemFileSystemType(device.volumeURL))
+                           fileSystem: MountedFirmwareVolume.fileSystemType(at: device.volumeURL)
+                               ?? AppleDoubleSweeper.systemFileSystemType(device.volumeURL))
     }
 
     /// The mounted device a saved profile belongs to right now, if any.
@@ -115,11 +129,8 @@ extension LibraryViewModel {
         return [rootOnVolume, subpath].filter { !$0.isEmpty }.joined(separator: "/")
     }
 
-    /// True only when both the profile and the volume carry a UUID and they
-    /// agree: a profile matched by name or mount path could be another iPod.
     func isMatchedByUUID(_ device: MountedDevice, _ profile: ExternalDeviceProfile) -> Bool {
-        guard let deviceUUID = device.volumeUUID, let profileUUID = profile.volumeUUID else { return false }
-        return deviceUUID == profileUUID
+        profile.isMatchedByUUID(device)
     }
 
     // MARK: - The write door
@@ -142,8 +153,8 @@ extension LibraryViewModel {
             return nil
         }
         guard let subpath = DeviceWritePolicy.relativePath(of: musicFolder, under: device.volumeURL) else {
-            appAlert = .error(title: "Nothing was sent to \(profile.name)",
-                              message: "Its music folder is not on \(device.name). Open Preferences > Devices and choose the device again.")
+            askWhereItIs(profile, "Nothing was sent to \(profile.name)",
+                         because: "Its music folder is not on \(name(of: device)).")
             return nil
         }
         let policy = DeviceWritePolicy(musicSubpath: subpath,
@@ -183,9 +194,10 @@ extension LibraryViewModel {
     /// On FAT and exFAT, removes the proven macOS `._` twins in the folders
     /// the session wrote or deleted in (through the executor: re-proven at
     /// the moment of deletion, a copy kept on the Mac), then writes artist
-    /// pictures where the owner allows them, and returns the lines the
-    /// summary ends with: what was cleaned, the pictures, and what to do next
-    /// on the device. It never fails the transfer; a problem is one line.
+    /// pictures and the kept playlists where the owner allows them, and
+    /// returns the lines the summary ends with: what was cleaned, the
+    /// pictures, the playlists, and what to do next on the device. It never
+    /// fails the transfer; a problem is one line.
     @MainActor
     func finishDeviceSession(device: MountedDevice, profile: ExternalDeviceProfile,
                              written: [URL], deleted: [URL], changes: DeviceWriteChanges) async -> [String] {
@@ -207,7 +219,7 @@ extension LibraryViewModel {
                                               executor: executor)
         }.value
         if result.removed > 0 {
-            AppLog.conversion.notice("Removed \(result.removed) Mac metadata file(s) after the transfer to \(profile.name, privacy: .private)")
+            AppLog.conversion.notice("Removed \(result.removed) Mac leftover(s) after the transfer to \(profile.name, privacy: .private)")
         }
 
         // Artist pictures, when the owner has turned them on for this iPod
@@ -227,23 +239,31 @@ extension LibraryViewModel {
             // Switched on but held back: say why. Off says nothing.
             lines.append(reason)
         }
+        // The kept playlists, last: by now everything they name is there.
+        if await hasPlaylistWork(device: device, profile: profile) {
+            let playlists = await writeKeptPlaylists(device: device, profile: profile, pressed: false)
+            if playlists.changed { changes.insert(.playlists) }
+            lines += playlists.lines
+        }
         lines += PodBoxNextSteps.after(changes, firmware: firmware)
         noteArtCacheStep(profileID: profile.id, device: device, firmware: firmware, changes: changes)
         refreshDeviceNotes(for: device)
+        refreshDevicePlays()
         return lines
     }
 
     /// A send, convert or SYNC that found nothing to write is still a session
-    /// the owner started: the artist pictures it would have ended with go
-    /// now. Before this, re-sending albums already on the iPod stopped at
-    /// "Nothing to transfer" and an iPod with pictures switched on never got
-    /// one. Joins `isDeviceBusy` like any picture write, and says nothing
-    /// (no lines) when pictures are off or another device job is running.
+    /// the owner started: the artist pictures and playlists it would have
+    /// ended with go now. Before this, re-sending albums already on the iPod
+    /// stopped at "Nothing to transfer" and an iPod with pictures switched on
+    /// never got one. Joins `isDeviceBusy` like any such write, and says
+    /// nothing (no lines) when both are off or another device job is running.
     @MainActor
     func finishSessionWithNothingSent(device: MountedDevice, profile: ExternalDeviceProfile) async -> [String] {
-        guard profile.podBoxPreferences.artistPictures != .off, !isDeviceBusy else { return [] }
-        isWritingArtistPictures = true
-        defer { isWritingArtistPictures = false }
+        let hasPlaylists = await hasPlaylistWork(device: device, profile: profile)
+        guard profile.podBoxPreferences.artistPictures != .off || hasPlaylists, !isDeviceBusy else { return [] }
+        isWritingDeviceExtras = true
+        defer { isWritingDeviceExtras = false }
         return await finishDeviceSession(device: device, profile: profile, written: [], deleted: [], changes: [])
     }
 
@@ -261,7 +281,7 @@ extension LibraryViewModel {
         return finished
     }
 
-    // MARK: - Clean Up Mac Files
+    // MARK: - Clear Mac Leftovers
 
     /// Plan (a scan on DEVICES), confirm with the counts, remove through the
     /// executor (a transfer on DEVICES), report, offer Eject. Only ever
@@ -271,16 +291,16 @@ extension LibraryViewModel {
     @MainActor
     func cleanUpMacFiles(device: MountedDevice, scope: [URL]?, scopeNames: [String] = []) {
         guard let profile = deviceProfile(for: device) else {
-            appAlert = .error(title: "Nothing was cleaned up",
-                              message: "\(device.name) has no device profile. Add it in Preferences > Devices first.")
+            appAlert = .error(title: "Nothing was cleared",
+                              message: "\(name(of: device)) is not added yet. Press + beside DEVICES in SOURCES to add it.")
             return
         }
         guard DeviceSessionGate.allows(.sweep, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))
         else {
-            appAlert = .error(title: "Nothing was cleaned up", message: "Cleaning up \(device.name) is not allowed now.")
+            appAlert = .error(title: "Nothing was cleared", message: "Clearing \(name(of: device)) is not allowed now.")
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clear Mac leftovers") }
         isCleaningDeviceFiles = true
         let scanJob = beginBusyJob(.scan, on: .devices)
         let volume = device.volumeURL
@@ -290,25 +310,27 @@ extension LibraryViewModel {
             }.value
             endBusyJob(scanJob, .completed)
             isCleaningDeviceFiles = false
-            if let refusal = plan.refusal {
-                appAlert = .info(title: "Nothing to clean up on \(device.name)",
-                                 message: "Its file system (\(refusal)) keeps no Mac metadata files.")
+            if plan.refusal != nil {
+                appAlert = .info(title: "No Mac leftovers on \(name(of: device))",
+                                 message: "macOS leaves them only on disks in the FAT or exFAT format. This one has another.")
                 return
             }
             guard !plan.candidates.isEmpty else {
+                // Looked at, so it can go by itself after each transfer.
+                if scope == nil { devicePages.foundNoMacFiles[profile.id] = device }
                 appAlert = .info(title: DeviceCleanupSummary.nothingFound,
-                                 message: DeviceCleanupSummary.nothingFoundDetail(deviceName: device.name,
+                                 message: DeviceCleanupSummary.nothingFoundDetail(deviceName: name(of: device),
                                                                                   leftAlone: plan.leftAlone))
                 return
             }
-            let text = DeviceCleanupSummary.confirmation(plan, deviceName: device.name, folders: scopeNames)
-            appAlert = .actionable(title: text.title, message: text.message, actionTitle: "Remove") { [weak self] in
+            let text = DeviceCleanupSummary.confirmation(plan, deviceName: name(of: device), folders: scopeNames)
+            appAlert = .actionable(title: text.title, message: text.message, actionTitle: "Clear") { [weak self] in
                 self?.removeMacFiles(plan, device: device, profile: profile)
             }
         }
     }
 
-    /// Clean Up Mac Files in This Folder: exactly the folders the selected
+    /// Clear Mac Leftovers in This Folder: exactly the folders the selected
     /// tracks are in and the disc folders directly in them
     /// (`AppleDoubleSweeper.cleanupFolders`), never an ancestor.
     @MainActor
@@ -332,7 +354,7 @@ extension LibraryViewModel {
     private func removeMacFiles(_ plan: AppleDoubleSweepPlan, device: MountedDevice, profile: ExternalDeviceProfile) {
         // Its own busy state, not isDeviceTransferRunning: the Patch Bay's
         // Cancel key has nothing to stop here.
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clear Mac leftovers") }
         isCleaningDeviceFiles = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
@@ -354,12 +376,12 @@ extension LibraryViewModel {
             let refused = outcomes.count - removed - outcomes.filter { $0 == .alreadyGone }.count
             endBusyJob(job, removed == 0 && refused > 0 ? .failed : .completed)
             isCleaningDeviceFiles = false
-            AppLog.conversion.notice("Clean Up Mac Files on \(device.name, privacy: .private): removed \(removed), refused \(refused)")
-            logSessionBackups(journal: journal, sessionID: session, what: "Clean Up Mac Files")
+            AppLog.conversion.notice("Clear Mac Leftovers on \(device.name, privacy: .private): removed \(removed), refused \(refused)")
+            logSessionBackups(journal: journal, sessionID: session, what: "Clear Mac Leftovers")
 
             let lines = [DeviceCleanupSummary.result(removed: removed, refused: refused, leftAlone: plan.leftAlone)]
                 + PodBoxNextSteps.after(removed > 0 ? .cleanup : [], firmware: firmware)
-            appAlert = AppAlert.actionable(title: "Cleaned up \(device.name)", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Mac leftovers cleared on \(name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }
@@ -405,23 +427,38 @@ extension LibraryViewModel {
     /// has saved its journal by the time its summary offers this (each record
     /// is flushed as it is written). A failure shows the system's own words.
     @MainActor
-    func ejectDevice(_ device: MountedDevice) {
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(device.name)") }
+    func ejectDevice(_ device: MountedDevice, ejected: (() -> Void)? = nil) {
+        guard !isDeviceInUse, !isFirmwareKeepingTheIPod else { return showDeviceBusyAlert("Eject \(name(of: device))") }
         let volume = device.volumeURL
         Task { @MainActor in
-            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
-                do {
-                    try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-                    return nil
-                } catch {
-                    return error.localizedDescription
-                }
-            }.value
+            // Pressed right after a run of the firmware installer.
+            await iPodAnswer?.value
+            guard !isDeviceBusy else { return showDeviceBusyAlert("Eject \(name(of: device))") }
+            await stopQuietDeviceReads()
+            let failure = await Task.detached(priority: .userInitiated) { Self.unmountAndEject(volume) }.value
             if let failure {
-                appAlert = .error(title: "Couldn't eject \(device.name)", message: failure)
+                appAlert = .error(title: "Couldn't eject \(name(of: device))", message: failure)
+                refreshDeviceFirmware()   // still here, and every look at it was stopped
             } else {
                 showOLEDNotice("EJECTED")
+                ejected?()
             }
+            // Also of the other device, when that is the one on screen.
+            lookAtDeviceSpace()
+        }
+    }
+
+    /// nil when it was ejected, else why not. Blocks for as long
+    /// as the disk takes, so never on the main thread.
+    nonisolated static func unmountAndEject(_ volume: URL) -> String? {
+        do {
+            // A URL remembers the mount it was made for. After a firmware run,
+            // which mounts the iPod anew, the old one is "no such volume".
+            let volume = URL(fileURLWithPath: volume.path, isDirectory: true)
+            try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
+            return nil
+        } catch {
+            return DeviceEjectText.problem(error)
         }
     }
 }

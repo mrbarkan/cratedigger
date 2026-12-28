@@ -92,7 +92,7 @@ final class ExternalDeviceTransferPlannerTests: XCTestCase {
             rootDisplayPath: "/Volumes/SHUFFLE"
         )
 
-        store.upsertExternalDeviceProfile(profile)
+        store.addExternalDeviceProfile(profile)
 
         XCTAssertEqual(store.savedExternalDeviceProfiles, [profile])
     }

@@ -35,7 +35,9 @@ public final class ListeningStore {
     private let fileURL: URL
     private var byPath: [String: ListeningStats] = [:]
     private var isDirty = false
-    private var isUnreadable = false
+    /// The file is there and could not be read, so what the store holds is
+    /// not the owner's history.
+    public private(set) var isUnreadable = false
 
     public init(fileURL: URL) {
         self.fileURL = fileURL
@@ -49,7 +51,15 @@ public final class ListeningStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return   // nothing saved yet
+        } catch {
+            isUnreadable = true
+            return
+        }
         let decoder = JSONDecoder()
         // Must match `save()`. A default decoder reads dates as numeric
         // intervals and would fail on every ISO string this store writes.
@@ -117,6 +127,36 @@ public final class ListeningStore {
     public func recordSkip(path: String) {
         var stats = statsOrCreate(path: path)
         stats.recordSkip()
+        byPath[path] = stats
+        isDirty = true
+    }
+
+    /// A play brought back from a player, under the month the import worked
+    /// out. No date: the player's clock was not set. `now` stamps the row of
+    /// a track not seen before, which did not arrive on the day it was played.
+    func importPlay(path: String, at date: Date?, month: String?, now: Date = Date()) {
+        var stats = statsOrCreate(path: path, now: now)
+        if let date, let month {
+            stats.recordPlay(at: date, month: month)
+        } else {
+            stats.recordUndatedPlay()
+        }
+        byPath[path] = stats
+        isDirty = true
+    }
+
+    /// Takes one imported play back. Nothing to do for a track whose history
+    /// has gone with it.
+    func removeImportedPlay(path: String, at date: Date?, month: String?, restoringLastPlayed previous: Date?) {
+        guard var stats = byPath[path] else { return }
+        stats.removeImportedPlay(at: date, month: month, restoringLastPlayed: previous)
+        byPath[path] = stats
+        isDirty = true
+    }
+
+    func removeImportedSkip(path: String) {
+        guard var stats = byPath[path] else { return }
+        stats.removeImportedSkip()
         byPath[path] = stats
         isDirty = true
     }

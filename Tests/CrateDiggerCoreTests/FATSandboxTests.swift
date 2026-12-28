@@ -445,6 +445,35 @@ final class FATSandboxTests: XCTestCase {
         finding("Door", ["audio copy, exclusive refusal, Replace, dotted-name refusal, cover and Replace delete on FAT: no twins, no temps"])
     }
 
+    /// Keeping in sync on real FAT: the music listing finds the file whatever
+    /// case the journal has it in, and removing the last track takes our
+    /// cover with it and leaves no twin behind.
+    func testRemovingWhatIsNoLongerKeptOnFAT() throws {
+        let uuid = try XCTUnwrap(DeviceFileExecutor.systemVolumeUUID(run))
+        let journal = DeviceWriteJournal(profileID: UUID(), directory: mac.appendingPathComponent("journal"))
+        let session = UUID()
+        func door(_ session: UUID) -> DeviceTransferDoor {
+            DeviceTransferDoor(executor: DeviceFileExecutor(
+                volumeRoot: run, expectedVolumeUUID: uuid, policy: DeviceWritePolicy(musicSubpath: "Music"),
+                journal: journal, rootMustBeMountPoint: false), sessionID: session)
+        }
+        let source = try macSource("01.m4a")
+        let track = run.appendingPathComponent("Music/A/B/01 - Déjà.m4a")
+        try door(session).copyAudio(from: source, to: track, libraryPath: source.path)
+        XCTAssertTrue(try door(session).writeCover(Data("jpeg".utf8), to: run.appendingPathComponent("Music/A/B/cover.jpg")))
+
+        let listing = try XCTUnwrap(DeviceMusicListing.read(musicFolder: run.appendingPathComponent("Music"), volumeRoot: run, isVolumeThere: { true }))
+        let file = try XCTUnwrap(listing.file(at: DeviceWritePolicy.key(forRelativePath: "MUSIC/a/B/01 - DÉJÀ.m4a")))
+        let removal = DeviceKeepRemoval(relativePath: file.relativePath, bytes: file.size ?? 0, libraryPaths: [source.path],
+                                        sentIn: session, track: keepSong(track.path, "Déjà"))
+        let outcome = DeviceKeepRemover(door: door(UUID())).run([removal])
+        XCTAssertEqual(outcome.failed, [])
+        XCTAssertEqual(outcome.removed, [removal])
+        XCTAssertEqual(outcome.coversRemoved, ["Music/A/B/cover.jpg"])
+        XCTAssertEqual(names(run.appendingPathComponent("Music/A/B")), [])
+        XCTAssertEqual(leftovers(under: run), [])
+    }
+
     /// P1 Task 10 on real FAT: twins macOS itself made (a Finder-style copy
     /// of a file with an attribute) in a folder a session wrote to are
     /// removed by the session's finish, with a copy on the Mac; a twin in a

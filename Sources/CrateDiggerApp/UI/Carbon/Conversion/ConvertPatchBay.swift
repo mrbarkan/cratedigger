@@ -711,7 +711,8 @@ struct ConvertPatchBay: View {
             }
 
             HStack(spacing: 10) {
-                // A SYNC has no cancel: the key is dimmed and does nothing then.
+                // Dimmed once a SYNC has been told to stop: it ends after the
+                // file it is on.
                 ArmCancelButton(enabled: !model.isConversionRunning || model.canCancelConversion) {
                     // A device send stays running through its renames and
                     // deletions, and Cancel must stop those too, not unroute.

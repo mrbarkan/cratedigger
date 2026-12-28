@@ -48,10 +48,11 @@ public struct DeviceRecordSlices: Sendable {
                 overwrites: false,
                 kind: .new,
                 album: identities[source.track.id]
-                    ?? DeviceAlbumIdentity(artist: source.track.artist, album: source.track.album)
+                    ?? DeviceAlbumIdentity(artist: source.track.artist, album: source.track.album),
+                isRecordingSlice: true
             ))
             byPath[job.destinationURL.path] = job
-            let folder = job.destinationURL.deletingLastPathComponent().standardizedFileURL
+            let folder = DeviceTransferResolver.folder(of: job.destinationURL)
             if covers[folder] == nil { covers[folder] = slice }
         }
         self.copies = copies

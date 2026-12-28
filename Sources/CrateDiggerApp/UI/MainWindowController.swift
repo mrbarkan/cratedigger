@@ -185,19 +185,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // rather than two slightly-divergent ones.
         guard contentViewController != nil else { return }
         let model = hostingController.model
+        // A device can change while the sheet is open.
+        let openedSettings = model.pendingDeviceConversion?.openedSettings
         let controller = ConversionOptionsSheetController(
             initialSelection: model.makeInitialConversionSelection(),
             outputFormats: OutputFormat.allCases,
             // The Patch Bay's own lists, so a value picked there (96 kbps)
             // isn't a blank picker here. -1 is the sheet's "Source" tag.
             bitrateOptions: OutputFormat.bitrateOptions,
-            sampleRateOptions: [-1, 44_100, 48_000, 88_200, 96_000]
+            sampleRateOptions: [-1, 44_100, 48_000, 88_200, 96_000],
+            isForDevice: openedSettings != nil
         )
         controller.onDecision = { [weak controller, weak model] selection in
             controller?.dismiss(nil)
             guard let selection, let model else { return }
             guard let host = NSApp.keyWindow?.contentViewController else { return }
-            model.runConversion(selection: selection, presentingFrom: host)
+            model.runConversion(selection: model.takeSheetSelection(selection, openedAs: openedSettings),
+                                presentingFrom: host)
         }
         hostingController.presentAsSheet(controller)
     }
@@ -245,7 +249,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         guard !profiles.isEmpty else {
             model.appAlert = .info(
                 title: "No devices yet",
-                message: "Add a device under Preferences > Devices, then use Transfer to Device."
+                message: "Press + beside DEVICES in SOURCES to add one, then use Transfer to Device."
             )
             return
         }
@@ -329,6 +333,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func importSACDISO() {
         hostingController.model.beginSACDImport()
+    }
+
+    func convertVideos() {
+        hostingController.model.convertVideos()
     }
 
     func newSmartCrate() {
@@ -484,6 +492,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Compact player
 
     var isCompact: Bool { hostingController.model.isCompactPlayer }
+    var isOnDevicePage: Bool { hostingController.model.isOnDevicePage }
 
     /// A full-screen window cannot fold into the compact player.
     var isInFullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }

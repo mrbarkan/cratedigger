@@ -47,6 +47,7 @@ struct CarbonRootView: View {
         .environmentObject(model)
         .environmentObject(model.artistProfilesModel)
         .environmentObject(model.smartCratesModel)
+        .environmentObject(model.devicePages)
         .carbonThemed(mode: mode)
         // Whole-window Finder drop → straight into the Prep Crate, with a HUD
         // naming the destination while the drag hovers (and calling out

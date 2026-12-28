@@ -158,6 +158,13 @@ final class DeviceFirmwareProbeTests: XCTestCase {
                        .lastFM)
     }
 
+    /// PodBox scans nothing with an empty line, or one of colons only.
+    func testAnEmptyScanPathLineScansNothing() {
+        for line in ["database scan paths:", "database scan paths: :"] {
+            XCTAssertEqual(PodBoxConfig(defaultConfig: nil, config: line).scanPaths, [], line)
+        }
+    }
+
     func testPlaylistDirectoryFromConfigIsValidated() {
         func folder(_ value: String) -> String? {
             PodBoxConfig(defaultConfig: nil, config: "playlist catalog directory: \(value)\n").playlistDirectory
@@ -289,6 +296,33 @@ final class DeviceFirmwareProbeTests: XCTestCase {
         let firmware = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root))
         XCTAssertEqual(firmware.unreadableAppleDoubleCount, 2)
         XCTAssertTrue(firmware.scrobblerLogPresent)
+    }
+
+    func testProbeReadsAParkedFolderBesideTheLiveOne() throws {
+        let iPod = try FakeIPod()
+        try iPod.addFile(".rockbox_backup/rockbox-info.txt",
+                         Data("Target: ipodvideo\nVersion: -260811\n".utf8))
+        // Volume-level files say nothing about a folder that is not running.
+        try iPod.addFile(".scrobbler.log", Data("#AUDIOSCROBBLER/1.1\n".utf8))
+        try iPod.addFile("Playlists/Pl.m3u8", Data(FakeIPod.playlistLine.utf8))
+
+        let parked = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root, folderName: ".rockbox_backup"))
+        XCTAssertEqual(parked.build?.version, "-260811")
+        XCTAssertNil(parked.playerPathPrefix)
+        XCTAssertFalse(parked.scrobblerLogPresent)
+
+        let live = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root))
+        XCTAssertEqual(live.build?.version, "-261108")
+        XCTAssertNil(DeviceFirmwareProbe.probe(volumeRoot: iPod.root, folderName: ".rockbox-cd-none"))
+    }
+
+    func testAPlaylistFolderInAParkedFirmwareGivesNoCatalog() throws {
+        let iPod = try FakeIPod()
+        try iPod.addFile(".rockbox/config.cfg",
+                         Data("playlist catalog directory: /.rockbox-cd-x/Playlists\n".utf8))
+        try iPod.addFile(".rockbox/.playlist_control", Data("P:6:/<HDD0>/Music/A:\n".utf8))
+        let firmware = try XCTUnwrap(DeviceFirmwareProbe.probe(volumeRoot: iPod.root))
+        XCTAssertFalse(DeviceCapabilities(firmware: firmware, fileSystem: "msdos").contains(.playlistCatalog))
     }
 
     func testPrefixIgnoresAppleDoubleTwinOfPlaylist() throws {

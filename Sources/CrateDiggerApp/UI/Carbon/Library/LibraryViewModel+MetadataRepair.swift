@@ -558,7 +558,7 @@ extension LibraryViewModel {
     ) {
         let files = stagingCDEdits(updates.map { ($0.track, $0.metadata) })
         guard !files.isEmpty else { return }
-        guard !refuseWhileLibraryDisconnected() else { return }
+        guard !refuseWhileLibraryDisconnected(), !refuseDuringFirmwareRun(files.map(\.track), "Edit tags") else { return }
         guard let editor = metadataEditor else { return }
 
         let fieldsByID = Dictionary(updates.map { ($0.track.track.id, $0.fields) },

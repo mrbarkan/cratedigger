@@ -27,6 +27,7 @@ public final class PreferencesStore {
         static let playerLayout = "cratedigger.ui.playerLayout"
         static let libraryFolderBookmarks = "cratedigger.library.folderBookmarks"
         static let outputDestinationBookmark = "cratedigger.conversion.outputBookmark"
+        static let videoFolderBookmark = "cratedigger.video.folderBookmark"
         static let externalDeviceProfiles = "cratedigger.externalDevices.profiles"
         static let lastConversionSelection = "cratedigger.conversion.lastSelection"
         static let customFFmpegPath = "cratedigger.tools.ffmpegPath"
@@ -77,6 +78,8 @@ public final class PreferencesStore {
         static let gaplessPlayback = "cratedigger.transport.gapless"
         static let secureRip = "cratedigger.cd.secureRip"
         static let artistLookups = "cratedigger.artists.lookups"
+        static let checksForFirmware = "cratedigger.firmware.checks"
+        static let firmwareGuideReleases = "cratedigger.firmware.guide"
         static let widgetIdleMode = "cratedigger.widget.idleMode"
         static let widgetPlayingMode = "cratedigger.widget.playingMode"
         static let miniPlayerArtMode = "cratedigger.miniplayer.artMode"
@@ -221,6 +224,12 @@ public final class PreferencesStore {
         }
     }
 
+    /// The Mac folder videos were last converted into.
+    public var savedVideoFolderBookmark: Data? {
+        get { defaults.data(forKey: Key.videoFolderBookmark) }
+        set { defaults.set(newValue, forKey: Key.videoFolderBookmark) }
+    }
+
     // MARK: - Output destination bookmark
 
     public var savedOutputDestinationBookmark: Data? {
@@ -236,7 +245,9 @@ public final class PreferencesStore {
 
     // MARK: - External device profiles
 
-    public var savedExternalDeviceProfiles: [ExternalDeviceProfile] {
+    /// Read anywhere, written only here: a caller that could save the list
+    /// would save old copies with it. See `changeExternalDeviceProfile`.
+    public internal(set) var savedExternalDeviceProfiles: [ExternalDeviceProfile] {
         get {
             guard let data = defaults.data(forKey: Key.externalDeviceProfiles) else {
                 return []
@@ -301,13 +312,32 @@ public final class PreferencesStore {
         return (profiles, undecodable)
     }
 
-    public func upsertExternalDeviceProfile(_ profile: ExternalDeviceProfile) {
+    /// Adds a device that is not saved yet; one with this id is left as it is.
+    public func addExternalDeviceProfile(_ profile: ExternalDeviceProfile) {
+        let profiles = savedExternalDeviceProfiles
+        guard !profiles.contains(where: { $0.id == profile.id }) else { return }
+        saveExternalDeviceProfiles(profiles + [profile])
+    }
+
+    /// Changes the device as it is saved now, never an older copy of it.
+    /// nil when it is no longer saved: a late change does not bring it back.
+    /// Saves, dates and announces it only when something changed.
+    @MainActor @discardableResult
+    public func changeExternalDeviceProfile(_ id: UUID,
+                                            _ change: (inout ExternalDeviceProfile) -> Void) -> ExternalDeviceProfile? {
         var profiles = savedExternalDeviceProfiles
-        if let index = profiles.firstIndex(where: { $0.id == profile.id }) {
-            profiles[index] = profile
-        } else {
-            profiles.append(profile)
-        }
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return nil }
+        var profile = profiles[index]
+        change(&profile)
+        guard profile != profiles[index] else { return profile }
+        profile.updatedAt = Date()
+        profiles[index] = profile
+        saveExternalDeviceProfiles(profiles)
+        return profile
+    }
+
+    /// Sorted by name, and announced.
+    private func saveExternalDeviceProfiles(_ profiles: [ExternalDeviceProfile]) {
         savedExternalDeviceProfiles = profiles.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
@@ -316,6 +346,7 @@ public final class PreferencesStore {
 
     public func removeExternalDeviceProfile(id: UUID) {
         savedExternalDeviceProfiles = savedExternalDeviceProfiles.filter { $0.id != id }
+        setPodBoxArtCacheMark(nil, profileID: id)
         NotificationCenter.default.post(name: Self.deviceProfilesDidChange, object: nil)
     }
 
@@ -356,6 +387,45 @@ public final class PreferencesStore {
     /// Sources sidebar (which only lists volumes matching a saved profile) can
     /// re-filter without waiting for a mount event.
     public static let deviceProfilesDidChange = Notification.Name("CrateDiggerDeviceProfilesChanged")
+
+    // MARK: - Firmware
+
+    /// Look for new firmware once a day while an iPod is connected.
+    public var checksForFirmware: Bool {
+        get { defaults.object(forKey: Key.checksForFirmware) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.checksForFirmware) }
+    }
+
+    /// The last check for this iPod. nil too for one a newer build wrote that
+    /// this one cannot read, so it is simply checked again.
+    public func firmwareCheck(profileID: UUID) -> FirmwareCheckRecord? {
+        defaults.data(forKey: Self.firmwareCheckKey(profileID))
+            .flatMap { try? decoder.decode(FirmwareCheckRecord.self, from: $0) }
+    }
+
+    public func setFirmwareCheck(_ record: FirmwareCheckRecord?, profileID: UUID) {
+        if let record, let data = try? encoder.encode(record) {
+            defaults.set(data, forKey: Self.firmwareCheckKey(profileID))
+        } else {
+            defaults.removeObject(forKey: Self.firmwareCheckKey(profileID))
+        }
+    }
+
+    /// The newest releases the firmware guide knows. Empty for what another
+    /// build wrote and this one cannot read, so they are asked for again.
+    public var firmwareGuideReleases: FirmwareGuideReleases {
+        get {
+            defaults.data(forKey: Key.firmwareGuideReleases)
+                .flatMap { try? decoder.decode(FirmwareGuideReleases.self, from: $0) } ?? FirmwareGuideReleases()
+        }
+        set {
+            if let data = try? encoder.encode(newValue) { defaults.set(data, forKey: Key.firmwareGuideReleases) }
+        }
+    }
+
+    private static func firmwareCheckKey(_ profileID: UUID) -> String {
+        "cratedigger.firmware.check.\(profileID.uuidString)"
+    }
 
     // MARK: - Theming
 

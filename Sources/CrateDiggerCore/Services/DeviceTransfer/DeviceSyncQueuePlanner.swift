@@ -127,6 +127,9 @@ public enum DeviceSyncQueuePlanner {
     public enum SyncSource: Equatable, Sendable {
         /// Copy the entry's bake from the staging tree.
         case staged
+        /// The bake is in another format than the device takes now, and all
+        /// there is: `landingAsConverted` says under which name it goes.
+        case convertedEarlier
         /// Convert the source file on the way over.
         case convert
         /// Copy the source file as it is (copy-mode device).
@@ -139,7 +142,8 @@ public enum DeviceSyncQueuePlanner {
     /// changed since it was made (a missing source leaves the bake standing),
     /// and it is in the format the destination is named for (settings changed
     /// since the bake would otherwise put one format under another's name).
-    /// Otherwise the source is converted, or copied on a copy-mode device.
+    /// Otherwise the source is converted, or copied on a copy-mode device; with
+    /// the source missing, a bake in another format is still sent.
     ///
     /// `sourceModifiedAt` is the source file's modification date, nil when the
     /// source file is missing.
@@ -151,10 +155,13 @@ public enum DeviceSyncQueuePlanner {
         stagedFileExists: Bool,
         sourceModifiedAt: Date?
     ) -> SyncSource {
-        if entry.isStaged, stagedFileExists,
-           stagedURL.pathExtension.lowercased() == destination.pathExtension.lowercased() {
-            let stale = converts && sourceModifiedAt.map { $0 != entry.sourceModifiedAt } == true
-            if !stale { return .staged }
+        if entry.isStaged, stagedFileExists {
+            if stagedURL.pathExtension.lowercased() == destination.pathExtension.lowercased() {
+                let stale = converts && sourceModifiedAt.map { $0 != entry.sourceModifiedAt } == true
+                if !stale { return .staged }
+            } else if sourceModifiedAt == nil {
+                return .convertedEarlier
+            }
         }
         guard sourceModifiedAt != nil else {
             return .unavailable(entry.isStaged
@@ -162,6 +169,37 @@ public enum DeviceSyncQueuePlanner {
                 : "Source file missing")
         }
         return converts ? .convert : .copy
+    }
+
+    /// The plan with every `.convertedEarlier` copy under the extension its bake
+    /// has, so that the name says what is in the file, and the sources to go by.
+    ///
+    /// Nobody was asked about that name, so it has to be free on the device and
+    /// in the plan, and nothing is replaced for it. Else that copy fails, and
+    /// with it the deletions of its album.
+    public static func landingAsConverted(
+        _ plan: DeviceTransferFilePlan,
+        sources: [String: SyncSource],
+        bakedExtension: (LoadedTrack) -> String?,
+        fileExists: (URL) -> Bool
+    ) -> (plan: DeviceTransferFilePlan, sources: [String: SyncSource]) {
+        guard sources.values.contains(.convertedEarlier) else { return (plan, sources) }
+        var sources = sources
+        var taken = Set(plan.copies.map { DeviceTransferResolver.key($0.destinationURL) })
+        let copies = plan.copies.map { copy -> DeviceTransferFilePlan.Copy in
+            let path = copy.source.track.fileURL.path
+            guard sources[path] == .convertedEarlier, let ext = bakedExtension(copy.source) else { return copy }
+            let url = copy.destinationURL.deletingPathExtension().appendingPathExtension(ext)
+            guard !copy.overwrites, copy.kind != .replacement, (plan.deletionsByAlbum[copy.album] ?? []).isEmpty, !fileExists(url), taken.insert(DeviceTransferResolver.key(url)).inserted else {
+                sources[path] = .unavailable("Your own file was not found, and its converted one is in another format than "
+                    + "the song it would replace. Connect the disk it is on and sync again.")
+                return copy
+            }
+            sources[path] = .staged
+            return .init(source: copy.source, destinationURL: url, overwrites: false, kind: copy.kind, album: copy.album,
+                         isRecordingSlice: copy.isRecordingSlice)
+        }
+        return (plan.with(copies: copies), sources)
     }
 
     // MARK: - Helpers
@@ -230,6 +268,39 @@ public extension DeviceSyncQueuePlanner {
     static func conversionStagingURL(for copy: DeviceTransferFilePlan.Copy, index: Int, in root: URL) -> URL {
         root.appendingPathComponent(String(index), isDirectory: true)
             .appendingPathComponent(copy.destinationURL.lastPathComponent)
+    }
+
+    /// The queue with what was converted for it thrown away, so that the next
+    /// Sync or Convert Now makes it with the settings of then. `trackIDs` nil is
+    /// the whole queue. A song whose original is not there now keeps the converted
+    /// file: it is all there is of it.
+    static func madeAnew(_ entries: [DeviceSyncQueueEntry], only trackIDs: Set<UUID>? = nil,
+                         hasOriginal: (DeviceSyncQueueEntry) -> Bool)
+        -> (entries: [DeviceSyncQueueEntry], thrownAway: [DeviceSyncQueueEntry], kept: Int) {
+        var entries = entries, thrownAway: [DeviceSyncQueueEntry] = [], kept = 0
+        for index in entries.indices where entries[index].isStaged {
+            let entry = entries[index]
+            guard trackIDs?.contains(entry.track.track.id) != false else { continue }
+            guard hasOriginal(entry) else {
+                kept += 1
+                continue
+            }
+            thrownAway.append(entry)
+            entries[index].isStaged = false
+            entries[index].sourceModifiedAt = .distantPast
+            entries[index].madeWith = nil
+        }
+        return (entries, thrownAway, kept)
+    }
+
+    /// What `madeAnew` did, for the display. A device that takes songs as they
+    /// are gets the originals.
+    public static func madeAnewNotice(count: Int, kept: Int, converts: Bool) -> String {
+        let made = converts ? "\(count) SONG\(count == 1 ? "" : "S") TO CONVERT AGAIN"
+            : "\(count) ORIGINAL\(count == 1 ? "" : "S") TO SEND"
+        guard kept > 0 else { return made }
+        let missing = "\(kept) ORIGINAL\(kept == 1 ? "" : "S") NOT FOUND"
+        return count == 0 ? missing : made + ", " + missing
     }
 
     /// The queue with every unbaked entry's path under `ext`, the extension

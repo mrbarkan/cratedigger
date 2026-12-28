@@ -151,6 +151,61 @@ final class DeviceWriteJournalTests: XCTestCase {
         XCTAssertNotNil(journal().ownedRecord(forKey: "music/a/cover.jpg"))
     }
 
+    // MARK: - Library paths
+
+    private func audio(_ path: String, from libraryPath: String?, _ kind: DeviceFileRecord.Kind = .created,
+                       volume: String = "VOL") -> DeviceFileRecord {
+        DeviceFileRecord(relativePath: path, kind: kind, role: "audio", size: 3, libraryPath: libraryPath,
+                         volumeUUID: volume, sessionID: session)
+    }
+
+    func testHintsNameTheLastFileWrittenAtEachPathDeletedOrNot() throws {
+        let j = journal()
+        try j.append([audio("Music/A/1.m4a", from: "/Lib/1.flac"), audio("Music/A/2.m4a", from: "/Lib/2.flac"),
+                      DeviceFileRecord(relativePath: "Music/A/2.m4a", kind: .deleted, role: "userReplace",
+                                       volumeUUID: "VOL", sessionID: session),
+                      audio("Music/A/3.m4a", from: "/Lib/old.flac"), audio("Music/A/3.m4a", from: nil, .replaced),
+                      audio("Music/A/4.m4a", from: "/Lib/4.flac", volume: "OTHER"),
+                      record("Music/A/cover.jpg", .created)])
+        XCTAssertEqual(j.libraryPathHints(volumeUUID: "VOL"),
+                       ["music/a/1.m4a": "/Lib/1.flac", "music/a/2.m4a": "/Lib/2.flac"])
+        XCTAssertEqual(Set(j.ownedAudioRecords(volumeUUID: "VOL").map(\.relativePath)), ["Music/A/1.m4a", "Music/A/3.m4a"])
+    }
+
+    func testLibraryPathsFollowFilesThatMoveAndStayMovedOnDisk() throws {
+        let j = journal()
+        try j.append([audio("Music/1.m4a", from: "/Lib/1.flac"), audio("Music/2.m4a", from: "/Lib/2.flac")])
+        // A swap, then one of them again.
+        try j.repointLibraryPaths(["/Lib/1.flac": "/Lib/2.flac", "/Lib/2.flac": "/Lib/1.flac"])
+        try j.repointLibraryPaths(["/Lib/2.flac": "/New/1.flac"])
+        // A track sent later from a path another has left is its own.
+        try j.append([audio("Music/3.m4a", from: "/Lib/2.flac")])
+
+        let expected = ["music/1.m4a": "/New/1.flac", "music/2.m4a": "/Lib/1.flac", "music/3.m4a": "/Lib/2.flac"]
+        XCTAssertEqual(j.libraryPathHints(volumeUUID: "VOL"), expected)
+        XCTAssertEqual(journal().libraryPathHints(volumeUUID: "VOL"), expected, "read back from disk")
+        XCTAssertEqual(journal().records.count, 3, "a move is not a record of a file")
+    }
+
+    func testAMoveOfNothingSentWritesNothing() throws {
+        let j = journal()
+        try j.append([audio("Music/1.m4a", from: "/Lib/1.flac")])
+        let bytes = try Data(contentsOf: j.journalURL)
+        try j.repointLibraryPaths(["/Lib/9.flac": "/New/9.flac", "/Lib/1.flac": "/Lib/1.flac"])
+        XCTAssertEqual(try Data(contentsOf: j.journalURL), bytes)
+    }
+
+    func testEveryDevicesJournalFollows() throws {
+        let other = UUID()
+        try DeviceWriteJournal(profileID: profileID, directory: dir).append([audio("Music/1.m4a", from: "/Lib/1.flac")])
+        try DeviceWriteJournal(profileID: other, directory: dir).append([audio("Music/1.m4a", from: "/Lib/1.flac")])
+        DeviceWriteJournal.repointLibraryPaths(["/Lib/1.flac": "/New/1.flac"], inEveryJournalUnder: dir)
+        for id in [profileID, other] {
+            XCTAssertEqual(DeviceWriteJournal(profileID: id, directory: dir).libraryPathHints(volumeUUID: nil),
+                           ["music/1.m4a": "/New/1.flac"])
+        }
+    }
+
     func testMissingJournalMeansNothingOwned() {
         let j = journal()
         XCTAssertNil(j.ownedRecord(forKey: "music/a/cover.jpg"))

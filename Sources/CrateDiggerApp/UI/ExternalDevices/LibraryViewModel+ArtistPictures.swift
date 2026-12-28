@@ -83,7 +83,7 @@ extension LibraryViewModel {
             artistPictureInputs(device: device, profile: profile, automatic: automatic), trigger: .userAction)
         guard permission.allowed else { return (nil, permission.reason) }
         guard let catalog = await currentDeviceCatalog(for: device) else {
-            return (nil, "Artist pictures were not written: \(device.name) could not be read.")
+            return (nil, "Artist pictures were not written: \(self.name(of: device)) could not be read.")
         }
 
         let volume = device.volumeURL
@@ -337,17 +337,17 @@ extension LibraryViewModel {
             }
             // M5 passed: count what would be written, then ask. Held busy
             // while the device is read.
-            isWritingArtistPictures = true
+            isWritingDeviceExtras = true
             let planning = await planArtistPictures(device: device, profile: profile, findMissing: false,
                                                     automatic: false)
-            isWritingArtistPictures = false
+            isWritingDeviceExtras = false
             guard let planned = planning.planned else { return .finished(saved(planning.reason)) }
             guard planned.plan.refusal == nil, !planned.plan.operations.isEmpty else {
                 return .finished(ArtistPictureSession.summaryLine(written: 0, plan: planned.plan)
-                                 ?? "Pictures are saved. Nothing new to write to \(device.name).")
+                                 ?? "Pictures are saved. Nothing new to write to \(self.name(of: device)).")
             }
             let text = ArtistPictureSession.applyConfirmation(count: planned.plan.operations.count,
-                                                               deviceName: device.name)
+                                                               deviceName: name(of: device))
             return .confirm(title: text.title, message: text.message)
         }
     }
@@ -371,11 +371,53 @@ extension LibraryViewModel {
         let permission = ArtistPictureSession.mayWrite(artistPictureInputs(device: device, profile: profile,
                                                                            automatic: false), trigger: .userAction)
         guard permission.allowed else { return .failure(ArtistPictureLine(saved(permission.reason))) }
-        guard !isDeviceBusy else {
+        guard !isDeviceBusy, syncingQueueProfileID == nil else {
             showDeviceBusyAlert("Write artist pictures")
-            return .failure(ArtistPictureLine(saved("\(device.name) is busy, so nothing was written to it yet.")))
+            return .failure(ArtistPictureLine(saved("\(self.name(of: device)) is busy, so nothing was written to it yet.")))
         }
         return .success((profile, device))
+    }
+
+    /// What one press wrote.
+    struct PressedPictures {
+        /// nil, with the reason, when nothing could be planned.
+        var plan: ArtistPicturePlan?
+        var reason: String?
+        var written = 0, failed = 0
+        /// What to do on the iPod now.
+        var nextSteps: [String] = []
+    }
+
+    /// Plans from the device as it is now and writes what `select` takes of
+    /// that. The device is held busy, and the reminders on it follow.
+    @MainActor
+    func writePressedPictures(device: MountedDevice, profile: ExternalDeviceProfile,
+                              select: (PlannedArtistPictures) -> [DeviceFileOperation]) async -> PressedPictures {
+        isWritingDeviceExtras = true
+        let job = beginBusyJob(.transfer, on: .devices)
+        defer {
+            isWritingDeviceExtras = false
+            // Shorter than what the pages notice of a job.
+            lookAtWhatWasDone()
+        }
+        let planning = await planArtistPictures(device: device, profile: profile, findMissing: false, automatic: false)
+        guard let planned = planning.planned else {
+            endBusyJob(job, .completed)
+            return PressedPictures(reason: planning.reason)
+        }
+        let operations = select(planned)
+        let result = await writePlannedPictures(planned, operations: operations)
+        endBusyJob(job, result.written == 0 && result.failed > 0 ? .failed : .completed)
+        AppLog.conversion.notice("Artist pictures, pressed, for \(profile.name, privacy: .private): wrote \(result.written) of \(operations.count), \(result.failed) failed, \(planned.plan.operations.count - operations.count) left out")
+
+        let firmware = firmware(for: device)
+        let changes: DeviceWriteChanges = result.written > 0 ? .pictures : []
+        // The sheet can send another artist's than the page asked about.
+        if result.written > 0 { devicePages.pictureArtists[profile.id] = nil }
+        noteArtCacheStep(profileID: profile.id, device: device, firmware: firmware, changes: changes)
+        refreshDeviceNotes(for: device)
+        return PressedPictures(plan: planned.plan, written: result.written, failed: result.failed,
+                               nextSteps: PodBoxNextSteps.after(changes, firmware: firmware))
     }
 
     /// Plans again from the device as it is now and writes: every ready
@@ -389,34 +431,20 @@ extension LibraryViewModel {
         case .success(let target): (profile, device) = target
         }
         let passedM5 = profile.podBoxPreferences.passedChecks.contains(ArtistPictureSession.m5Check)
-        isWritingArtistPictures = true
-        let job = beginBusyJob(.transfer, on: .devices)
-        let planning = await planArtistPictures(device: device, profile: profile, findMissing: false, automatic: false)
-        guard let planned = planning.planned else {
-            endBusyJob(job, .completed)
-            isWritingArtistPictures = false
-            return saved(planning.reason)
+        let result = await writePressedPictures(device: device, profile: profile) {
+            ArtistPictureSession.applySelection($0.plan, artists: $0.artists, changedNames: changedNames,
+                                                passedM5: passedM5).operations
         }
-        let selection = ArtistPictureSession.applySelection(planned.plan, artists: planned.artists,
-                                                            changedNames: changedNames, passedM5: passedM5)
-        let result = await writePlannedPictures(planned, operations: selection.operations)
-        endBusyJob(job, result.written == 0 && result.failed > 0 ? .failed : .completed)
-        isWritingArtistPictures = false
-        AppLog.conversion.notice("Artist pictures from the sheet for \(profile.name, privacy: .private): wrote \(result.written) of \(selection.operations.count), \(result.failed) failed, \(selection.heldBack) held until M5")
-
-        let firmware = firmware(for: device)
-        let changes: DeviceWriteChanges = result.written > 0 ? .pictures : []
-        noteArtCacheStep(profileID: profileID, device: device, firmware: firmware, changes: changes)
-        refreshDeviceNotes(for: device)
-        var lines = [ArtistPictureSession.summaryLine(written: result.written, plan: planned.plan)
-            ?? "Nothing new to write to \(device.name)."]
+        guard let plan = result.plan else { return saved(result.reason) }
+        var lines = [ArtistPictureSession.summaryLine(written: result.written, plan: plan)
+            ?? "Nothing new to write to \(self.name(of: device))."]
         if result.failed > 0 {
             lines.append("\(result.failed) could not be written; the log says why.")
         }
-        if !passedM5, !planned.plan.operations.isEmpty {
+        if !passedM5, !plan.operations.isEmpty {
             lines.append(ArtistPictureSession.oneFirstFooter)
         }
-        return (lines + PodBoxNextSteps.after(changes, firmware: firmware)).joined(separator: " ")
+        return (lines + result.nextSteps).joined(separator: " ")
     }
 
     /// Remove from iPod, on a DEVICE row: the one picture CrateDigger wrote
@@ -430,11 +458,11 @@ extension LibraryViewModel {
         }
         guard DeviceSessionGate.allows(.writeExtras, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))
         else { return ArtistPictureSession.needsVolumeID }
-        guard !isDeviceBusy else {
+        guard !isDeviceBusy, syncingQueueProfileID == nil else {
             showDeviceBusyAlert("Remove an artist picture")
-            return "\(device.name) is busy, so nothing was removed."
+            return "\(self.name(of: device)) is busy, so nothing was removed."
         }
-        isWritingArtistPictures = true
+        isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
         let policy = ArtistPictureSession.picturePolicy(from: devicePolicy(for: profile, firmware: firmware))
@@ -450,23 +478,23 @@ extension LibraryViewModel {
                 .apply([operation], sessionID: session).first
         }.value
         endBusyJob(job, outcome == .deleted || outcome == .alreadyGone ? .completed : .failed)
-        isWritingArtistPictures = false
+        isWritingDeviceExtras = false
         logSessionBackups(journal: journal, sessionID: session, what: "Remove from iPod")
 
         switch outcome {
         case .deleted?:
             noteArtCacheStep(profileID: profileID, device: device, firmware: firmware, changes: .pictures)
             refreshDeviceNotes(for: device)
-            return (["Removed the picture of \(name) from \(device.name). A copy is kept on the Mac."]
+            return (["Removed the picture of \(name) from \(self.name(of: device)). A copy is kept on the Mac."]
                     + PodBoxNextSteps.after(.pictures, firmware: firmware)).joined(separator: " ")
         case .alreadyGone?:
-            return "The picture of \(name) is no longer on \(device.name)."
+            return "The picture of \(name) is no longer on \(self.name(of: device))."
         case nil:
             return "The picture of \(name) is not one CrateDigger wrote for this artist, or it was changed on the iPod, so it was left."
         case .failed(let reason)?:
             return "The picture of \(name) was not removed: \(reason)"
         case .refusedWrongVolume?:
-            return "\(device.name) is not the iPod this started on, so nothing was removed."
+            return "\(self.name(of: device)) is not the iPod this started on, so nothing was removed."
         case .some:
             return "The picture of \(name) was left: CrateDigger could not prove it is still the one it wrote."
         }
@@ -477,7 +505,7 @@ extension LibraryViewModel {
     /// "Remove artist pictures CrateDigger added": the journal's own picture
     /// files on this volume that are unchanged since they were written,
     /// deleted through the door (a copy kept on the Mac first). The owner
-    /// confirmed in Preferences before this runs.
+    /// confirmed on the Artwork page before this runs.
     @MainActor
     func removeArtistPicturesCrateDiggerAdded(profileID: UUID) {
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }),
@@ -490,8 +518,8 @@ extension LibraryViewModel {
             appAlert = .error(title: "Nothing was removed", message: ArtistPictureSession.needsVolumeID)
             return
         }
-        guard !isDeviceBusy else { return showDeviceBusyAlert("Remove artist pictures") }
-        isWritingArtistPictures = true
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Remove artist pictures") }
+        isWritingDeviceExtras = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
         let policy = ArtistPictureSession.picturePolicy(from: devicePolicy(for: profile, firmware: firmware))
@@ -510,7 +538,7 @@ extension LibraryViewModel {
             let removed = outcomes.filter { $0 == .deleted }.count
             let refused = outcomes.count - removed - outcomes.filter { $0 == .alreadyGone }.count
             endBusyJob(job, removed == 0 && refused > 0 ? .failed : .completed)
-            isWritingArtistPictures = false
+            isWritingDeviceExtras = false
             AppLog.conversion.notice("Removed \(removed) artist picture(s) from \(device.name, privacy: .private), refused \(refused)")
             logSessionBackups(journal: journal, sessionID: session, what: "Remove artist pictures")
 
@@ -521,7 +549,7 @@ extension LibraryViewModel {
                          : "Removed \(removed) artist pictures CrateDigger added."]
             if refused > 0 { lines.append("\(refused) could not be removed and were left.") }
             lines += PodBoxNextSteps.after(changes, firmware: firmware)
-            appAlert = AppAlert.actionable(title: "Artist pictures on \(device.name)", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Artist pictures on \(self.name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }
@@ -579,11 +607,13 @@ extension LibraryViewModel {
         let music = musicSubpath(for: profile)
         Task { @MainActor in
             let catalog = await knownDeviceCatalog(for: device) ?? []
-            let notes = await Task.detached(priority: .utility) {
+            guard iPodHeldByFirmware == nil else { return }
+            let notes = await quietDeviceRead {
                 PodBoxAdvisor.deviceNotes(catalog: catalog, firmware: firmware, musicSubpath: music, volumeRoot: volume)
-            }.value
+            }
             guard mountedDevices.contains(where: { $0.id == device.id }) else { return }
             if deviceNotes[device.id] != notes { deviceNotes[device.id] = notes }
+            noteConnection(profileID: profile.id)
         }
     }
 }

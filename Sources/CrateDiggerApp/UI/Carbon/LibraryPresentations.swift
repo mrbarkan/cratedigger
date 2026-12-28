@@ -66,7 +66,7 @@ private struct LibraryPresentations: ViewModifier {
                 }
                 model.artworkViewerAlbum = nil
             }
-            // Artist Pictures (a device's context menu, Preferences ▸ Devices):
+            // Artist Pictures (a device's context menu, its pages, Preferences):
             // an AppKit sheet on the key window, from here so it opens in the
             // compact player too. One-shot, like the artwork viewer.
             .onChange(of: model.artistPicturesRequest) { profileID in
@@ -77,6 +77,54 @@ private struct LibraryPresentations: ViewModifier {
                     return
                 }
                 ArtistPicturesSheetController.present(profileID: profileID, library: model, from: host)
+            }
+            // The Import Plays preview (a device's context menu, the DEVICES
+            // screen, its pages, Preferences). One-shot. Reading a device can
+            // take a while, so the app may have no key window by then.
+            .onChange(of: model.devicePlayImportRequest) { request in
+                guard let request else { return }
+                model.devicePlayImportRequest = nil
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("Import Plays has no window to present from")
+                    return
+                }
+                DevicePlayImportSheetController.present(request, model: model, from: host)
+            }
+            // The question before a SYNC removes anything from a device. One-shot.
+            .onChange(of: model.deviceRemovalRequest?.id) { id in
+                guard id != nil, let request = model.deviceRemovalRequest else { return }
+                model.deviceRemovalRequest = nil
+                DeviceRemovalSheetController.present(
+                    request, model: model,
+                    from: model.presentationHostViewController
+                        ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController)
+            }
+            // Convert Videos (File menu, a device's Send Videos…, videos
+            // dropped on a device), and again by itself with the report when
+            // the sheet was hidden during the run. One-shot.
+            .onChange(of: model.videosSheetRequested) { requested in
+                guard requested else { return }
+                model.videosSheetRequested = false
+                // An hour later the app may have no key window.
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("Convert Videos has no window to present from")
+                    return
+                }
+                VideosSheetController.present(model: model, from: host)
+            }
+            // The firmware sheet (a device's pages, the line on DEVICES).
+            // Each request is a new model; one whose sheet is up stays there.
+            .onChange(of: model.firmwareSheet.map(ObjectIdentifier.init)) { id in
+                guard id != nil else { return }
+                guard let host = model.presentationHostViewController
+                    ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })?.contentViewController else {
+                    AppLog.library.error("The firmware sheet has no window to present from")
+                    model.firmwareSheet = nil
+                    return
+                }
+                FirmwareSheetController.present(model: model, from: host)
             }
             // Edit Artist (the artist page's EDIT…, Choose Default…): an
             // AppKit sheet on the key window, from here so it opens in the

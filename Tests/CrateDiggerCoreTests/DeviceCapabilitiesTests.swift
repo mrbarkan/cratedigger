@@ -38,7 +38,7 @@ final class DeviceCapabilitiesTests: XCTestCase {
         let notBooted = firmware(layout: nil, prefix: nil)
         let caps = DeviceCapabilities(firmware: notBooted, fileSystem: "msdos")
         XCTAssertEqual(caps, [.appleDoubleSweep, .coverSidecar, .centralPeopleArtwork])
-        XCTAssertEqual(notBooted.layoutNotice, "Start the player once so PodBox can finish setting up")
+        XCTAssertEqual(notBooted.layoutNotice, "Start the iPod once so PodBox can finish setting up")
         XCTAssertNil(firmware().layoutNotice)
     }
 
@@ -50,7 +50,7 @@ final class DeviceCapabilitiesTests: XCTestCase {
         XCTAssertFalse(caps.contains(.playbackLogImport))
         XCTAssertFalse(caps.contains(.lyricsSidecar))
         XCTAssertEqual(newer.layoutNotice,
-                       "This player runs a newer PodBox library layout (6) than CrateDigger knows (5)")
+                       "This iPod runs a newer PodBox library layout (6) than CrateDigger knows (5)")
     }
 
     func testNoPlaylistCapabilityWithoutPrefix() {

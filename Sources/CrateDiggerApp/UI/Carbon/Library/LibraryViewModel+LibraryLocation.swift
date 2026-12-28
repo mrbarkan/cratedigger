@@ -118,6 +118,7 @@ extension LibraryViewModel {
         guard resolveLibraryLocation() != libraryLocation else { return }
 
         refreshAvailableCrates()   // adopts the new location and reloads the crate list
+        refreshDevicePlays()       // the list of imported plays is in that folder
         if case .localCrate(let name) = currentSource, !availableCrates.contains(name) {
             selectSource(.localAll)
         } else if isLocalSource {

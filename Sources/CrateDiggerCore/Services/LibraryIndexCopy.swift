@@ -3,7 +3,8 @@ import Foundation
 /// The file types that make up a library index: crate membership lists, the
 /// shared track store, listening history, the old artist picture records
 /// (`library.cdartists`, read once to carry them into the profiles, then
-/// renamed `.bak`), the artist profiles (`library.cdartistinfo`) and the smart
+/// renamed `.bak`), the artist profiles (`library.cdartistinfo`), the plays
+/// already imported from players (`library.cddeviceplays`) and the smart
 /// crates' rule files (`<name>.cdsmart`). Moving
 /// the index and copying it both read this list, so a new index file is
 /// added here once, not in each. Top-level files only: the profiles'
@@ -11,7 +12,8 @@ import Foundation
 /// carries and the offline copy leaves out (photo bytes are too large; the
 /// page shows a placeholder for them while the drive is out).
 public enum LibraryIndexFiles {
-    public static let extensions: Set<String> = ["cdcrate", "cdtracks", "cdplays", "cdartists", "cdartistinfo", SmartCrateStore.fileExtension]
+    public static let extensions: Set<String> = ["cdcrate", "cdtracks", "cdplays", "cdartists", "cdartistinfo",
+                                                 DevicePlayLedger.fileExtension, SmartCrateStore.fileExtension]
     /// Folders beside the index files that move with them.
     public static let movedFolders = [ArtistProfileStore.photosFolder]
 

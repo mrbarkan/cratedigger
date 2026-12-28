@@ -8,7 +8,7 @@ struct AlbumRow: View {
     /// Built by the view model so a drag inside a multi-selection carries all of it.
     var dragPayload: String? = nil
     let isPlayingHere: Bool
-    /// Something under this album is queued for a device — see DeviceQueueBar.
+    /// Something under this album is queued for a device — see `hasPendingSync`.
     var pendingSync: Bool = false
     let onSelect: () -> Void
 

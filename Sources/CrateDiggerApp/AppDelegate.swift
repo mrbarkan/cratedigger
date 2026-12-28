@@ -84,26 +84,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// A quit while files are being rewritten waits for them. A cover embed cut
     /// off mid-file leaves that track without its new art, and a tag write cut
     /// off before its index update leaves the library showing the old tags. A
-    /// tag batch ends after the file it is on.
+    /// tag batch ends after the file it is on, a video run after a copy that has
+    /// begun, and a firmware run where it can stop: at once, or after the disk
+    /// check or the switch. One that hangs on the iPod is not waited for.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model = mainWindowController?.model,
-              model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 else { return .terminateNow }
+        guard let model = mainWindowController?.model else { return .terminateNow }
+        let isWaited = model.artworkEmbedsRunning > 0 || model.tagWritesRunning > 0 || model.isRunningVideos
+            || model.isFirmwareRunKeepingTheAppOpen
+        guard isWaited else {
+            model.stopFirmwareRun(.quit)
+            return .terminateNow
+        }
         let quitWhenDone = { [weak model] in
-            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0 else { return }
+            guard let model, model.artworkEmbedsRunning == 0, model.tagWritesRunning == 0,
+                  !model.isRunningVideos, !model.isFirmwareRunKeepingTheAppOpen else { return }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         model.onArtworkEmbedsFinished = quitWhenDone
         model.onTagWritesFinished = quitWhenDone
         model.tagWriteStop.stop()
+        if model.isRunningVideos { model.stopVideos(ended: quitWhenDone) }
+        if model.firmwareRun != nil { model.stopFirmwareRunToQuit(ended: quitWhenDone) }
         // Say why the app is still open; it quits by itself when they end.
-        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE" : "FINISHING COVERS", seconds: 600)
+        model.showOLEDNotice(model.tagWritesRunning > 0 ? "FINISHING TAG SAVE"
+            : model.artworkEmbedsRunning > 0 ? "FINISHING COVERS"
+            : model.isRunningVideos ? "FINISHING VIDEO"
+            : FirmwareSheetText.quitNotice(model.firmwareRun?.sheet.flow.phase), seconds: 600)
         AppLog.library.notice(
-            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s) and \(model.tagWritesRunning) tag write(s) to finish"
+            "Quit waits for \(model.artworkEmbedsRunning) cover embed(s), \(model.tagWritesRunning) tag write(s) \(model.isRunningVideos ? 1 : 0) video run(s) and \(model.firmwareRun == nil ? 0 : 1) firmware run(s) to finish"
         )
         return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // A name or folder still being typed counts, as when its field is left.
+        // A folder that has to be asked about does not: nobody can answer now.
+        mainWindowController?.model.devicePages.textFields.commit(asks: false)
         // The one snapshot whose position has to be exact.
         mainWindowController?.model.savePlaybackSnapshot()
         mainWindowController?.model.clearWidgetFeed()
@@ -377,6 +393,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.importSACDISO()
     }
 
+    @objc private func convertVideos(_ sender: Any?) {
+        mainWindowController?.convertVideos()
+    }
+
     @objc private func newSmartCrate(_ sender: Any?) {
         mainWindowController?.newSmartCrate()
     }
@@ -412,8 +432,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         mainWindowController?.toggleCompactPlayer()
     }
 
-    /// Menu actions the compact player treats differently; see
-    /// `CompactCommandPolicy`. Anything not mapped works in both layouts.
+    /// Menu actions that behave differently in the compact player or on a
+    /// device page; see `CompactCommandPolicy`. Anything not mapped always works.
     private static func playerCommand(for action: Selector?) -> PlayerCommand? {
         switch action {
         case #selector(findInLibrary(_:)):           return .find
@@ -447,6 +467,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         } else {
             showMiniPlayer(sender)
         }
+    }
+
+    /// For what shows itself in the main window (`openDevicePage`).
+    @objc private func showMainWindow(_ sender: Any?) {
+        exitMiniPlayer()
     }
 
     /// Return from the mini player to the full app (keeps the mini's position).
@@ -563,6 +588,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// CRATEDIGGER_ARTIST_PICTURES=1 presents the Artist Pictures sheet at
     /// +4 s with twelve made-up artists, one or more in every state
     /// (`ArtistPicturesSheetModel.debugSample`): no device, no network.
+    /// CRATEDIGGER_DEVICE_PAGE=<page>[:<state>] shows a device page with
+    /// made-up values (`debugShowDevicePage` lists the pages and states).
+    /// CRATEDIGGER_VIDEOS=choosing (or `running`, `finished`) presents the
+    /// Convert Videos sheet at +4 s with made-up videos in every state
+    /// (`VideosSheetModel.debugSample`).
     private func installSnapshotHookIfRequested() {
         let env = ProcessInfo.processInfo.environment
         if env["CRATEDIGGER_MINI"] != nil {
@@ -625,6 +655,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 sheet.load()
             }
         }
+        // The Convert Videos sheet with made-up videos: no device, no ffmpeg,
+        // nothing written.
+        if let raw = env["CRATEDIGGER_VIDEOS"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                guard let host = self?.mainWindowController?.window?.contentViewController else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                host.presentAsSheet(VideosSheetController(
+                    sheet: .debugSample(raw), maxListHeight: DeviceReviewSheetController.maxListHeight(for: host.view.window)))
+            }
+        }
         if let raw = env["CRATEDIGGER_DEVICE_REVIEW"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
                 guard let model = self?.mainWindowController?.model,
@@ -654,13 +694,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // PodBox UI, for a window capture without the owner's iPod:
         // CRATEDIGGER_PODBOX_UI=<mount point> names a FAT disk image attached
         // (browsable, so detection sees it) OUTSIDE /Volumes, holding a
-        // FakeIPod-like .rockbox. It saves a device profile for it, browses it
-        // on DEVICES, then opens Preferences ▸ Devices. It refuses /Volumes,
-        // and refuses to run unless CFFIXED_USER_HOME points the preferences
-        // at a scratch home, so the profile never reaches the real ones.
+        // FakeIPod-like .rockbox. It saves a device profile for it and opens
+        // its Overview. It refuses /Volumes, and refuses to run unless
+        // CFFIXED_USER_HOME points the preferences at a scratch home, so the
+        // profile never reaches the real ones.
         // CRATEDIGGER_DEVICE_SUMMARY=1 presents a fabricated device summary
         // with next steps and an Eject key that only logs. Nothing is written
-        // to any device by either.
+        // to any device by either. CRATEDIGGER_FIRMWARE_UI=<steps> then presses
+        // the buttons of the firmware sheet (`FirmwareScenario`), which does
+        // write, and so has more conditions of its own.
         if let raw = env["CRATEDIGGER_PODBOX_UI"] {
             let path = URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath().path
             if path == "/Volumes" || path.hasPrefix("/Volumes/") || env["CFFIXED_USER_HOME"] == nil {
@@ -674,16 +716,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     if model.deviceProfile(for: device) == nil {
                         var profile = DeviceProfileSuggester.suggestedProfile(for: device)
                         profile.kind = .rockboxIPod
-                        PreferencesStore.shared.upsertExternalDeviceProfile(profile)
+                        PreferencesStore.shared.addExternalDeviceProfile(profile)
                     }
                     model.refreshDevices()
                     model.selectSource(.device(volumePath: device.volumeURL.path))
                     model.oledView = .devices
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-                        PreferencesWindowController.initialTab = "devices"
-                        self?.showPreferences(nil)
-                    }
+                    FirmwareScenario.startIfAsked(model: model, device: device)
                 }
+            }
+        }
+        // A page of a made-up device in the main window: no device, nothing read.
+        // Refused unless the preferences are the run's own.
+        if let raw = env["CRATEDIGGER_DEVICE_PAGE"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.mainWindowController?.model.debugShowDevicePage(raw)
             }
         }
         if env["CRATEDIGGER_DEVICE_SUMMARY"] != nil {
@@ -698,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     tone: .success,
                     showsDetailsButton: true
                 )
-                report.nextSteps = ["Removed 2 Mac metadata files."]
+                report.nextSteps = ["Cleared 2 Mac leftovers."]
                     + PodBoxNextSteps.after([.audio, .covers, .cleanup],
                                             firmware: DeviceFirmware(flavour: .podBox, layout: 5, build: nil))
                 report.eject = { NSLog("[device-summary] Eject pressed (fabricated, nothing ejected)") }
@@ -913,7 +960,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     profileID: profile.id,
                     deviceName: profile.name,
                     destinationRoot: URL(fileURLWithPath: profile.rootDisplayPath ?? "/Volumes/\(profile.name)"),
-                    tracks: Array(Self.previewTracks(from: model).prefix(11))
+                    tracks: Array(Self.previewTracks(from: model).prefix(11)),
+                    openedSettings: profile.transferSettings
                 )
                 // Seeded from the device as the real route does, so the
                 // cockpit shows the device's settings (and Cancel saves those
@@ -1765,7 +1813,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let command = Self.playerCommand(for: menuItem.action),
-           CompactCommandPolicy.availability(command, in: currentLayout) == .disabled {
+           CompactCommandPolicy.availability(command, in: currentLayout,
+                                             onDevicePage: mainWindowController?.isOnDevicePage ?? false) == .disabled {
             return false
         }
         switch menuItem.action {
@@ -1818,8 +1867,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
              #selector(transferToDevice(_:)):
             return (mainWindowController?.currentSelectionURL() != nil)
                 && !(mainWindowController?.isConversionRunning ?? false)
+        case #selector(convertVideos(_:)):
+            // The sheet can be hidden while it works; this brings it back.
+            menuItem.title = mainWindowController?.model.hasVideosUnderWay == true ? "Show Videos…" : "Convert Videos…"
+            return true
         case #selector(cancelConversion(_:)):
-            // Not during a SYNC: it has no cancel.
+            // During a SYNC too, until it has been told to stop.
             return mainWindowController?.canCancelConversion ?? false
         case #selector(checkForUpdates(_:)):
             // Off in a development build, which has no update feed — see
@@ -1947,6 +2000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let transferItem = makeItem(title: "Transfer to Device…", action: #selector(transferToDevice(_:)), key: "t")
         transferItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(transferItem)
+        fileMenu.addItem(makeItem(title: "Convert Videos…", action: #selector(convertVideos(_:))))
         fileMenu.addItem(makeItem(title: "Cancel Conversion", action: #selector(cancelConversion(_:)), key: "."))
         fileMenuItem.submenu = fileMenu
 

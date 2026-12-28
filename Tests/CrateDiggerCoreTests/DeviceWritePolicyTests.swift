@@ -3,8 +3,7 @@ import XCTest
 
 final class DeviceWritePolicyTests: XCTestCase {
     private let policy = DeviceWritePolicy(musicSubpath: "Music")
-    private let allRoles: Set<DeviceFileRole> = [.audio, .cover, .temp, .artistPicture, .artistFolderPicture,
-                                                 .lyrics, .playlist, .centralCover, .ignoreMarker, .knownArtists]
+    private let allRoles = Set(DeviceFileRole.allCases)
     private let allReasons: [DeviceDeleteReason] = [.appleDouble, .ownedByCrateDigger, .userReplace, .staleTemp]
 
     private func assertAllowed(_ path: String, _ role: DeviceFileRole, policy: DeviceWritePolicy? = nil,
@@ -70,6 +69,30 @@ final class DeviceWritePolicyTests: XCTestCase {
         }
     }
 
+    /// A firmware folder CrateDigger parks or builds, and one the owner set
+    /// aside, is as protected as the live one.
+    func testDeniesEveryNameBeginningWithDotRockbox() {
+        for folder in [".rockbox-cd-new", ".rockbox-cd-podbox-261113", ".ROCKBOX-old-2026", ".rockbox_backup2"] {
+            for tree in [folder, "Music/\(folder)"] {
+                for music in ["Music", ""] {
+                    let policy = DeviceWritePolicy(musicSubpath: music, enabledRoles: allRoles)
+                    for role in allRoles {
+                        assertDenied("\(tree)/x.mp3", role, policy: policy)
+                    }
+                    for reason in allReasons {
+                        XCTAssertFalse(deleteAllowed("\(tree)/x.mp3", reason, policy: policy), "\(tree) \(reason)")
+                        XCTAssertFalse(deleteAllowed("\(tree)/._x.mp3", reason, policy: policy), "\(tree) \(reason)")
+                    }
+                }
+            }
+            XCTAssertTrue(DeviceWritePolicy.isDenied(component: folder), folder)
+        }
+        for folder in [".rock", "Rockbox"] {
+            XCTAssertFalse(DeviceWritePolicy.isDenied(component: folder), folder)
+            assertAllowed("Music/\(folder)/x.mp3", .audio)
+        }
+    }
+
     func testAllowsNamesAboveTheBMP() {
         assertAllowed("Music/\u{20000}/Prince \u{1F49C}/01 \u{1F3B8}.mp3", .audio)
     }
@@ -90,6 +113,31 @@ final class DeviceWritePolicyTests: XCTestCase {
             for role in allRoles { assertDenied(path, role, policy: rootPolicy) }
             for reason in allReasons { XCTAssertFalse(deleteAllowed(path, reason, policy: rootPolicy), path) }
         }
+    }
+
+    func testVideosAndPostersGoInTheirThreeFoldersOnly() {
+        let policy = DeviceWritePolicy(musicSubpath: "Music", enabledRoles: DeviceFileRole.forVideos)
+        for path in ["Movies/Heat (1995)/Heat (1995).m4v", "TV Shows/Lost/Season 1/Lost S01E01.m4v",
+                     "Music Videos/Can - Halleluhwah.m4v", "movies/a/b.M4V"] {
+            assertAllowed(path, .video, policy: policy)
+            assertAllowed(path + ".cdtmp", .temp, policy: policy)
+        }
+        for path in ["Movies/Heat.m4v", "Movies/a/b/c.m4v", "Movies/Heat/Heat.mp4", "TV Shows/Lost/Lost S01E01.m4v",
+                     "TV Shows/Lost/Extras/x.m4v", "Music Videos/Can/x.m4v", "Music/x.m4v", "x.m4v",
+                     "Music/Movies/a/b.m4v", "Movies/.rockbox/x.m4v", "Movies/a/._b.m4v"] {
+            assertDenied(path, .video, policy: policy)
+        }
+        for path in ["Movies/Heat/poster.jpg", "TV Shows/Lost/poster.jpg", "Music Videos/Can - Halleluhwah.jpg"] {
+            assertAllowed(path, .videoPoster, policy: policy)
+        }
+        for path in ["Movies/poster.jpg", "Movies/Heat/cover.jpg", "TV Shows/Lost/Season 1/poster.jpg",
+                     "Music Videos/Can/a.jpg", "Music/poster.jpg", "Music Videos/a.png"] {
+            assertDenied(path, .videoPoster, policy: policy)
+        }
+        assertDenied("Music/a.mp3", .audio, policy: policy)
+        let music = DeviceWritePolicy(musicSubpath: "")
+        assertDenied("Movies/Heat/Heat.m4v", .video, policy: music)
+        assertDenied("Movies/Heat/poster.jpg", .videoPoster, policy: music)
     }
 
     func testDeniesTraversalAndAbsolutePaths() {

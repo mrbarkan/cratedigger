@@ -20,7 +20,9 @@ extension LibraryViewModel {
             guard newValue != browser.filter.query else { return }
             browser.filter.query = newValue
             applyFilterChange()
-            if browser.filter.isActive { showSearchScreen() } else { searchCleared() }
+            guard browser.filter.isActive else { return searchCleared() }
+            devicePages.handle(.search)
+            showSearchScreen()
         }
     }
 
@@ -118,6 +120,7 @@ extension LibraryViewModel {
         // Collapsed or hidden, the browser has nowhere to show the field — same
         // courtesy "Go to Current Song" already does for the reveal.
         browserCollapsed = false
+        devicePages.handle(.search)
         showSearchField = true
         showSearchScreen()
         searchFocusPending = true
@@ -128,7 +131,7 @@ extension LibraryViewModel {
     /// it. Hiding takes the query with it, because a browser filtered by a
     /// field that isn't on screen reads as a bug rather than as a search.
     func toggleSearchField() {
-        if showSearchField {
+        if showSearchField, !isOnDevicePage {
             clearSearch()
             showSearchField = false
         } else {

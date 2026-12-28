@@ -10,9 +10,11 @@ import CrateDiggerCore
 extension LibraryViewModel {
 
     /// Returns `true` (and presents a prompt) when the track's file is missing,
-    /// so callers can bail out before attempting playback.
+    /// or on an iPod whose firmware is being changed, so callers can bail out
+    /// before attempting playback.
     func presentIfFileMissing(_ track: LoadedTrack) -> Bool {
         let url = track.track.fileURL
+        if refuseDuringFirmwareRun([track], "Play music from it") { return true }
         guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else { return false }
         presentMissingFile(track)
         return true
@@ -293,6 +295,7 @@ extension LibraryViewModel {
                     self?.libraryVolumesChanged()
                     self?.recomputeOfflineVolumes()
                     self?.recomputeMissingFiles()
+                    self?.stopWaitingForAnUnpluggedIPod()
                     self?.refreshCDs()
                     self?.refreshDevices()
                     // Files on a drive that just mounted can be asked now.
@@ -300,12 +303,16 @@ extension LibraryViewModel {
                 }
             }
         }
-        // Adding/removing a device profile in Settings changes which mounted
-        // volumes qualify as devices — re-filter immediately.
+        // A change of a device's settings reaches a send that waits in CNVRT.
+        // Adding or removing one changes which mounted volumes qualify as
+        // devices: re-filter immediately.
         NotificationCenter.default.addObserver(
             forName: PreferencesStore.deviceProfilesDidChange, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refreshDevices() }
+            Task { @MainActor in
+                self?.followDeviceOfWaitingSend()
+                self?.refreshDevices()
+            }
         }
     }
 

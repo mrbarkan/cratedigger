@@ -89,7 +89,7 @@ final class ArtistPicturePlannerTests: XCTestCase {
         try album("Air", folder: "1998 Moon Safari")
         let plan = plan(["air": picture])
         XCTAssertEqual(paths(plan), ["Artwork/People/Air.jpg"])
-        guard case let .write(_, role, .data(data), replacesForeign, subject)? = plan.operations.first else {
+        guard case let .write(_, role, .data(data), replacesForeign, subject, _)? = plan.operations.first else {
             return XCTFail("expected a write")
         }
         XCTAssertEqual(role, .artistPicture)
@@ -276,6 +276,36 @@ final class ArtistPicturePlannerTests: XCTestCase {
         XCTAssertEqual(plan([:]).noPictureYet, ["Air"])
     }
 
+    func testAPictureThatCannotBePreparedIsNotOneNotFound() throws {
+        try album("Air", folder: "1998 Moon Safari")
+        let plan = ArtistPicturePlanner.plan(
+            artists: artists(), tree: tree(), pictures: .init(has: { _ in true }, bytes: { _ in nil }),
+            destination: .artworkFolder, ownedKeys: { _ in nil }, sha256OnDevice: sha)
+        XCTAssertEqual(plan.unprepared, ["Air"])
+        XCTAssertEqual(plan.noPictureYet, ["Air"], "it waits for a pick as well")
+        XCTAssertEqual(plan.reasons["Air"], "its picture could not be prepared for the iPod")
+    }
+
+    /// Whose picture proves that CrateDigger's show up: one it wrote, on this
+    /// disk, that nobody has changed.
+    func testOnlyCrateDiggersOwnPictureCountsAsSent() throws {
+        try album("Air", folder: "1998 Moon Safari")
+        try album("Weezer", folder: "1994 Weezer")
+        try iPod.addFile("Artwork/People/Air.jpg", Data("the owner's".utf8))
+        let owners = plan(["air": picture])
+        XCTAssertEqual(owners.alreadyHasPicture, ["Air"])
+        XCTAssertEqual(owners.sent, [])
+        XCTAssertTrue(owners.isOwnersOnly)
+
+        apply(plan(["weezer": picture]))
+        let both = plan(["air": picture, "weezer": picture])
+        XCTAssertEqual(both.sent, ["Weezer"])
+        XCTAssertFalse(both.isOwnersOnly)
+
+        try iPod.addFile("Artwork/People/Weezer.jpg", Data("changed".utf8))
+        XCTAssertEqual(plan(["air": picture, "weezer": picture]).sent, [])
+    }
+
     // MARK: Budget and artist folders
 
     /// In memory: 1,899 owner files in /Artwork/People, room for one more.
@@ -294,7 +324,7 @@ final class ArtistPicturePlannerTests: XCTestCase {
                      ArtistOnDevice(name: "Cee", albumFolders: ["Music/Mixed/C1"], trackCount: 1)]
         let plan = plan(["ay": picture, "bee": picture, "cee": picture], artists: three, tree: crowdedTree())
         XCTAssertEqual(paths(plan), ["Artwork/People/Ay.jpg", "Music/Bee/folder.jpg"])
-        guard case let .write(_, role, _, _, _)? = plan.operations.last else { return XCTFail("no write") }
+        guard case let .write(_, role, _, _, _, _)? = plan.operations.last else { return XCTFail("no write") }
         XCTAssertEqual(role, .artistFolderPicture)
         XCTAssertEqual(plan.overBudget, ["Cee"])
     }

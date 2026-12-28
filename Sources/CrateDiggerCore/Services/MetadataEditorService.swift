@@ -162,7 +162,10 @@ public final class MetadataEditorService: @unchecked Sendable {
             "-map", "1:0",
             "-c", "copy",
             "-map_metadata", "0",
-            "-disposition:v", "attached_pic"
+            "-disposition:v", "attached_pic",
+            // Unmarked it becomes "Other" in a FLAC, which macOS passes over.
+            "-metadata:s:v:0", "title=Album cover",
+            "-metadata:s:v:0", "comment=Cover (front)"
         ]
 
         if fileURL.pathExtension.lowercased() == "mp3" {

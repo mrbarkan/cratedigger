@@ -70,6 +70,12 @@ final class DoPPlaybackEngine: PlaybackEngineProtocol {
         }
     }
 
+    func unload() {
+        stopEngine()
+        info = nil
+        mapped = nil
+    }
+
     func play() {
         guard let info, mapped != nil else { return }
         if audioEngine == nil {

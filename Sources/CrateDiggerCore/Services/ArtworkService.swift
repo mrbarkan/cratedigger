@@ -280,6 +280,13 @@ public final class ArtworkService: ArtworkPreparing {
     }
 
     private func embeddedArtwork(for trackURL: URL, preloadedMetadata: [AVMetadataItem]?) async -> ArtworkAsset? {
+        if let known = await systemArtwork(for: trackURL, preloadedMetadata: preloadedMetadata) { return known }
+        guard trackURL.pathExtension.lowercased() == "flac" else { return nil }
+        return FLACPicture.data(in: trackURL).flatMap { artworkAsset(from: $0, source: .embedded) }
+    }
+
+    /// The embedded picture as macOS reads it.
+    private func systemArtwork(for trackURL: URL, preloadedMetadata: [AVMetadataItem]?) async -> ArtworkAsset? {
         if let preloadedMetadata {
             guard let data = await Self.firstArtworkData(in: preloadedMetadata) else {
                 return nil

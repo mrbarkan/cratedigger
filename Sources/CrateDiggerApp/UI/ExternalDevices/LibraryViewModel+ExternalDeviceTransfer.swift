@@ -7,9 +7,29 @@ import Foundation
 /// overriding the normal saved-output-destination + batch-scope for this one run.
 struct PendingDeviceConversion {
     let profileID: UUID
-    let deviceName: String
-    let destinationRoot: URL
-    let tracks: [LoadedTrack]
+    var deviceName: String
+    var destinationRoot: URL
+    var tracks: [LoadedTrack]
+    /// The device's settings that the cockpit's rows started from, moved on
+    /// with every change of the device: what differs from them was picked in
+    /// the cockpit.
+    var openedSettings: ExternalDeviceTransferSettings
+}
+
+extension PendingDeviceConversion {
+    /// A send of `tracks` to `profile`. One that waits for the same device
+    /// takes them on, also when its music folder is another by now: starting
+    /// over would throw away what was sent to it before without a word.
+    init(to profile: ExternalDeviceProfile, mountedAt root: URL, tracks: [LoadedTrack],
+         joining waiting: PendingDeviceConversion?) {
+        let destination = ExternalDeviceTransferPlanner().destinationRoot(for: profile, mountedAt: root)
+        let same = waiting.flatMap { $0.profileID == profile.id ? $0 : nil }
+        let queued = same?.tracks ?? []
+        let known = Set(queued.map(\.track.fileURL.path))
+        self.init(profileID: profile.id, deviceName: profile.name, destinationRoot: destination,
+                  tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) },
+                  openedSettings: same?.openedSettings ?? profile.transferSettings)
+    }
 }
 
 extension LibraryViewModel {
@@ -28,11 +48,7 @@ extension LibraryViewModel {
         }
 
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else {
-            appAlert = .error(
-                title: "Device profile missing",
-                message: "The selected device profile could not be found. Open Preferences > Devices and choose the device again."
-            )
-            return
+            return showDeviceNoLongerSaved()
         }
 
         // No artwork hydration here: copy-mode transfers move the original files
@@ -65,7 +81,11 @@ extension LibraryViewModel {
                     AppLog.conversion.notice("User cancelled device root selection")
                     return
                 }
-                let destinationRoot = ExternalDeviceTransferPlanner().destinationRoot(for: resolved, mountedAt: mountedRoot)
+                // Another disk chosen by mistake is told here, not at SEND.
+                guard mountedDevice(for: resolved, at: mountedRoot) != nil else { return }
+                let isRoutedHere = pendingDeviceConversion?.profileID == resolved.id
+                // Leaving another device's route: what was picked for it is kept on it.
+                if !isRoutedHere { persistSelectionToDevice() }
 
                 // Hand off to the CNVRT cockpit: the device folder becomes this
                 // run's destination and the selected tracks its queue. Seed the
@@ -73,37 +93,21 @@ extension LibraryViewModel {
                 // land in the device's folder pattern (e.g. AlbumArtist/Album)
                 // rather than dumped flat into the music folder. The user can tweak
                 // inline before hitting Go; the pre-device selection is restored
-                // after the run.
-                let routedBefore = pendingDeviceConversion
-                let alreadyQueued = routedBefore.flatMap {
-                    $0.profileID == resolved.id && $0.destinationRoot == destinationRoot ? $0.tracks : nil
-                }
-                // Sending a second selection to the same device adds to the queue.
-                // Replacing it silently threw away everything picked so far, which
-                // is the whole point of filling the cockpit before pressing Go.
-                let queued = alreadyQueued ?? []
-                let known = Set(queued.map(\.track.fileURL.path))
+                // when the route is cancelled.
+                //
                 // Route *before* seeding: `conversionSelection` only saves itself
                 // as the user's own last selection while no device is routed, so
                 // seeding first would persist the iPod's format as theirs.
                 pendingDeviceConversion = PendingDeviceConversion(
-                    profileID: resolved.id,
-                    deviceName: resolved.name,
-                    destinationRoot: destinationRoot,
-                    tracks: queued + tracks.filter { !known.contains($0.track.fileURL.path) }
-                )
+                    to: resolved, mountedAt: mountedRoot, tracks: tracks, joining: pendingDeviceConversion)
 
                 // Seed the cockpit only on the first hand-off — a second one would
                 // save the already-device-seeded selection as "before device" and
                 // lose the user's own settings when the run restores them.
-                if alreadyQueued == nil {
-                    // Re-routing straight from one device to another: the old
-                    // device keeps what was tuned for it, and "before device"
-                    // must still mean the user's own settings, not the previous
-                    // device's.
-                    if let previous = routedBefore, previous.profileID != resolved.id {
-                        persistSelectionToDevice(conversionSelection, profileID: previous.profileID)
-                    }
+                if !isRoutedHere {
+                    // Re-routing straight from one device to another: "before
+                    // device" must still mean the user's own settings, not the
+                    // previous device's.
                     if conversionSelectionBeforeDevice == nil {
                         conversionSelectionBeforeDevice = conversionSelection
                     }
@@ -341,7 +345,7 @@ extension LibraryViewModel {
 
             guard !plan.copies.isEmpty || !plan.deletions.isEmpty || !plan.unplanned.isEmpty else {
                 // Nothing to write is a finished send: its answers stand.
-                rememberDeviceAnswers(answers, of: review, profileID: resolved.id)
+                rememberDeviceAnswers(answers, of: review, sentByHand: sourceTracks, profileID: resolved.id)
                 let closing = await finishSessionWithNothingSent(device: device, profile: resolved)
                 appAlert = .info(
                     title: "Nothing to transfer",
@@ -378,7 +382,7 @@ extension LibraryViewModel {
             // progress ends before the deletions, covers and patch do.
             isDeviceTransferRunning = true
             defer { isDeviceTransferRunning = false }
-            rememberDeviceAnswers(answers, of: review, profileID: resolved.id)
+            rememberDeviceAnswers(answers, of: review, sentByHand: sourceTracks, profileID: resolved.id)
 
             let (report, outcome, endJob) = await runCopyTransferQueue(plan: plan, deviceName: resolved.name, door: door)
 
@@ -415,6 +419,9 @@ extension LibraryViewModel {
 
     // MARK: - Mounted root
 
+    /// The device's folder on the mounted disk, asked for when the saved
+    /// bookmark no longer finds it. nil when the owner cancels, or the device
+    /// was removed meanwhile. `profile` ends as it is saved then.
     @MainActor
     func resolveMountedRoot(
         for profile: inout ExternalDeviceProfile,
@@ -423,10 +430,11 @@ extension LibraryViewModel {
         if let bookmark = profile.rootBookmark,
            let (refreshed, resolved) = PreferencesStore.refreshBookmarkIfStale(bookmark) {
             if refreshed != bookmark || profile.rootDisplayPath != resolved.url.path {
-                profile.rootBookmark = refreshed
-                profile.rootDisplayPath = resolved.url.path
-                profile.updatedAt = Date()
-                prefs.upsertExternalDeviceProfile(profile)
+                guard let saved = prefs.changeExternalDeviceProfile(profile.id, {
+                    $0.rootBookmark = refreshed
+                    $0.rootDisplayPath = resolved.url.path
+                }) else { return nil }
+                profile = saved
             }
             return resolved.url
         }
@@ -435,13 +443,112 @@ extension LibraryViewModel {
             return nil
         }
 
-        if let bookmark = try? PreferencesStore.makeBookmark(for: chosen) {
-            profile.rootBookmark = bookmark
-            profile.rootDisplayPath = chosen.path
-            profile.updatedAt = Date()
-            prefs.upsertExternalDeviceProfile(profile)
-        }
+        // The panel was open for as long as the owner wanted.
+        guard let now = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profile.id }) else { return nil }
+        profile = now
+        guard !refuseNoDisk(chosen, for: profile) else { return nil }
+        let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
+        guard !refuseTakenDisk(chosen, volumeUUID: uuid, for: profile) else { return nil }
+        // Another disk than the device's own is not its new place: nothing is
+        // saved, and the caller says so and writes nothing.
+        if let uuid, let known = profile.volumeUUID, uuid != known { return chosen }
+        guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else { return chosen }
+        guard let saved = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: uuid, of: profile,
+                                                presentingFrom: host) else { return nil }
+        profile = saved
         return chosen
+    }
+
+    /// Choose… on the device pages: the owner says where the device is. Only
+    /// their preferences change.
+    @MainActor
+    func chooseMountedRoot(profileID: UUID) {
+        guard let host = presentationHostViewController,
+              let asked = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
+        Task { @MainActor in
+            guard let chosen = await promptForMountedDeviceRoot(profileName: asked.name, presentingFrom: host),
+                  let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
+            guard !isDeviceHeldStill(profileID) else { return showDeviceBusyAlert("Choose where it is") }
+            guard !refuseNoDisk(chosen, for: profile) else { return }
+            let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
+            guard !refuseTakenDisk(chosen, volumeUUID: uuid, for: profile) else { return }
+            guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else {
+                appAlert = .error(title: "CrateDigger cannot keep that folder",
+                                  message: "Nothing was changed. Check that \(profile.name) is still connected and choose it again.")
+                return
+            }
+            _ = await saveMountedRoot(chosen, bookmark: bookmark, volumeUUID: uuid, of: profile,
+                                      presentingFrom: host) { [self] in
+                guard isDeviceHeldStill(profileID) else { return true }
+                showDeviceBusyAlert("Choose where it is")
+                return false
+            }
+        }
+    }
+
+    /// true, once the owner was told, for a folder on a disk or this Mac's own.
+    @MainActor
+    private func refuseNoDisk(_ chosen: URL, for profile: ExternalDeviceProfile) -> Bool {
+        guard let refusal = ChosenDevicePlace(chosen).refusal(for: profile) else { return false }
+        appAlert = .error(title: "Nothing was changed", message: refusal)
+        return true
+    }
+
+    /// true, once the owner was told, for the disk of another saved device.
+    @MainActor
+    private func refuseTakenDisk(_ chosen: URL, volumeUUID: String?, for profile: ExternalDeviceProfile) -> Bool {
+        let saved = prefs.savedExternalDeviceProfiles
+        let mounted = saved.reduce(into: [UUID: String]()) { $0[$1.id] = mountedDevice(forProfileID: $1.id)?.volumeURL.path }
+        guard let refusal = DeviceSetupChange.takenDisk(for: profile, volumeUUID: volumeUUID, path: chosen.path,
+                                                        saved: saved, mounted: mounted) else { return false }
+        appAlert = .error(title: refusal.title, message: refusal.message)
+        return true
+    }
+
+    /// Asks first when the new place loses something. nil when the owner says
+    /// no, or the device was removed meanwhile.
+    ///
+    /// `mayStill`: asked once the question is answered, as a Sync can begin
+    /// behind it. The Sync that asks itself says yes.
+    @MainActor
+    private func saveMountedRoot(_ chosen: URL, bookmark: Data, volumeUUID uuid: String?, of profile: ExternalDeviceProfile,
+                                 presentingFrom host: NSViewController,
+                                 mayStill: () -> Bool = { true }) async -> ExternalDeviceProfile? {
+        if let question = DeviceSetupChange.anotherDisk(for: profile, volumeUUID: uuid) {
+            guard await confirmNewDisk(question, presentingFrom: host), mayStill() else { return nil }
+        }
+        return prefs.changeExternalDeviceProfile(profile.id) {
+            $0.bind(bookmark: bookmark, path: chosen.path, volumeUUID: uuid)
+        }
+    }
+
+    /// The chosen disk is not that of the saved device. Leads to Setup, where
+    /// the owner says which one it is.
+    @MainActor
+    func askWhereItIs(_ profile: ExternalDeviceProfile, _ title: String, because reason: String) {
+        appAlert = .actionable(title: title, message: reason + " Open Setup on its pages and choose where it is again.",
+                               actionTitle: "Open Setup") { [weak self] in
+            self?.openWhereItIs(profileID: profile.id)
+        }
+    }
+
+    /// The device was removed while something was on its way to it.
+    @MainActor
+    func showDeviceNoLongerSaved() {
+        appAlert = .error(title: "This device is not saved any more",
+                          message: "Nothing was sent. Press + beside DEVICES in SOURCES to add it again.")
+    }
+
+    @MainActor
+    private func confirmNewDisk(_ question: DeviceSetupChange.Question,
+                                presentingFrom host: NSViewController) async -> Bool {
+        let alert = NSAlert()
+        alert.messageText = question.title
+        alert.informativeText = question.message
+        alert.addButton(withTitle: question.key)
+        alert.addButton(withTitle: "Cancel")
+        guard let window = host.view.window else { return alert.runModal() == .alertFirstButtonReturn }
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
     @MainActor
@@ -454,8 +561,8 @@ extension LibraryViewModel {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
-        panel.title = "Choose \(profileName) root"
-        panel.message = "Select the mounted device root, such as /Volumes/IPOD or the SD card volume."
+        panel.title = "Where is \(profileName)?"
+        panel.message = "Choose the disk itself, such as IPOD or the SD card, not a folder on it."
         panel.prompt = "Choose"
 
         return await withCheckedContinuation { continuation in

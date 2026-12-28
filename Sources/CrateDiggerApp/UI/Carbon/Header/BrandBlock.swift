@@ -3,6 +3,8 @@ import SwiftUI
 struct BrandBlock: View {
     @Environment(\.carbon) private var theme
     @EnvironmentObject private var model: LibraryViewModel
+    /// Observed so `isOnDevicePage` follows a turned page.
+    @EnvironmentObject private var devicePages: DevicePagesModel
 
     var body: some View {
         // Brand column: the name alone on the brand row, then a 2 × 4 grid of
@@ -41,10 +43,14 @@ struct BrandBlock: View {
                               tip: addToCrateTip, highlighted: canAddToCrate) {
                         model.addSelectionToCrate(crateName: model.targetCrateName)
                     }
+                    // These two act on the browser's selection, which a device
+                    // page hides.
+                    .disabled(model.isOnDevicePage)
                     LibButton(name: "Transfer To", systemImage: "arrow.up.forward.square",
                               tip: "Transfer the current selection to an external device") {
                         model.requestExternalDeviceTransfer()
                     }
+                    .disabled(model.isOnDevicePage)
                 }
                 VStack(spacing: HeaderKeyMetrics.rowGap) {
                     LibButton(name: "Go to Current Song", systemImage: "scope",
@@ -76,7 +82,7 @@ struct BrandBlock: View {
     }
 
     private var canAddToCrate: Bool {
-        !model.selectedTracksForCrateAdd().isEmpty
+        !model.isOnDevicePage && !model.selectedTracksForCrateAdd().isEmpty
     }
 
     private var addToCrateTip: String {

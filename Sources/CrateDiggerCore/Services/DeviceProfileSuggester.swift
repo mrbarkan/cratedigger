@@ -54,4 +54,23 @@ public enum DeviceProfileSuggester {
         profile.volumeUUID = device.volumeUUID
         return profile
     }
+
+    /// The settings a device being added starts with. One that runs PodBox gets
+    /// the folder layout PodBox reads best.
+    public static func newDevice(from device: MountedDevice, firmware: DeviceFirmware?) -> ExternalDeviceProfile {
+        var profile = suggestedProfile(for: device)
+        guard profile.kind == .rockboxIPod, firmware?.flavour == .podBox,
+              let template = RockboxLayoutPreset.podBoxRecommended.template else { return profile }
+        profile.transferSettings.templateConfig = template
+        profile.transferSettings.folderStructureMode = .metadataTemplate
+        return profile
+    }
+
+    /// Those of `connected` that are not saved yet, ready to be added. Reads
+    /// each of them, so off the main actor.
+    public static func newDevices(among connected: [MountedDevice],
+                                  saved: [ExternalDeviceProfile]) -> [ExternalDeviceProfile] {
+        connected.filter { ExternalDeviceProfile.match($0, in: saved) == nil }
+            .map { newDevice(from: $0, firmware: DeviceFirmwareProbe.probe(volumeRoot: $0.volumeURL)) }
+    }
 }

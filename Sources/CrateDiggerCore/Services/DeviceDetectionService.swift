@@ -65,25 +65,31 @@ public struct DeviceDetectionService {
     }
 
     public func detectDevices() -> [MountedDevice] {
-        let keys: [URLResourceKey] = [
-            .volumeNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey,
-            .volumeIsInternalKey, .volumeIsBrowsableKey, .volumeUUIDStringKey
-        ]
-        let urls = fileManager.mountedVolumeURLs(
-            includingResourceValuesForKeys: keys,
-            options: [.skipHiddenVolumes]
-        ) ?? []
+        volumes().compactMap(Self.device(at:))
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
-        var devices: [MountedDevice] = []
-        for url in urls {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-            let removable = (values.volumeIsRemovable ?? false) || (values.volumeIsEjectable ?? false)
-            let isInternal = values.volumeIsInternal ?? false
-            let browsable = values.volumeIsBrowsable ?? true
-            guard removable, !isInternal, browsable else { continue }
-            let name = values.volumeName ?? url.lastPathComponent
-            devices.append(MountedDevice(name: name, volumeURL: url, volumeUUID: values.volumeUUIDString))
-        }
-        return devices.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    private static let keys: Set<URLResourceKey> = [
+        .volumeNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey,
+        .volumeIsInternalKey, .volumeIsBrowsableKey, .volumeUUIDStringKey
+    ]
+
+    func volumes() -> [URL] {
+        fileManager.mountedVolumeURLs(includingResourceValuesForKeys: Array(Self.keys),
+                                      options: [.skipHiddenVolumes]) ?? []
+    }
+
+    /// nil when `url`, from the system's list, is no removable volume, or no
+    /// longer: it is read anew, since that URL remembers what it was told, and
+    /// one that was ejected right then would mix with the Mac's own disk.
+    static func device(at url: URL) -> MountedDevice? {
+        let url = URL(fileURLWithPath: url.path, isDirectory: true)
+        guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
+        let removable = (values.volumeIsRemovable ?? false) || (values.volumeIsEjectable ?? false)
+        let isInternal = values.volumeIsInternal ?? false
+        let browsable = values.volumeIsBrowsable ?? true
+        guard removable, !isInternal, browsable else { return nil }
+        return MountedDevice(name: values.volumeName ?? url.lastPathComponent, volumeURL: url,
+                             volumeUUID: values.volumeUUIDString)
     }
 }

@@ -47,6 +47,38 @@ final class ListeningStatsTests: XCTestCase {
         XCTAssertEqual(stats.playCount, 3, "the lifetime count still moves with every play")
     }
 
+    func testAnOlderPlayNeverMovesLastPlayedBack() {
+        var stats = ListeningStats(dateAdded: added)
+        let september = Date(timeIntervalSince1970: 1_788_436_800)
+        stats.recordPlay(at: september, calendar: utc)
+        stats.recordPlay(at: september.addingTimeInterval(-40 * 86_400), calendar: utc)
+        XCTAssertEqual(stats.lastPlayed, september)
+        XCTAssertEqual(stats.playsByMonth, ["2026-07": 1, "2026-09": 1])
+    }
+
+    func testAnUndatedPlayIsOnlyACount() {
+        var stats = ListeningStats(dateAdded: added)
+        stats.recordUndatedPlay()
+        XCTAssertEqual(stats, ListeningStats(playCount: 1, dateAdded: added))
+        stats.removeImportedPlay(at: nil, month: nil, restoringLastPlayed: nil)
+        XCTAssertEqual(stats, ListeningStats(dateAdded: added))
+    }
+
+    func testTakingAPlayBack() {
+        let first = Date(timeIntervalSince1970: 1_788_436_800), second = first.addingTimeInterval(3600)
+        var stats = ListeningStats(dateAdded: added)
+        stats.recordPlay(at: first, calendar: utc)
+        let before = stats
+        stats.recordPlay(at: second, calendar: utc)
+        stats.removeImportedPlay(at: second, month: "2026-09", restoringLastPlayed: first)
+        XCTAssertEqual(stats, before)
+        stats.removeImportedPlay(at: first, month: "2026-09", restoringLastPlayed: nil)
+        XCTAssertEqual(stats, ListeningStats(dateAdded: added), "an empty month is gone, not zero")
+        stats.removeImportedPlay(at: first, month: "2026-09", restoringLastPlayed: nil)
+        stats.removeImportedSkip()
+        XCTAssertEqual(stats, ListeningStats(dateAdded: added), "never below nothing")
+    }
+
     func testTheMonthKeyRespectsTheCalendarsTimeZone() {
         // 2026-09-30T23:30:00Z is still September in UTC but already October
         // in Auckland (UTC+13 in its summer).
@@ -345,6 +377,22 @@ final class ListeningStorePersistenceTests: XCTestCase {
 
         XCTAssertThrowsError(try store.save())
         XCTAssertEqual(try Data(contentsOf: fileURL), Data("this is not json".utf8))
+    }
+
+    /// There, and not to be opened: that is not a listener with no history.
+    func testAFileThatCannotBeOpenedIsUnreadableAndAMissingOneIsNot() throws {
+        XCTAssertFalse(ListeningStore(fileURL: fileURL).isUnreadable)
+        let store = ListeningStore(fileURL: fileURL)
+        store.recordPlay(path: ListeningStore.key(for: trackA), at: now)
+        try store.save()
+        let saved = try Data(contentsOf: fileURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: fileURL.path)
+        let locked = ListeningStore(fileURL: fileURL)
+        XCTAssertTrue(locked.isUnreadable)
+        locked.backfill(paths: [ListeningStore.key(for: trackB)], dateAdded: now)
+        XCTAssertThrowsError(try locked.save())
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fileURL.path)
+        XCTAssertEqual(try Data(contentsOf: fileURL), saved)
     }
 }
 #endif

@@ -1133,7 +1133,8 @@ private struct OLEDProgressLine: View {
 
 /// The scan / sync / cd / devices path ticker (dsp-ticker): a prefix label + a
 /// breadcrumb path (leaf lit) + optional trailing meta, above the cell rail.
-private struct DSPTicker: View {
+/// Internal rather than private so that a test can render it.
+struct DSPTicker: View {
     let prefix: String
     let path: AttributedString
     var meta: String? = nil
@@ -1152,6 +1153,9 @@ private struct DSPTicker: View {
             Text(path)
                 .font(CarbonFont.mono(10))
                 .tracking(0.4)
+                // For the parts without a colour of their own: the window's
+                // text colour is dark in the light appearance, the glass is not.
+                .foregroundStyle(oledFGo(0.85))
                 .lineLimit(1)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1576,23 +1580,43 @@ private struct ConversionPane: View {
                 path: AttributedString(model.conversionProgress.currentFilename ?? "—")
             )
         } cells: {
-            OLEDCells(cells)
+            OLEDCells(runningVideos.map(videoCells) ?? cells)
         }
     }
 
+    private func videoCells(_ videos: VideosSheetModel) -> [OLEDCellData] {
+        [
+            OLEDCellData(key: "Scope", value: "\(total)", sub: total == 1 ? "Video" : "Videos"),
+            OLEDCellData(key: "Format", value: "M4V", sub: "H.264"),
+            OLEDCellData(key: "Size", value: videos.size.title.uppercased(), sub: videos.size.pixels),
+            OLEDCellData(key: "Sound", value: "AAC", sub: "Stereo"),
+            OLEDCellData(key: "Output", value: videos.deviceName?.uppercased() ?? "FOLDER", sub: "Movies & TV")
+        ]
+    }
+
+    /// Videos run on the same channel, and none of the audio settings
+    /// below are theirs.
+    private var runningVideos: VideosSheetModel? {
+        model.videosSheet.flatMap { $0.isRunning ? $0 : nil }
+    }
+
     private var runningTitle: String {
-        model.pendingDeviceConversion?.deviceName.uppercased() ?? "CONVERT"
+        if runningVideos != nil { return "VIDEO" }
+        return model.pendingDeviceConversion?.deviceName.uppercased() ?? "CONVERT"
     }
 
     /// No count here — the readout and the ticker already carry it.
     private var runningSub: String {
+        if let videos = runningVideos {
+            return videos.deviceName.map { "For \($0)" } ?? "To a folder"
+        }
         let kind = model.isLosslessSelectedFormat ? "Lossless" : "Lossy"
         let verb = model.pendingDeviceConversion == nil ? "Converting" : "Sending"
         return "\(verb) · \(targetFormatPrimary) · \(kind)"
     }
 
     private var runningProgress: Double {
-        total > 0 ? Double(done) / Double(total) : 0
+        total > 0 ? (Double(done) + model.conversionProgress.partOfCurrent) / Double(total) : 0
     }
 
     private var previewBody: some View {
@@ -2470,6 +2494,8 @@ private struct DevicesPane: View {
         // something else said nothing about the sync at all.
         if let sync = model.deviceSyncProgress, sync.isRunning {
             syncBody(sync)
+        } else if let device = model.iPodHeldByFirmware {
+            firmwareBody(device)
         } else if let c = connected {
             deviceBody(profile: c.profile, device: c.device)
         } else if let sync = model.deviceSyncProgress {
@@ -2488,9 +2514,9 @@ private struct DevicesPane: View {
                 NPTitles(
                     title: sync.isRunning
                         ? "SYNC → \(sync.profileName.uppercased())"
-                        : "SYNC COMPLETE",
+                        : sync.wasCancelled ? "SYNC STOPPED" : "SYNC COMPLETE",
                     sub: sync.isRunning
-                        ? "Copying \(min(sync.completed + 1, sync.total)) of \(sync.total)"
+                        ? "\(sync.isRemoving ? "Removing" : "Copying") \(min(sync.completed + 1, sync.total)) of \(sync.total)"
                         : "\(sync.completed) track\(sync.completed == 1 ? "" : "s")"
                             + (sync.failed > 0 ? " · \(sync.failed) failed" : "")
                             + " · \(sync.profileName)",
@@ -2517,11 +2543,12 @@ private struct DevicesPane: View {
             // the glass so panes never resize as state flips (the old OLED
             // size-jump bug). Never put anything else in this slot.
             OLEDCells([
-                OLEDCellData(key: "Queue", value: "\(sync.total)", sub: "Tracks", valueColor: theme.cyan),
-                OLEDCellData(key: "Synced", value: "\(sync.completed)", sub: sync.isRunning ? "Copying" : "Done",
+                OLEDCellData(key: sync.isQueueOnly ? "Queue" : "Sync", value: "\(sync.total)", sub: "Tracks", valueColor: theme.cyan),
+                OLEDCellData(key: sync.doneWord, value: "\(sync.completed)",
+                             sub: sync.isRunning ? (sync.isRemoving ? "Removing" : "Copying") : sync.isQueueOnly ? "Done" : "Tracks",
                              valueColor: theme.orange),
                 OLEDCellData(key: "Failed", value: sync.failed > 0 ? "\(sync.failed)" : "—",
-                             sub: sync.failed > 0 ? "Kept in queue" : "None"),
+                             sub: sync.failed > 0 ? sync.failedNote : "None"),
                 OLEDCellData(key: "Device", value: sync.profileName.uppercased(), sub: "Target")
             ])
         }
@@ -2542,13 +2569,45 @@ private struct DevicesPane: View {
         return nil
     }
 
+    // MARK: Firmware run
+
+    /// Asks the iPod nothing: the run has it, unmounts it, and it may hang.
+    private func firmwareBody(_ device: MountedDevice) -> some View {
+        let name = model.name(of: device).uppercased()
+        let isSilent = model.isIPodSilent
+        let isRestarting = model.firmwareRestart != nil
+        return OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
+            HStack(alignment: .bottom, spacing: 18) {
+                DevGlyph()
+                NPTitles(title: name,
+                         sub: FirmwareSheetText.paneLine(isSilent: isSilent, isRestarting: isRestarting), titleSize: 40)
+            }
+        } readout: {
+            EmptyView()
+        } ticker: {
+            DSPTicker(prefix: "FIRMWARE", path: AttributedString(isSilent ? FirmwareSheetText.silentTicker
+                                                                    : isRestarting ? FirmwareSheetText.restartTicker
+                                                                    : model.firmwareRunTicker), leadingInset: 62)
+        } cells: {
+            OLEDCells([
+                OLEDCellData(key: "Firmware", value: isRestarting ? "READY" : "BUSY",
+                             sub: isRestarting ? "Not switched yet" : "Changing", valueColor: theme.orange),
+                OLEDCellData(key: "Device", value: name, sub: "Target"),
+                OLEDCellData(key: "Music", value: "SAFE", sub: "Not touched"),
+                isSilent ? OLEDCellData(key: "Cable", value: "UNPLUG", sub: "Then restart it")
+                    : isRestarting ? OLEDCellData(key: "iPod", value: "RESTART", sub: "By hand")
+                    : OLEDCellData(key: "Eject", value: "WAIT", sub: "Until it is done")
+            ])
+        }
+    }
+
     // MARK: Connected device
 
     private func deviceBody(profile: ExternalDeviceProfile, device: MountedDevice) -> some View {
         OLEDPaneScaffold(picture: model.busyPicture(on: .devices)) {
             HStack(alignment: .bottom, spacing: 18) {
                 DevGlyph()
-                NPTitles(title: device.name.uppercased(),
+                NPTitles(title: profile.name.uppercased(),
                          sub: "\(profile.kind.title) · Mounted · \(device.volumeURL.path)",
                          titleSize: 40)
             }
@@ -2556,17 +2615,78 @@ private struct DevicesPane: View {
             capacityReadout(for: device).fixedSize()
         } ticker: {
             // What is left to do on the iPod outranks the music folder
-            // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE").
-            if let step = model.pendingIPodStep[profile.id] {
-                let parts = step.components(separatedBy: " · ")
-                DSPTicker(prefix: parts[0], path: AttributedString(parts.dropFirst().joined(separator: " · ")),
+            // (`pendingIPodStep`: "NEXT ON IPOD · UPDATE ART CACHE"), and so
+            // do the plays waiting on it, which a click imports.
+            // Anything SYNC has to do outranks both, and a click starts it.
+            // A firmware run that was cut off comes before everything: the iPod
+            // may not start.
+            let step = model.pendingIPodStep[profile.id]?.components(separatedBy: " · ") ?? []
+            let work = model.syncWork(for: profile)
+            if model.firmwareStates[profile.id]?.situation?.isUnfinished == true {
+                Button(action: { model.openFirmwareSheet(.finish, profileID: profile.id) }) {
+                    DSPTicker(prefix: "TO DO", path: tickerPath(FirmwareText.unfinishedTicker, key: "SEE"),
+                              leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip("See what is left to do for the firmware on \(profile.name). Nothing starts by itself.")
+            } else if work.hasMoreThanQueue, let line = work.line {
+                Button(action: { model.syncDevice(profileID: profile.id) }) {
+                    DSPTicker(prefix: "TO DO", path: tickerPath(line, key: "SYNC"), leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip(work.hasKeepWork
+                    ? "Bring \(profile.name) in step with what is ticked for it. You see what would be removed first."
+                    : "Bring the plays on \(profile.name) into your library, and copy what is queued for it.")
+            } else if let plays = DevicePlayText.notice(newPlays: model.devicePlays[profile.id]?.newPlays ?? 0) {
+                Button(action: { model.importDevicePlays(profileID: profile.id) }) {
+                    DSPTicker(prefix: step.first ?? "ON IPOD",
+                              path: tickerPath(plays, after: step.dropFirst().joined(separator: " · "), key: "IMPORT"),
+                              leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isDeviceBusy)
+                .carbonTip("Bring the plays on \(profile.name) into your library. You see them first.")
+            } else if let prefix = step.first {
+                DSPTicker(prefix: prefix, path: AttributedString(step.dropFirst().joined(separator: " · ")),
                           leadingInset: 62)
+            } else if let line = firmwareTicker(for: profile) {
+                Button(action: { model.openDevicePage(.firmware, profileID: profile.id) }) {
+                    DSPTicker(prefix: "NEW FIRMWARE", path: line, leadingInset: 62)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .carbonTip("See what is new")
             } else {
                 DSPTicker(prefix: "MUSIC DIR", path: musicDirPath(profile, device), leadingInset: 62)
             }
         } cells: {
             OLEDCells(cells(for: profile, device: device))
         }
+    }
+
+    /// "PODBOX 23 DEC AVAILABLE", when the last check found a newer build.
+    private func firmwareTicker(for profile: ExternalDeviceProfile) -> AttributedString? {
+        guard let record = model.firmwareStates[profile.id]?.currentRecord,
+              let line = FirmwareText.ticker(record.answer, release: record.release) else { return nil }
+        var out = AttributedString(line)
+        out.foregroundColor = theme.orange
+        return out
+    }
+
+    /// "38 NEW PLAYS · IMPORT": what waits and the key that sees to it, after
+    /// the step left on the iPod when there is one.
+    private func tickerPath(_ what: String, after step: String = "", key name: String) -> AttributedString {
+        var out = AttributedString(step.isEmpty ? "" : step + " · ")
+        out.append(AttributedString(what + " · "))
+        var key = AttributedString(name)
+        key.foregroundColor = theme.orange
+        out.append(key)
+        return out
     }
 
     // MARK: Empty state (nothing connected / configured)
@@ -2692,7 +2812,7 @@ private struct DevicesPane: View {
             return OLEDCellData(
                 key: "Last Sync",
                 value: "\(sync.completed)",
-                sub: sync.failed > 0 ? "\(sync.failed) failed" : "Synced",
+                sub: sync.failed > 0 ? "\(sync.failed) failed" : sync.doneWord,
                 valueColor: sync.failed > 0 ? theme.orange : theme.cyan
             )
         }

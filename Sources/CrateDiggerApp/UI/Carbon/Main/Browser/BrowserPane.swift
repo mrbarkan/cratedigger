@@ -8,12 +8,6 @@ struct BrowserPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // A device's own screen only: over a crate it was a bar about
-            // somewhere you weren't. The orange dots carry the queue into the
-            // rest of the browser instead.
-            if let profile = model.browsedDeviceProfile {
-                DeviceQueueBar(profile: profile)
-            }
             if let cd = model.currentAudioCD {
                 DiscIdentityBar(info: cd)
             }
@@ -93,6 +87,7 @@ private struct BrowserEmptyState: View {
             case .prepCrate:            prepCrateGuide
             case .emptyCrate(let name): emptyCrate(name)
             case .emptySmartCrate(let name): emptySmartCrate(name)
+            case .deviceAway, .deviceNotRead, .emptyDevice: emptyDevice
             }
         }
         .padding(28)
@@ -111,9 +106,35 @@ private struct BrowserEmptyState: View {
         case .localCrate(let name):  source = .localCrate(name: name)
         case .smartCrate(let name):  source = .smartCrate(name: name)
         case .prepCrate:             source = .prepCrate
+        case .offlineDevice:         source = .device(isConnected: false, isRead: false)
+        case .device(let path):
+            let device = model.mountedDevices.first { $0.volumeURL.path == path }
+            source = .device(isConnected: device != nil, isRead: device.flatMap(model.deviceSongCount) != nil)
         default:                     source = .other
         }
         return BrowserEmptyKind.resolve(source: source, disconnected: model.isLibraryDisconnected)
+    }
+
+    /// No button: what helps is done in SOURCES or with the device itself.
+    @ViewBuilder
+    private var emptyDevice: some View {
+        let isIPod = model.browsedDeviceProfile?.kind == .rockboxIPod
+        let noun = isIPod ? "iPod" : "device"
+        let kind = emptyKind
+        Image(systemName: isIPod ? "ipod" : "externaldrive")
+            .font(.system(size: 38, weight: .light))
+            .foregroundStyle(theme.ink3)
+        Text(kind == .deviceAway ? "Your \(noun) is not connected"
+             : kind == .deviceNotRead ? "Your \(noun) was not read yet" : "No music on your \(noun)")
+            .font(CarbonFont.sans(18, weight: .heavy))
+            .foregroundStyle(theme.ink)
+        Text(kind == .deviceAway ? "Connect it to see its music."
+             : kind == .deviceNotRead ? "Choose it again in SOURCES to read its music."
+             : "CrateDigger found no music on it. Send some with Transfer to Device, then press Sync.")
+            .font(CarbonFont.mono(11))
+            .foregroundStyle(theme.ink2)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 380)
     }
 
     @ViewBuilder

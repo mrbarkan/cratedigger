@@ -22,18 +22,23 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
     public let sha256: String?
     /// Replaced or deleted files: a copy kept on the Mac, relative to the journal folder.
     public let backupFile: String?
-    /// Audio only, from phase 3: a tie-break hint, never proof.
-    public let libraryPath: String?
+    /// Audio only: the library track the file is a copy of
+    /// (`ListeningStore.key(for:)`), where it is now. A hint, never proof.
+    /// nil in records from before it was kept.
+    public fileprivate(set) var libraryPath: String?
     public let volumeUUID: String?
     public let sessionID: UUID
     public let date: Date
     /// Who a written file is for, when the writer said (an artist picture's
     /// player key). Absent from records written before it existed.
     public let subject: String?
+    /// Audio only: the date the file had on the device right after the write.
+    /// nil in records from before it was kept.
+    public let modified: Date?
 
     public init(relativePath: String, kind: Kind, role: String, size: Int64? = nil, sha256: String? = nil,
                 backupFile: String? = nil, libraryPath: String? = nil, volumeUUID: String? = nil,
-                sessionID: UUID, date: Date = Date(), subject: String? = nil) {
+                sessionID: UUID, date: Date = Date(), subject: String? = nil, modified: Date? = nil) {
         relativeKey = DeviceWritePolicy.key(forRelativePath: relativePath)
         self.relativePath = relativePath
         self.kind = kind
@@ -46,6 +51,21 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
         self.sessionID = sessionID
         self.date = date
         self.subject = subject
+        self.modified = modified
+    }
+
+    /// The file's date is not the one this write left on it, so something
+    /// else wrote to it or took its place since. FAT keeps local time to two
+    /// seconds, which reads shifted by whole quarter hours after a change of
+    /// time zone, so a difference such a shift explains does not count. A
+    /// record without the date can only tell that a file is far too new.
+    func wasChanged(nowDated now: Date?) -> Bool {
+        guard let now else { return false }
+        let longestShift: TimeInterval = 15 * 3600, rounding: TimeInterval = 3
+        guard let modified else { return now.timeIntervalSince(date) > longestShift }
+        let difference = abs(now.timeIntervalSince(modified))
+        let beyondShift = abs(difference.remainder(dividingBy: 900))
+        return difference > longestShift + rounding || beyondShift > rounding
     }
 }
 
@@ -55,7 +75,8 @@ public struct DeviceFileRecord: Codable, Hashable, Sendable {
 ///
 /// `<AppSupport>/CrateDigger/DeviceJournal/<profileID>/journal.jsonl`, one
 /// JSON record per line, appended and flushed; backups under
-/// `backups/<sessionID>/<relativePath>`. A line cut off by a crash is
+/// `backups/<sessionID>/<relativePath>`. A line of another shape says library
+/// files moved (`repointLibraryPaths`). A line cut off by a crash is
 /// skipped on load, so the file it described reads as not ours: the safe way
 /// to be wrong.
 public final class DeviceWriteJournal: @unchecked Sendable {
@@ -67,8 +88,10 @@ public final class DeviceWriteJournal: @unchecked Sendable {
     private let fileManager: FileManager
     private let lock = NSLock()
     private var allRecords: [DeviceFileRecord] = []
-    /// Every non-`tempIntent` record per key, oldest first.
-    private var historyByKey: [String: [DeviceFileRecord]] = [:]
+    /// Every non-`tempIntent` record per key, oldest first, as indices into `allRecords`.
+    private var historyByKey: [String: [Int]] = [:]
+    /// The records that name each library path, likewise.
+    private var recordsByLibraryPath: [String: [Int]] = [:]
     /// Every `tempIntent` per key: which volume and session announced it.
     private var intentsByKey: [String: [(volumeUUID: String?, sessionID: UUID)]] = [:]
 
@@ -112,17 +135,51 @@ public final class DeviceWriteJournal: @unchecked Sendable {
     public func ownedRecord(forKey key: String, volumeUUID: String? = nil) -> DeviceFileRecord? {
         lock.lock()
         defer { lock.unlock() }
-        let history = historyByKey[DeviceWritePolicy.key(forRelativePath: key)] ?? []
-        guard let record = history.last(where: { Self.sameVolume($0.volumeUUID, volumeUUID) }),
-              record.kind == .created || record.kind == .replaced
+        return ownedRecord(in: historyByKey[DeviceWritePolicy.key(forRelativePath: key)] ?? [], volumeUUID: volumeUUID)
+    }
+
+    /// The caller holds the lock.
+    private func ownedRecord(in history: [Int], volumeUUID: String?) -> DeviceFileRecord? {
+        guard let last = history.last(where: { Self.sameVolume(allRecords[$0].volumeUUID, volumeUUID) }),
+              allRecords[last].kind == .created || allRecords[last].kind == .replaced
         else { return nil }
-        return record
+        return allRecords[last]
     }
 
     /// True unless both UUIDs are known and differ.
     public static func sameVolume(_ a: String?, _ b: String?) -> Bool {
         guard let a, let b else { return true }
         return a == b
+    }
+
+    /// The files of one role on this volume that are ours, by the rule of
+    /// `ownedRecord`, one record each and in no order. Whether a file is still
+    /// the one recorded is for the caller to check (`size`, `sha256`).
+    public func ownedRecords(role: DeviceFileRole, volumeUUID: String?) -> [DeviceFileRecord] {
+        lock.lock()
+        defer { lock.unlock() }
+        return historyByKey.values.compactMap { ownedRecord(in: $0, volumeUUID: volumeUUID) }
+            .filter { $0.role == role.rawValue }
+    }
+
+    public func ownedAudioRecords(volumeUUID: String?) -> [DeviceFileRecord] {
+        ownedRecords(role: .audio, volumeUUID: volumeUUID)
+    }
+
+    /// Which library track the last audio file written at each path was a copy
+    /// of: device key to library path. A path whose file has been deleted
+    /// since is in it too, since a play of that file may still wait in the
+    /// player's log. No proof that anything is on the device, or ours.
+    public func libraryPathHints(volumeUUID: String?) -> [String: String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return historyByKey.compactMapValues { history in
+            history.last {
+                let record = allRecords[$0]
+                return record.role == DeviceFileRole.audio.rawValue && record.kind != .deleted
+                    && Self.sameVolume(record.volumeUUID, volumeUUID)
+            }.flatMap { allRecords[$0].libraryPath }
+        }
     }
 
     /// Every record, in the order written (temp intents included).
@@ -172,17 +229,79 @@ public final class DeviceWriteJournal: @unchecked Sendable {
     /// inside a line or overwrite each other.
     public func append(_ records: [DeviceFileRecord]) throws {
         guard !records.isEmpty else { return }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var payload = Data()
-        for record in records {
-            payload.append(try encoder.encode(record))
-            payload.append(0x0a)
-        }
+        let encoder = Self.encoder()
+        let lines = try records.map { try encoder.encode($0) }
 
         lock.lock()
         defer { lock.unlock() }
+        try appendLines(lines)
+        for record in records { remember(record) }
+    }
+
+    // MARK: - Library files that move
+
+    /// A line that says library files moved: every path at once, so a swap
+    /// reads right. A build that does not know it skips it, as it does any
+    /// line it cannot read.
+    private struct LibraryMoves: Codable {
+        let libraryMoves: [String: String]
+    }
+
+    /// Follows library files to their new paths, as `ListeningStore.repoint`
+    /// does for the history. `moves` maps old `ListeningStore.key` paths to
+    /// new ones. Appends one line, or none when no file here came from any of them.
+    public func repointLibraryPaths(_ moves: [String: String]) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let ours = moves.filter { $0.key != $0.value && recordsByLibraryPath[$0.key] != nil }
+        guard !ours.isEmpty else { return }
+        try appendLines([try Self.encoder().encode(LibraryMoves(libraryMoves: ours))])
+        follow(ours)
+    }
+
+    /// The same for the journal of every device, connected or not. Reads any
+    /// not loaded yet, so call it off the main actor, one call at a time and
+    /// in the order the files moved. One that cannot be written is logged and
+    /// keeps the old paths, which then name no track.
+    public static func repointLibraryPaths(_ moves: [String: String], inEveryJournalUnder directory: URL? = nil) {
+        guard !moves.isEmpty else { return }
+        let base = directory ?? defaultDirectory
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        for profileID in names.compactMap(UUID.init(uuidString:)) {
+            do {
+                try shared(profileID: profileID, directory: base).repointLibraryPaths(moves)
+            } catch {
+                AppLog.library.error("A device journal could not follow moved files: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private func follow(_ moves: [String: String]) {
+        // Every old path let go before any new one is taken: one file's new
+        // path can be another's old one.
+        let moving = moves.compactMap { old, new in recordsByLibraryPath.removeValue(forKey: old).map { (new, $0) } }
+        for (new, indices) in moving {
+            for index in indices { allRecords[index].libraryPath = new }
+            recordsByLibraryPath[new, default: []] += indices
+        }
+    }
+
+    // MARK: - The file
+
+    private static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }
+
+    /// One `write` and an `fsync`. The caller holds the lock.
+    private func appendLines(_ lines: [Data]) throws {
+        var payload = Data()
+        for line in lines {
+            payload.append(line)
+            payload.append(0x0a)
+        }
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = journalURL
         // On the Mac, never on the device. Read too: checks the last byte.
@@ -199,7 +318,6 @@ public final class DeviceWriteJournal: @unchecked Sendable {
         let written = payload.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
         guard written == payload.count else { throw Self.posixError(url) }
         guard fsync(fd) == 0 else { throw Self.posixError(url) }
-        for record in records { remember(record) }
     }
 
     private static func posixError(_ url: URL) -> CocoaError {
@@ -248,8 +366,11 @@ public final class DeviceWriteJournal: @unchecked Sendable {
         decoder.dateDecodingStrategy = .iso8601
         for line in data.split(separator: 0x0a) where !line.isEmpty {
             // Blank, foreign or cut-off lines are skipped: what they described reads as not ours.
-            guard let record = try? decoder.decode(DeviceFileRecord.self, from: Data(line)) else { continue }
-            remember(record)
+            if let record = try? decoder.decode(DeviceFileRecord.self, from: Data(line)) {
+                remember(record)
+            } else if let moves = try? decoder.decode(LibraryMoves.self, from: Data(line)) {
+                follow(moves.libraryMoves)
+            }
         }
     }
 
@@ -260,6 +381,8 @@ public final class DeviceWriteJournal: @unchecked Sendable {
                 .append((record.volumeUUID, record.sessionID))
             return
         }
-        historyByKey[DeviceWritePolicy.key(forRelativePath: record.relativeKey), default: []].append(record)
+        let index = allRecords.count - 1
+        historyByKey[DeviceWritePolicy.key(forRelativePath: record.relativeKey), default: []].append(index)
+        if let path = record.libraryPath { recordsByLibraryPath[path, default: []].append(index) }
     }
 }

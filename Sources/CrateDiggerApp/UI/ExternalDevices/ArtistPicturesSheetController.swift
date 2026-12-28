@@ -672,7 +672,7 @@ private struct ArtistPicturesSheetView: View {
                 .keyboardShortcut(.defaultAction)
                 .tint(theme.orange)
                 .disabled(!sheet.canApply)
-                .help("Saves your choices, and writes the ready pictures to the iPod when artist pictures are on for it: one picture until you mark check M5 passed in Preferences ▸ Devices, then all of them.")
+                .help("Saves your choices, and writes the ready pictures to the iPod when artist pictures are on for it: one picture until you press It Shows Up on its Artwork page, then all of them.")
         }
     }
 

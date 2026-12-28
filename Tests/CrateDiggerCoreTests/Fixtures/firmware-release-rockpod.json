@@ -1,0 +1,30 @@
+{
+ "tag_name": "v5.5",
+ "name": "v5.5",
+ "draft": false,
+ "prerelease": false,
+ "body": "## What's New\n\n### Bluetooth Transmitters and Accessories\n\n- **Kokkia BT transmitters now work.** The serial link never locked baud, because\n  `iap_getc` reported failure while the port was still in setup, so the transmitter\n",
+ "assets": [
+  {
+   "name": "rockbox-ipod6g.zip",
+   "size": 18953758,
+   "digest": "sha256:877529d938547746b1a3ab4d47a118988fafa925a576ebd841cf72606eb07b60",
+   "updated_at": "2026-08-01T00:45:33Z",
+   "browser_download_url": "https://github.com/nuxcodes/rockpod/releases/download/v5.5/rockbox-ipod6g.zip"
+  },
+  {
+   "name": "rockbox-ipodvideo-5g.zip",
+   "size": 18817731,
+   "digest": "sha256:810eb344c6950a29003051369c7070f5f92072ad2ab5dd87589836d82e996c1d",
+   "updated_at": "2026-08-01T00:45:34Z",
+   "browser_download_url": "https://github.com/nuxcodes/rockpod/releases/download/v5.5/rockbox-ipodvideo-5g.zip"
+  },
+  {
+   "name": "Themify_2.zip",
+   "size": 9830206,
+   "digest": "sha256:f6fffbbbbf1541bd960c31fe66125f337b615aff55c4823b9e3fee61b8bef745",
+   "updated_at": "2026-08-01T00:45:31Z",
+   "browser_download_url": "https://github.com/nuxcodes/rockpod/releases/download/v5.5/Themify_2.zip"
+  }
+ ]
+}

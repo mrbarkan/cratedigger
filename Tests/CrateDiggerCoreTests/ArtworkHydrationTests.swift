@@ -159,5 +159,67 @@ final class ArtworkHydrationTests: XCTestCase {
         XCTAssertEqual(hydratedRep.pixelsWide, sourceRep.pixelsWide)
         XCTAssertGreaterThan(hydratedRep.pixelsWide, ArtworkThumbnail.maxPixel)
     }
+
+    // MARK: - A FLAC's own picture
+
+    /// A FLAC as far as its picture: the marker, a stream-info block, and one
+    /// picture block of `kind` (3 is the front cover, 0 is "Other").
+    private func flac(picture: Data, kind: UInt8) -> Data {
+        func block(_ type: UInt8, last: Bool = false, _ body: Data) -> Data {
+            Data([type | (last ? 0x80 : 0)] + withUnsafeBytes(of: UInt32(body.count).bigEndian) { Array($0) }[1...]) + body
+        }
+        func number(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
+        let mime = Data("image/jpeg".utf8), text = Data("Größe".utf8)
+        let body = Data([0, 0, 0, kind]) + number(mime.count) + mime + number(text.count) + text
+            + Data(count: 16) + number(picture.count) + picture
+        return Data("fLaC".utf8) + block(0, Data(count: 34)) + block(6, last: true, body)
+    }
+
+    /// macOS hands out only a FLAC's front cover. A picture marked as anything
+    /// else is the album's art all the same, and without it an album sent to a
+    /// device gets no cover.jpg.
+    func testAFLACsPictureIsReadWhateverItIsMarkedAs() async throws {
+        let cover = try imageData(width: 64, height: 64)
+        try flac(picture: cover, kind: 0).write(to: trackURL())
+        let service = ArtworkService()
+        let hydrated = await service.hydrated(asset(hash: "never-ingested", data: Data()), trackURL: trackURL())
+        XCTAssertEqual(hydrated.data, cover)
+        let scanned = await service.resolveArtwork(trackURL: trackURL(), preloadedMetadata: [])
+        XCTAssertEqual(scanned?.data, cover)
+        XCTAssertEqual(scanned?.source, .embedded)
+    }
+
+    /// A file's icon is a picture too, and many programs put it first.
+    func testAnIconIsUsedOnlyWhenThereIsNoOtherPicture() throws {
+        let cover = try imageData(width: 64, height: 64), icon = try imageData(width: 16, height: 16)
+        let onlyIcon = flac(picture: icon, kind: 1)
+        // The cover's block after the icon's, which is then not the last one.
+        var both = onlyIcon
+        both[42] &= 0x7F
+        both += flac(picture: cover, kind: 0).dropFirst(42)
+        for (bytes, expected) in [(both, cover), (onlyIcon, icon)] {
+            try bytes.write(to: trackURL())
+            XCTAssertEqual(FLACPicture.data(in: trackURL()), expected)
+        }
+    }
+
+    /// A damaged file of zeros reads as endless empty blocks.
+    func testAFLACOfEndlessBlocksIsGivenUp() throws {
+        let cover = flac(picture: try imageData(width: 64, height: 64), kind: 3).dropFirst(42)
+        let start = Data("fLaC".utf8) + Data([0, 0, 0, 0])
+        try (start + Data(count: 4 * 1_000) + cover).write(to: trackURL())
+        XCTAssertNil(FLACPicture.data(in: trackURL()))
+    }
+
+    func testABrokenFLACHasNoPicture() async throws {
+        let whole = flac(picture: try imageData(width: 64, height: 64), kind: 3)
+        for (index, bytes) in [whole.prefix(3), whole.prefix(44), whole.prefix(80), whole.dropLast(200),
+                               Data("OggS".utf8) + whole.dropFirst(4)].enumerated() {
+            let url = trackURL("broken \(index).flac")
+            try Data(bytes).write(to: url)
+            XCTAssertNil(FLACPicture.data(in: url), "\(index)")
+        }
+        XCTAssertNil(FLACPicture.data(in: trackURL("not there.flac")))
+    }
 }
 #endif
