@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Music and Artwork pages share: what was tried on the device, and
 /// what their keys do. A page writes nothing to a device itself: its keys start
-/// what Sync, a transfer and Preferences start.
+/// what Sync and a transfer start too.
 @MainActor
 extension LibraryViewModel {
     // MARK: - What was done on it

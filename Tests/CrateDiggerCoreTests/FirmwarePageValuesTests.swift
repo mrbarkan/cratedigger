@@ -252,7 +252,7 @@ final class FirmwarePageValuesTests: XCTestCase {
     func testKnownOnlyByItsName() {
         let page = values(facts(answer: .newer, isMatchedByUUID: false))
         XCTAssertEqual(page.messages.map(\.key), [.init(title: "Choose…", action: .chooseRoot, isOn: true)])
-        XCTAssertFalse(page.messages[0].text.contains("under Device"), "that is a place in Preferences")
+        XCTAssertTrue(page.messages[0].text.hasSuffix("Choose where it is again."), page.messages[0].text)
         XCTAssertEqual(page.inUse?.main?.isOn, false)
         XCTAssertEqual(page.firstTry?.isPassed, false, "it may not be the iPod it was passed on")
         XCTAssertEqual(page.firstTry?.canShow, false)

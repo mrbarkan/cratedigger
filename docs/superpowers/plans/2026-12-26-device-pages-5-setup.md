@@ -96,3 +96,26 @@ What is on the page:
 - [ ] Browsing the library of 14,000 songs is as fast as `feat/firmware`, and `scripts/style-compare.sh` finds no pixel changed outside the pages and the DEVICES heading.
 - [ ] Two reviews of the whole branch: wiring (Opus) and looks (Opus). Then fixes.
 - [ ] Rule text for `.claude/rules/device-pages.md`, to be added on `main` by the merge.
+
+## For `.claude/rules` at the merge
+
+Beside what plan 1 has for them. Its line about `DevicePages.built` no longer holds: every page exists, and `openDevicePage` always leads to one.
+
+`device-transfers.md`:
+- Where it says that folder art and the art mode are edited in Preferences ▸ Devices: "They are edited on the device's Artwork page; the kind, the music folder, the layout and the format on its Setup page."
+
+- Identity rule: albums left alone are "forgotten with Ask Again on the device's Setup page", not in Preferences ▸ Devices.
+
+`podbox.md`:
+- The `._` sweep: the ways in are the device's and the folder's context menu and **Clear Now…** on Setup (the Overview card too), not Preferences ▸ Devices.
+- Firmware: the buttons are on the Firmware page, not in Preferences ▸ Devices ▸ Firmware.
+- Gating of artist pictures: the sheet opens from the context menu and the Artwork page. In place of "Preferences ▸ Devices ▸ Verified on this iPod (M5)": "**It Shows Up** on the card of its Artwork page". The checks keep their ids in `passedChecks` ("M5", "M7", "M15", "M16a"): a renamed id would lose what the owner has passed. No text shown to the owner names one (`DevicePageTextsTests`).
+- Folder layout: "choosing another one on Setup asks first when there are albums on the device" in place of "choosing one in Preferences asks first".
+- Readiness notes: "shown on the pages `DeviceNotePlaces` names and as cards on the Overview" in place of "shown in Preferences ▸ Devices".
+- DEBUG hooks: `CRATEDIGGER_PODBOX_UI` saves a device for the image and shows its Overview. `CRATEDIGGER_PREFS_SCROLL` is gone.
+
+`device-pages.md`:
+- Every setting and every warning of a saved device is on its pages. Preferences ▸ Devices is a list (`DevicesListRow`) with Open and +, and no setting goes back there. `DeviceFieldPlacesTests` fails for a saved field without a place.
+- `openDevicePage(_:profileID:)` is the one way onto a page from anywhere, the compact player and the mini player included. A question of which disk the device is leads to `openWhereItIs(profileID:)`.
+- No text sends the owner to a place that is not there, or says "mounted root" or "volume ID" (`DevicePageTextsTests` reads the sources of both targets).
+- What the owner adds is saved by `addDevice`, what they remove by `forgetDevice` from Setup only.

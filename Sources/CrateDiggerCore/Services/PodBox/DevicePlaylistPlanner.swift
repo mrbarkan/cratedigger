@@ -36,8 +36,8 @@ public enum DevicePlaylistPlanner {
     public static let notAtMount = "Nothing is written to a device when it is plugged in."
     public static let noCatalog = "Playlists need a PodBox iPod that has made a playlist or played a track, "
         + "and a playlist folder outside its own. Do either on the iPod, then plug it in again."
-    public static let needsVolumeID = "Playlists need a device matched by its volume ID. "
-        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
+    public static let needsVolumeID = "CrateDigger knows this device only by its name, so it writes no playlists to it. "
+        + "Open Setup on its pages and choose where it is again."
     public static let waitsForM7 = "Playlists wait until you have tried one on this iPod. "
         + "The steps are on its Music page."
 

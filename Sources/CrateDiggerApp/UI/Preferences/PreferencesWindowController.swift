@@ -3,24 +3,8 @@ import CrateDiggerCore
 import SwiftUI
 
 final class PreferencesWindowController: NSWindowController {
-    /// The tab the window opens on: General, unless the DEVICES ticker or a
-    /// DEBUG capture hook asked for Devices before the window was first made.
-    static var initialTab = "general"
-    /// The profile the Devices pane should select when it next loads.
-    static var requestedDeviceID: UUID?
-    /// Posted to a window that already exists: show this device.
-    static let showDeviceNotification = Notification.Name("CrateDiggerShowDevicePreferences")
-
-    /// Opens Preferences ▸ Devices on one profile.
-    static func showDevice(_ profileID: UUID) {
-        initialTab = "devices"
-        requestedDeviceID = profileID
-        NSApp.sendAction(Selector(("showPreferences:")), to: nil, from: nil)
-        NotificationCenter.default.post(name: showDeviceNotification, object: nil)
-    }
-
-    /// `model` feeds Preferences ▸ Devices what only the running app knows:
-    /// which devices are mounted and what their firmware probe found.
+    /// `model` tells the Devices tab which devices are connected, and leads
+    /// from there to their pages.
     convenience init(model: LibraryViewModel?) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
@@ -43,10 +27,10 @@ final class PreferencesWindowController: NSWindowController {
 
 /// Six focused tabs: where things live (General), how the app looks & sounds
 /// (Interface), how it plays (Playback), external accounts (Integrations),
-/// transfer targets (Devices), and the sharp tools (Advanced).
+/// the list of saved devices (Devices), and the sharp tools (Advanced).
 private struct PreferencesView: View {
     let model: LibraryViewModel?
-    @State private var tab = PreferencesWindowController.initialTab
+    @State private var tab = "general"
 
     var body: some View {
         TabView(selection: $tab) {
@@ -62,17 +46,16 @@ private struct PreferencesView: View {
             IntegrationsPreferencesView()
                 .tabItem { Label("Integrations", systemImage: "point.3.connected.trianglepath.dotted") }
                 .tag("integrations")
-            DevicesPreferencesView(model: model)
-                .tabItem { Label("Devices", systemImage: "externaldrive") }
-                .tag("devices")
+            if let model {
+                DevicesPreferencesView(model: model)
+                    .tabItem { Label("Devices", systemImage: "externaldrive") }
+                    .tag("devices")
+            }
             AdvancedPreferencesView()
                 .tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
                 .tag("advanced")
         }
         .frame(width: 780, height: 580)
-        .onReceive(NotificationCenter.default.publisher(for: PreferencesWindowController.showDeviceNotification)) { _ in
-            tab = "devices"
-        }
     }
 }
 

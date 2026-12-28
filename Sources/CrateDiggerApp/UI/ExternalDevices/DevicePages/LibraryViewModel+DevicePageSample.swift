@@ -47,7 +47,6 @@ extension LibraryViewModel {
         }
         PreferencesStore.shared.removeExternalDeviceProfile(id: profile.id)
         PreferencesStore.shared.addExternalDeviceProfile(profile)
-        if sample == .everything || !devicePages.isBuilt(page) { devicePages.built = DevicePage.allCases }
         var values = DeviceOverviewValues(
             profile: profile, facts: facts,
             pageFacts: DevicePageFacts(kind: profile.kind, hasRockboxFolder: firmware != nil, hasFirmwareCopy: false,

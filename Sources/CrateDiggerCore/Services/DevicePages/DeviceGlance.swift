@@ -30,8 +30,7 @@ public struct DeviceGlance: Equatable, Sendable {
         model = connection?.model ?? facts.kind.title
         sendsVideos = runsRockbox
         videoLimit = runsRockbox ? connection?.videoLimit.map { $0.hasSuffix(".") ? $0 : $0 + "." } : nil
-        status = facts.isConnected ? "Connected"
-            : seen.connected.map { "Last seen \(Self.day($0.at))" } ?? "Not connected"
+        status = Self.status(isConnected: facts.isConnected, lastSeen: seen)
         if facts.firmwareHoldLine != nil {
             note = "Its firmware is being worked on. The keys here are off until that is done."
         } else {
@@ -61,6 +60,10 @@ public struct DeviceGlance: Equatable, Sendable {
             row(.lists, "Lists kept on it", now: facts.preferences.keepRules.sources.count.formatted(),
                 noted: noted(seen.music) { $0.lists.formatted() }, unknown: ""),
         ].compactMap { $0 }
+    }
+
+    public static func status(isConnected: Bool, lastSeen: DeviceLastSeen) -> String {
+        isConnected ? "Connected" : lastSeen.connected.map { "Last seen \(day($0.at))" } ?? "Not connected"
     }
 
     private static func firmware(_ found: DeviceLastSeen.Connection) -> String {

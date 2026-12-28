@@ -289,6 +289,6 @@ final class FirmwareFolderCheckTests: XCTestCase {
                        "This firmware is for the iPod Classic, not for this iPod. Choose another one.")
         XCTAssertEqual(FirmwareFolderProblem.differsFromCopy(["a", "b", "c", "d", "e"]).errorDescription,
                        "a, b, c and 2 more are not what CrateDigger copied from this folder to the Mac, so the folder "
-                       + "may be damaged. Press Put Back a Copy… in Preferences > Devices to use that copy instead.")
+                       + "may be damaged. Press Put Back a Copy… on the Firmware page to use that copy instead.")
     }
 }

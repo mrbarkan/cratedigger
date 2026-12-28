@@ -512,11 +512,7 @@ extension LibraryViewModel {
         presentingFrom host: NSViewController
     ) async {
         guard var profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == pending.profileID }) else {
-            appAlert = .error(
-                title: "Device profile missing",
-                message: "The device profile could not be found. Open Preferences > Devices and choose the device again."
-            )
-            return
+            return showDeviceNoLongerSaved()
         }
         guard let mountedRoot = await resolveMountedRoot(for: &profile, presentingFrom: host) else {
             AppLog.conversion.notice("User cancelled device root selection")

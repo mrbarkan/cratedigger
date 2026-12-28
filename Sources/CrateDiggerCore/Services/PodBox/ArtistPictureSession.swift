@@ -39,8 +39,8 @@ public enum ArtistPictureSession {
 
     public static let picturesOff = "Artist pictures are off for this device."
     public static let notPodBox = "This device is not PodBox."
-    public static let needsVolumeID = "Artist pictures need a device matched by its volume ID. "
-        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
+    public static let needsVolumeID = "CrateDigger knows this device only by its name, so it leaves its artist pictures alone. "
+        + "Open Setup on its pages and choose where it is again."
     public static let waitsForM5 = "Artist pictures wait until you have tried one on this iPod. "
         + "The steps are on its Artwork page."
     public static let notAtMount = "Nothing is written to a device when it is plugged in."

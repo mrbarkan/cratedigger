@@ -14,7 +14,7 @@ struct DeviceOverviewValues: Equatable {
     /// A job runs, on this device or another.
     let isBusy: Bool
     let isMusicRead: Bool
-    /// Which pages the device has, whether they are built or not.
+    /// Which pages the device has.
     let pages: [DevicePage]
     let overview: DeviceOverview
     let glance: DeviceGlance
@@ -124,10 +124,6 @@ final class DevicePagesModel: ObservableObject {
     #if DEBUG
     /// Shown in place of what is known of the device (`CRATEDIGGER_DEVICE_PAGE`).
     var sample: DeviceOverviewValues?
-    /// All pages, for a look at the row with seven keys.
-    var built = DevicePages.built
-    #else
-    private let built = DevicePages.built
     #endif
 
     /// Does what a key asks for, for the device on screen. The pages do not see
@@ -188,9 +184,7 @@ final class DevicePagesModel: ObservableObject {
     }
 
     /// The keys of the device on screen.
-    var keys: [DevicePage] { (overview?.pages ?? []).filter(isBuilt) }
-
-    func isBuilt(_ page: DevicePage) -> Bool { built.contains(page) }
+    var keys: [DevicePage] { overview?.pages ?? [] }
 
     /// What the panel shows. `isCovered`: something else has the room, and the
     /// page is back once it is gone.
@@ -286,6 +280,23 @@ final class DevicePagesModel: ObservableObject {
         leftAlone[profileID] = nil
         foundNoMacFiles[profileID] = nil
         if overview?.profile.id == profileID { show(nil) }
+    }
+}
+
+/// What has to change before a page of a device can be on screen, from
+/// wherever the owner is.
+struct DevicePageWay: Equatable {
+    /// The compact player has no room for a page.
+    let unfolds: Bool
+    /// nil when the device is chosen already.
+    let source: LibrarySource?
+
+    /// `chosen` is the saved device chosen now, `mountedAt` where the one to
+    /// show is connected.
+    init(to profileID: UUID, layout: PlayerLayout, chosen: UUID?, mountedAt: String?) {
+        unfolds = layout == .compact
+        source = chosen == profileID ? nil
+            : mountedAt.map { .device(volumePath: $0) } ?? .offlineDevice(profileID: profileID)
     }
 }
 

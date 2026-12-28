@@ -42,9 +42,9 @@ public enum FirmwareFolderProblem: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         if !isOfTheFolder { return finding + " Choose another one." }
         if case .differsFromCopy = self {
-            return finding + " Press Put Back a Copy… in Preferences > Devices to use that copy instead."
+            return finding + " Press Put Back a Copy… on the Firmware page to use that copy instead."
         }
-        return finding + " If this Mac has a copy of it, press Put Back a Copy… in Preferences > Devices."
+        return finding + " If this Mac has a copy of it, press Put Back a Copy… on the Firmware page."
     }
 }
 

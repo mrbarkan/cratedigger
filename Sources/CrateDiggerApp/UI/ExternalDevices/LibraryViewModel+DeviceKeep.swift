@@ -216,8 +216,6 @@ extension LibraryViewModel {
         }.value
     }
 
-    func libraryArtistNames() async -> [String] { await libraryArtists().map(\.name) }
-
     // MARK: - SYNC's part
 
     struct DeviceRemovalResult {

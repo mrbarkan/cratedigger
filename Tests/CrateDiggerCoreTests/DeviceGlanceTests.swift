@@ -226,7 +226,6 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(nothing.videoLimit, DeviceFirmware.videoNotice(for: nil))
     }
 
-    /// Preferences names the same firmware (`FirmwareText.probeLine`).
     func testAFirmwareThatCannotStartIsNamedAndCalledDamaged() {
         let firmware = install().firmware
         let damaged = FirmwareSituation.decide(.init(hasDamagedLive: true), record: nil)
@@ -235,10 +234,6 @@ final class DeviceGlanceTests: XCTestCase {
         XCTAssertEqual(found.firmwareName, "PodBox, damaged")
         XCTAssertNil(found.firmwareBuildDay)
         XCTAssertTrue(found.hasUnfinishedFirmware)
-        XCTAssertEqual(FirmwareText.probeLine(firmware, situation: damaged),
-                       "PodBox · iPod Video · build 13 Nov 2026 · library layout 5 · damaged")
-        XCTAssertEqual(FirmwareText.probeLine(firmware, situation: .calm), firmware.summaryLine)
-        XCTAssertEqual(FirmwareText.probeLine(firmware, situation: nil), firmware.summaryLine)
     }
 
     func testHowASyncEnded() {

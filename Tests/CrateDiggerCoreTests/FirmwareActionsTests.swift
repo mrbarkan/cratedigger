@@ -155,7 +155,7 @@ final class FirmwareActionsTests: XCTestCase {
         XCTAssertEqual([actions.main, actions.goBack, actions.putBackACopy].map { $0?.isOn }, [false, false, false])
         XCTAssertEqual(actions.parked[nov]?.map(\.isOn), [false, false])
         XCTAssertEqual(actions.caption, "CrateDigger knows this iPod only by its name, so it does not change its "
-                       + "firmware. Choose its mounted root again under Device.")
+                       + "firmware. Choose where it is again.")
     }
 
     // MARK: Something unfinished

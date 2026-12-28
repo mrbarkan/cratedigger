@@ -67,7 +67,7 @@ public struct FirmwareActions: Equatable, Sendable {
         }
         let noun = isIPod ? "iPod" : "device"
         let unknown = "CrateDigger knows this \(noun) only by its name, so it does not change its firmware. "
-            + "Choose its mounted root again under Device."
+            + "Choose where it is again."
         guard !situation.isInFirstTry else {
             actions.isInFirstTry = true
             actions.emptyLine = isIPod ? "You are checking this iPod, so its firmware folder is away."

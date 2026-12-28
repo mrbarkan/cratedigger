@@ -642,7 +642,7 @@ final class FirmwareInstallerTroubleTests: XCTestCase {
         try setMode(0, rig.url("\(nov)/eqs/mine.cfg"))
         XCTAssertThrowsError(try rig.installer().switchTo(folderName: nov)) {
             XCTAssertEqual($0.localizedDescription, "eqs/mine.cfg in this folder could not be read, so it may not "
-                           + "start. If this Mac has a copy of it, press Put Back a Copy… in Preferences > Devices.")
+                           + "start. If this Mac has a copy of it, press Put Back a Copy… on the Firmware page.")
         }
     }
 

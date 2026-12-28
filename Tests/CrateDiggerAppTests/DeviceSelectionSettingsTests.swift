@@ -261,7 +261,7 @@ final class DeviceSelectionSettingsTests: XCTestCase {
     }
 
     /// Re-embed picked in CNVRT and sent; while the send runs, the device is set
-    /// to Keep in Preferences.
+    /// to Keep on its Artwork page.
     @MainActor
     func testAChangeOfTheDeviceDuringARunStays() throws {
         var (prefs, _, pending, selection) = try waitingSend(deviceSettings())
@@ -360,28 +360,6 @@ final class DeviceSelectionSettingsTests: XCTestCase {
         XCTAssertEqual(waiting.deviceName, "Kitchen")
         XCTAssertEqual(waiting.destinationRoot.path, "/nowhere/IPOD/Songs")
         XCTAssertEqual(waiting.tracks.count, 1)
-    }
-
-    // MARK: Another disk
-
-    @MainActor
-    func testADiskWithoutAnIDIsAskedAboutWhenTheDeviceHasOne() throws {
-        var iPod = device()
-        XCTAssertNil(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: nil), "there is no ID to lose")
-        iPod.volumeUUID = "1111"
-        XCTAssertNil(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: "1111"))
-        XCTAssertNil(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: "2222"), "nothing was tried")
-
-        let loses = try XCTUnwrap(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: nil))
-        XCTAssertTrue(loses.message.contains("no ID"), loses.message)
-        XCTAssertFalse(loses.message.contains("tried"), "nothing was: \(loses.message)")
-
-        iPod.changePodBox { $0.passedChecks = ["M5"] }
-        let both = try XCTUnwrap(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: nil))
-        XCTAssertTrue(both.message.contains("no ID"), both.message)
-        XCTAssertTrue(both.message.contains("tried again"), both.message)
-        let tries = try XCTUnwrap(LibraryViewModel.newDiskQuestion(for: iPod, volumeUUID: "2222"))
-        XCTAssertFalse(tries.message.contains("no ID"), tries.message)
     }
 }
 #endif

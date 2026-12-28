@@ -426,7 +426,7 @@ public struct FirmwareRunFlow: Equatable, Sendable {
         if !isConnected { return "\(deviceName) is not connected. Connect it and try again." }
         if !isKnown {
             return "CrateDigger is not certain that this is the right iPod. "
-                + "Choose its mounted root again in Preferences > Devices."
+                + "Open Setup on its pages and choose where it is again."
         }
         if isInDiskMode, hasLive, job.readsMuch {
             return "\(deviceName) is still in disk mode, where it cannot be read for long. Eject it, hold Menu + Select "
@@ -504,7 +504,7 @@ public struct FirmwareEnding: Equatable, Sendable {
                        notes: report.notes, offersEject: false)
     }
 
-    static let toUseIt = "To use it, press Switch To… beside it in Preferences > Devices."
+    static let toUseIt = "To use it, press Switch To… beside it on the Firmware page."
     private static let fromDiskMode = "Press Eject, then hold Menu + Select until the logo shows."
     private static let restart = "Hold Menu + Select until the logo shows."
 

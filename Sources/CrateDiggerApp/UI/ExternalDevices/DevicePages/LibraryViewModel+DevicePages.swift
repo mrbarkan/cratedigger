@@ -29,17 +29,20 @@ extension LibraryViewModel {
     // MARK: - Ways onto a page
 
     /// The one way in from anywhere: unfolds the full window, chooses the
-    /// device, shows the page. A page not built yet opens the old tab in
-    /// Preferences at that device.
+    /// device, shows the page.
     func openDevicePage(_ page: DevicePage, profileID: UUID) {
-        guard devicePages.isBuilt(page) else { return PreferencesWindowController.showDevice(profileID) }
         NSApp.sendAction(Selector(("showMainWindow:")), to: nil, from: nil)
-        expandToFull()
-        if browsedDeviceID != profileID {
-            selectSource(mountedDevice(forProfileID: profileID).map { .device(volumePath: $0.volumeURL.path) }
-                         ?? .offlineDevice(profileID: profileID))
-        }
+        let way = DevicePageWay(to: profileID, layout: playerLayout, chosen: browsedDeviceID,
+                                mountedAt: mountedDevice(forProfileID: profileID)?.volumeURL.path)
+        if way.unfolds { expandToFull() }
+        if let source = way.source { selectSource(source) }
         turnDevicePage(to: page)
+    }
+
+    /// Setup, at the row that says which disk the device is.
+    func openWhereItIs(profileID: UUID) {
+        devicePages.bringUp(.place, profileID: profileID)
+        openDevicePage(.setup, profileID: profileID)
     }
 
     /// A key of the row was pressed. A page takes the room back from what
@@ -51,6 +54,14 @@ extension LibraryViewModel {
             if oledView == .conversion { oledView = .devices }
         }
         devicePages.handle(.chose(page))
+    }
+
+    // MARK: - The list in Preferences
+
+    var devicesListRows: [DevicesListRow] {
+        DevicesListRow.rows(prefs.savedExternalDeviceProfiles,
+                            connected: Set(mountedDevices.compactMap { deviceProfile(for: $0)?.id }),
+                            lastSeen: devicePages.lastSeen(of:))
     }
 
     // MARK: - Adding and removing a device
@@ -67,16 +78,11 @@ extension LibraryViewModel {
         }
     }
 
-    /// Saves it and lists it in SOURCES.
-    func saveNewDevice(_ profile: ExternalDeviceProfile) {
+    /// Saves it, chooses it in SOURCES and shows its Overview.
+    func addDevice(_ profile: ExternalDeviceProfile) {
         prefs.addExternalDeviceProfile(profile)
         refreshDevices()
         objectWillChange.send()   // SOURCES reads the saved devices directly
-    }
-
-    /// Saves it, chooses it in SOURCES and shows its Overview.
-    func addDevice(_ profile: ExternalDeviceProfile) {
-        saveNewDevice(profile)
         openDevicePage(.overview, profileID: profile.id)
     }
 
@@ -346,9 +352,7 @@ extension LibraryViewModel {
             case .importPlays: importDevicePlays(profileID: profileID)
             case .cleanUpMacFiles: if let device { cleanUpMacFiles(device: device, scope: nil) }
             case .chooseRoot: chooseMountedRoot(profileID: profileID)
-            case .openPlace:
-                devicePages.bringUp(.place, profileID: profileID)
-                openDevicePage(.setup, profileID: profileID)
+            case .openPlace: openWhereItIs(profileID: profileID)
             case .showTry(let first):
                 devicePages.bringUp(.firstTry(first), profileID: profileID)
                 openDevicePage(first == .picture ? .artwork : .music, profileID: profileID)

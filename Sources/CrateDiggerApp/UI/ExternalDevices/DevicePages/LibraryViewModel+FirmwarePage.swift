@@ -2,8 +2,8 @@ import AppKit
 import CrateDiggerCore
 import Foundation
 
-/// What the Firmware page asks for that the old section in Preferences does not
-/// have. Nothing here writes to the iPod.
+/// What the Firmware page asks for, apart from the changes themselves, which the
+/// firmware sheet makes. Nothing here writes to the iPod.
 @MainActor
 extension LibraryViewModel {
     /// Show Me How: the steps count as seen for the disk that is connected now.

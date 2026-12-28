@@ -90,8 +90,8 @@ enum BrowserContextMenu {
 
     /// "Transfer to Device" submenu — lists saved device profiles; picking one
     /// copies/converts the given tracks straight to that device with its saved
-    /// settings. With no profiles saved yet, a single item opens the transfer
-    /// sheet whose empty-state points the user at Preferences > Devices. Hidden
+    /// settings. With no profiles saved yet, a single item says where to
+    /// add one. Hidden
     /// for streaming sources whose tracks have no on-disk file to copy.
     @ViewBuilder
     static func transferToDeviceMenu(for tracks: [LoadedTrack], model: LibraryViewModel) -> some View {

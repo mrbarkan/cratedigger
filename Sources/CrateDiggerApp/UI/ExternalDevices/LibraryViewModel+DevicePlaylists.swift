@@ -104,7 +104,7 @@ extension LibraryViewModel {
         return result
     }
 
-    /// Write Playlists Now, in Preferences ▸ Devices.
+    /// Write Now on the Music page, and Write One Playlist of its first try.
     func writePlaylistsNow(profileID: UUID) {
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }),
               let device = mountedDevice(forProfileID: profileID) else {
@@ -127,7 +127,6 @@ extension LibraryViewModel {
             isWritingDeviceExtras = false
             // Shorter than what the pages notice of a job.
             lookAtWhatWasDone()
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
 
             guard result.changed else {
                 appAlert = result.failed
