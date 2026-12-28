@@ -141,6 +141,13 @@ public struct DeviceKeepMemoryStore {
         read(url(profileID, volumeUUID), volumeUUID: volumeUUID)
     }
 
+    /// A sync copied something for ticks to this disk that is still its to
+    /// remove. false where that cannot be read.
+    public func hasCopied(profileID: UUID, volumeUUID: String?) -> Bool {
+        guard let volumeUUID, case .memory(let memory) = read(profileID: profileID, volumeUUID: volumeUUID) else { return false }
+        return !memory.covered.isEmpty
+    }
+
     /// Written whole or not at all. Throws `.newerVersion` rather than
     /// replace the file of a newer build.
     public func save(_ memory: DeviceKeepMemory, profileID: UUID, volumeUUID: String) throws {

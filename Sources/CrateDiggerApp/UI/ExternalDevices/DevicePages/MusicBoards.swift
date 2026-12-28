@@ -11,6 +11,8 @@ struct MusicNextSyncBoard: View {
     let next: MusicPageValues.NextSync
     let main: DevicePageAction?
     let press: (DevicePageAction) -> Void
+    /// To the card of the first removal.
+    let showRemovalTry: () -> Void
 
     /// The lists of the last comparison stay, dimmed, until the next one is
     /// there, so that nothing under them moves with each tick.
@@ -47,14 +49,42 @@ struct MusicNextSyncBoard: View {
         }
         if let line = next.line { message(line) }
         ForEach(next.unsent, id: \.self) { DeviceNote($0) }
-        if let heldBack = next.heldBack { DeviceNote(heldBack) }
-        ForEach(next.stops, id: \.text, content: message)
+        if let heldBack = next.heldBack {
+            Button(action: pressHeldBack) {
+                Text(verbatim: heldBack)
+                    .font(CarbonFont.sans(12, weight: .semibold))
+                    .foregroundStyle(theme.pageInks.accent)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.carbonHover)
+            .deviceKeyFocus(pressHeldBack)
+            .accessibilityHint("Shows how to try it")
+        }
+        ForEach(next.stops, id: \.text) { stop in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // As on the card of the Overview.
+                Image(systemName: "minus.circle")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.pageInks.accent)
+                    .accessibilityHidden(true)
+                message(stop)
+            }
+        }
+    }
+
+    private func pressHeldBack() {
+        ClickPlayer.shared.play(.key)
+        showRemovalTry()
     }
 
     private struct Row: Identifiable {
         let id: String
         let amount, symbol, name: String
         let note: String?
+        /// Under the name.
+        var rest: String?
         let spoken: String
     }
 
@@ -64,13 +94,13 @@ struct MusicNextSyncBoard: View {
                 note: nil, spoken: "\($0.id.name), \(songs($0.songs)) to add")
         } + next.removals.map {
             Row(id: "-\($0.artist)\u{0}\($0.album)", amount: "\u{2212}\($0.songs.formatted())", symbol: "square.stack",
-                name: "\($0.album), \($0.artist)", note: $0.part ?? $0.why, spoken: "\($0.album) by \($0.artist), "
-                    + "\($0.part ?? songs($0.songs)) to remove. \($0.why).")
+                name: "\($0.album), \($0.artist)", note: $0.why, rest: $0.rest, spoken: "\($0.album) by \($0.artist), "
+                    + "\(songs($0.songs)) to remove. \($0.why)." + ($0.rest.map { " " + $0 } ?? ""))
         }
     }
 
     private func row(_ row: Row) -> some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(row.amount)
                 .font(CarbonFont.mono(11, weight: .bold))
                 .foregroundStyle(theme.ink)
@@ -79,11 +109,14 @@ struct MusicNextSyncBoard: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(theme.pageInks.quiet)
                 .frame(width: 15)
-            Text(verbatim: row.name)
-                .font(CarbonFont.sans(12))
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: row.name)
+                    .font(CarbonFont.sans(12))
+                    .foregroundStyle(theme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let rest = row.rest { DeviceNote(rest) }
+            }
             Spacer(minLength: 4)
             if let note = row.note { DeviceNote(note).fixedSize() }
         }
@@ -120,10 +153,14 @@ struct MusicPlaysBoard: View {
                              note: isReasonSaid ? plays.text : plays.whyNot ?? plays.text, isNoteBelow: true) {
                 DeviceActionKey(key: plays.importPlays, main: main, whyNot: plays.whyNot) { press(.page($0)) }
             }
+            if let logOff = plays.logOff {
+                DeviceRowLine(inset: 14)
+                DeviceNoteRow(note: logOff)
+            }
             if let last = plays.lastImport, let undo = plays.undo {
                 DeviceRowLine(inset: 14)
                 DeviceSettingRow(title: "Last import", note: last) {
-                    DeviceLinkKey(title: undo.title, isOn: undo.isOn) { press(.page(undo.action)) }
+                    DeviceLinkKey(title: undo.title, isOn: undo.isOn, spoken: "Undo the last import") { press(.page(undo.action)) }
                 }
             }
             DeviceRowLine(inset: 14)

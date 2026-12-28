@@ -75,6 +75,10 @@ public struct DeviceBar: Equatable, Sendable {
     public let canClearQueue: Bool
     /// Pressing Sync does something.
     public let canSync: Bool
+    /// It is known that there is something for it to do, or that only it can tell.
+    public let isSyncLit: Bool
+    /// The ticks have changed, and are being compared with what is on the device.
+    public let isComparing: Bool
 
     public init(_ facts: DeviceOverviewFacts) {
         let queue = facts.queue
@@ -84,6 +88,8 @@ public struct DeviceBar: Equatable, Sendable {
         canClearQueue = hasQueue && facts.job?.isSyncOfThisDevice != true
         canSync = facts.isConnected && !isHeld && facts.job == nil
             && (hasQueue || !facts.preferences.keepRules.isEmpty || facts.preferences.importsPlaysOnSync)
+        isComparing = canSync && !hasWaitingSend && Self.isComparing(facts)
+        isSyncLit = canSync && !hasWaitingSend && Self.hasKnownWork(facts)
         space = DeviceSpaceParts(room: facts.isConnected ? facts.room : nil,
                                  measured: facts.measuredSpace ?? facts.lastSeen.space?.value)
 
@@ -93,8 +99,9 @@ public struct DeviceBar: Equatable, Sendable {
         self.warnings = warnings
 
         if let held = facts.firmwareHoldLine {
-            headline = held
-            note = "Its firmware is being worked on."
+            headline = "Sync waits for the firmware"
+            // Said by the page too, but for those that ask for something.
+            note = held == FirmwareSheetText.paneLine(isSilent: false) ? nil : held + "."
         } else if let job = facts.job {
             headline = job.line
             note = job.isSyncOfThisDevice ? nil : "Sync can start when this is done."
@@ -110,6 +117,20 @@ public struct DeviceBar: Equatable, Sendable {
     }
 
     private static func songs(_ count: Int) -> String { DevicePlayText.amount(count, "song") }
+
+    private static func isComparing(_ facts: DeviceOverviewFacts) -> Bool {
+        let rules = facts.preferences.keepRules
+        return !rules.isEmpty && facts.work.comparedRules != rules
+    }
+
+    /// Playlists and pictures that may follow are not counted: whether they
+    /// changed is not known.
+    private static func hasKnownWork(_ facts: DeviceOverviewFacts) -> Bool {
+        let work = facts.work, isCompared = !facts.preferences.keepRules.isEmpty && !isComparing(facts)
+        return facts.queue.totalCount > facts.queue.missingSourceCount
+            || (work.bringsPlaysBack && work.newPlays > 0)
+            || (isCompared && (work.isUnread ? !work.isOutOfDate : work.hasKeepWork))
+    }
 
     /// What the next Sync would do. Away, only what is queued: the rest would
     /// be a guess.
@@ -129,11 +150,16 @@ public struct DeviceBar: Equatable, Sendable {
             parts.append((parts.isEmpty ? songs(count) : "\(count)") + rest)
         }
         if !rules.isEmpty {
-            if work.comparedRules != rules || work.isUnread {
+            if isComparing(facts) {
+                parts.append("comparing…")
+            } else if work.isOutOfDate {
+                let rescan = "Rescan first to see what Sync would do"
+                return parts.first.map { "\($0). \(rescan)" } ?? rescan
+            } else if work.isUnread {
                 parts.append("ticked music not compared yet")
             } else {
                 add(work.toAdd, " to add")
-                add(work.toRemove, " to remove")
+                add(work.toRemove, " it offers to remove")
                 if work.toAdd + work.toRemove == 0, work.hasUnnotedTicks { parts.append("ticks changed since the last sync") }
             }
         }

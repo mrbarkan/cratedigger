@@ -93,7 +93,7 @@ public enum DeviceOverviewSample: String, CaseIterable, Sendable {
               notes: notes)
     }
 
-    private static let playLogOff = PodBoxNote(kind: .playLogOff, text: "This player keeps no log of what you play.",
+    private static let playLogOff = PodBoxNote(kind: .playLogOff, text: "The play log is off on this iPod, so plays cannot be imported.",
                                                menuPath: "Settings ▸ Playback Settings ▸ Logging")
 
     private static let install = FirmwareInstall(

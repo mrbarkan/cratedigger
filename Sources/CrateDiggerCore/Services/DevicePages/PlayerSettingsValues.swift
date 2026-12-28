@@ -235,7 +235,7 @@ public struct PlayerSettingsValues: Equatable, Sendable {
     private static func message(_ facts: PlayerSettingsFacts, hasSettings: Bool, _ timeZone: TimeZone) -> DevicePageMessage? {
         let device = facts.device
         if device.firmwareHoldLine != nil || (!device.isConnected && !device.hasPlace) || (device.isConnected && hasSettings) {
-            return device.pageMessage
+            return device.pageMessage()
         }
         let text: String
         if device.isConnected {

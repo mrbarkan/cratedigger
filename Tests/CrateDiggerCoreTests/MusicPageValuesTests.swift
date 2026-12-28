@@ -27,7 +27,7 @@ final class MusicPageValuesTests: XCTestCase {
 
     private func held() -> MusicPageFacts {
         var facts = facts()
-        facts.device.firmwareHoldLine = "Keep it plugged in."
+        facts.device.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false)
         return facts
     }
 
@@ -49,7 +49,8 @@ final class MusicPageValuesTests: XCTestCase {
     // MARK: The ticks
 
     func testTheTicksAreOffOnlyWhileThisDeviceSyncs() {
-        XCTAssertEqual(values(syncing()).whyLocked, "The ticks are off while this iPod syncs.")
+        XCTAssertEqual(values(syncing()).message?.text,
+                       "A Sync is running. The ticks, and the keys that are off, wait until it is done.")
         XCTAssertTrue(values(syncing()).isLocked)
         for facts in [facts(), syncing("OTHER"), held(), facts(connected: false, matched: false)] {
             XCTAssertFalse(values(facts).isLocked)
@@ -58,10 +59,19 @@ final class MusicPageValuesTests: XCTestCase {
 
     func testTheLineOnTop() {
         XCTAssertNil(values(facts()).message)
-        XCTAssertEqual(values(held()).message, DevicePageMessage(text: "Keep it plugged in.", key: nil))
+        XCTAssertEqual(values(held()).message, DevicePageMessage(
+            text: "The iPod's firmware is being changed. Keep it plugged in; this page works again afterwards.", key: nil))
+        var silent = facts()
+        silent.device.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: true)
+        XCTAssertEqual(values(silent).message?.text, "The iPod's firmware is being changed. Unplug it, then restart it.")
         XCTAssertEqual(values(facts(connected: false, matched: false)).message?.text,
-                       "Your iPod is not connected. Connect it to see this.")
+                       "Not connected. You can change the ticks now; they are used at the next Sync.")
+        var noPlace = facts(connected: false, matched: false)
+        noPlace.device.hasPlace = false
+        XCTAssertEqual(values(noPlace).message?.key?.action, .chooseRoot)
         let byName = values(facts(matched: false)).message
+        XCTAssertEqual(byName?.text, "CrateDigger knows this iPod only by its name, and another one can have the same. "
+                       + "Until you choose its disk, Sync only copies to it.")
         XCTAssertEqual(byName?.key, DevicePageKey(title: "Choose…", action: .chooseRoot, isOn: true))
     }
 
@@ -85,16 +95,14 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(next.adds.map(\.id), [.list(jazz), .artist("Air")])
         XCTAssertEqual(next.adds.map(\.songs), [40, 6])
         XCTAssertEqual(next.removals.map(\.album), ["Bloom", "Teen Dream"])
-        XCTAssertEqual(next.removals.map(\.part), [nil, "3 of 12 songs"])
+        XCTAssertEqual(next.removals.map(\.rest), [nil, "The other 9 songs stay."])
         XCTAssertEqual(Set(next.removals.map(\.why)), ["In no ticked list"])
-        XCTAssertEqual(next.total, "46 songs to add, about \(DeviceSyncQueueSummary.byteLabel(412_000_000)). "
-            + "13 songs to remove, \(DeviceSyncQueueSummary.byteLabel(90_000_000)).")
         XCTAssertNil(next.heldBack)
 
         facts.device.work.heldBack = 1
-        XCTAssertEqual(values(facts).nextSync.heldBack, "1 more song waits until you say below that removing works.")
+        XCTAssertEqual(values(facts).nextSync.heldBack, "1 more song waits until you say that removing works.")
         facts.device.work.heldBack = 5
-        XCTAssertEqual(values(facts).nextSync.heldBack, "5 more songs wait until you say below that removing works.")
+        XCTAssertEqual(values(facts).nextSync.heldBack, "5 more songs wait until you say that removing works.")
     }
 
     func testWhyNothingIsListed() {
@@ -118,13 +126,38 @@ final class MusicPageValuesTests: XCTestCase {
         let unread = line { $0.device.work.isUnread = true }
         XCTAssertEqual(unread?.text, "CrateDigger has not read what is on this iPod yet. Sync reads it first.")
         XCTAssertEqual(unread?.key, DevicePageKey(title: "Rescan", action: .rescan, isOn: true))
-        XCTAssertEqual(values(facts(lists: [], artists: [])).nextSync.line?.text,
-                       "Nothing is ticked, so Sync copies only the songs you sent and removes none. What it copied before stays. "
-                           + "Once you tick something again, it offers to remove the rest.")
-        XCTAssertEqual(values(facts(connected: false, matched: false)).nextSync.line?.text,
-                       "Connect the iPod to see what the next Sync would do.")
+        XCTAssertNil(values(facts(connected: false, matched: false)).nextSync.line, "the page and the bar say that it is away")
         XCTAssertEqual(values(held()).nextSync.line?.text, "This is worked out again once the firmware is done.")
-        XCTAssertEqual(values(syncing()).nextSync.line?.text, "A Sync is running. The bar below shows how far it is.")
+        XCTAssertEqual(values(syncing()).nextSync.line?.text, "This is worked out again once the Sync is done.")
+    }
+
+    func testWithNothingTickedItSaysHowToBegin() {
+        func line(copied: Bool, queued: Int) -> String? {
+            var facts = facts(lists: [], artists: [])
+            facts.hasCopiedForTicks = copied
+            facts.device.work.queued = queued
+            return values(facts).nextSync.line?.text
+        }
+        XCTAssertEqual(line(copied: false, queued: 0), "Tick something on the left to begin.")
+        XCTAssertEqual(line(copied: false, queued: 2),
+                       "Tick something on the left to begin. Until then Sync copies only the songs you sent.")
+        XCTAssertEqual(line(copied: true, queued: 0), "Nothing is ticked. What Sync copied for your ticks before stays. "
+                       + "Once you tick something again, it offers to remove the rest.")
+        XCTAssertEqual(line(copied: true, queued: 2), "Nothing is ticked, so Sync copies only the songs you sent. "
+                       + "What it copied for your ticks before stays. Once you tick something again, it offers to remove the rest.")
+    }
+
+    /// Sync would not say what it does either, so a rescan comes first.
+    func testFilesThatChangedNeedARescan() {
+        var facts = facts(passed: ["M7", "M15"])
+        facts.device.work.isUnread = true
+        XCTAssertNil(values(facts).mainKey, "Sync reads it just as well, and is lit")
+        XCTAssertEqual(values(facts).nextSync.line?.key?.action, .rescan)
+        facts.device.work.isOutOfDate = true
+        XCTAssertEqual(values(facts).nextSync.line?.text, "The files on this iPod have changed since CrateDigger last read it. "
+                       + "Rescan first to see what Sync would do.")
+        XCTAssertEqual(values(facts).nextSync.line?.key?.action, .rescan)
+        XCTAssertEqual(values(facts).mainKey, .rescan)
     }
 
     /// They stay ticked and off the device until the owner does something.
@@ -169,7 +202,6 @@ final class MusicPageValuesTests: XCTestCase {
         facts.device.preferences.keptArtists = []
         let next = values(facts).nextSync
         XCTAssertEqual(next.adds, [])
-        XCTAssertNil(next.total)
         XCTAssertEqual(next.stops, [], "that one was just unticked")
         XCTAssertNotNil(next.line)
     }
@@ -178,7 +210,10 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(stops([]), [])
         XCTAssertEqual(stops([.catalogOutOfDate]).first?.key?.action, .rescan)
         XCTAssertEqual(stops([.libraryDisconnected]).first?.text,
-                       DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD"))
+                       "Connect the drive with your library. Until then nothing is removed from IPOD.")
+        XCTAssertEqual(stops([.sourceNotFound(.list(jazz))]).first?.text,
+                       "Untick “Jazz” on the left if it is gone or has a new name. It could not be found in your library, "
+                           + "so nothing is removed from IPOD.")
         XCTAssertNil(stops([.sourceEmptied(.list(jazz))]).first?.key)
         XCTAssertEqual(stops([.ticksIncomplete]).first?.key,
                        DevicePageKey(title: "The Ticks Are Right", action: .ticksAreRight, isOn: true))
@@ -190,10 +225,9 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(stops([]) { notCompared(&$0); $0.device.preferences.keptListsAreIncomplete = true }.first?.key?.action,
                        .ticksAreRight)
         XCTAssertEqual(stops([]) { notCompared(&$0); $0.isLibraryConnected = false }.map(\.text),
-                       [DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD")])
+                       ["Connect the drive with your library. Until then nothing is removed from IPOD."])
         XCTAssertEqual(stops([.libraryDisconnected]) { $0.isLibraryConnected = false }.count, 1, "said once")
-        XCTAssertEqual(stops([]) { $0.device.isMatchedByUUID = false }.map(\.text),
-                       ["Nothing is removed from IPOD while CrateDigger knows it only by its name."])
+        XCTAssertEqual(stops([.notMatchedByVolumeID]) { $0.device.isMatchedByUUID = false }, [], "the line on top says it")
     }
 
     func testTheTicksCanBeCheckedWhileItIsAway() {
@@ -226,7 +260,7 @@ final class MusicPageValuesTests: XCTestCase {
         facts.lastImport = .init(date: now, plays: 37, skips: 2)
         plays = try XCTUnwrap(values(facts).plays)
         XCTAssertEqual(plays.lastImport, "24 Dec 2026, 37 plays and 2 skips")
-        XCTAssertEqual(plays.undo, DevicePageKey(title: "Undo Last Import…", action: .undoPlayImport, isOn: true))
+        XCTAssertEqual(plays.undo, DevicePageKey(title: "Undo…", action: .undoPlayImport, isOn: true))
         XCTAssertTrue(plays.onSync.canChange)
         facts.device.preferences.importsPlaysOnSync = true
         facts.device.work.newPlays = 0
@@ -255,7 +289,7 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(away?.undo?.isOn, true, "that only changes the library")
         XCTAssertNil(away?.waiting)
         XCTAssertEqual(plays { $0.device.isMatchedByUUID = false }?.importPlays.isOn, false)
-        XCTAssertEqual(plays { $0.device.firmwareHoldLine = "Wait." }?.whyNot, "Wait.")
+        XCTAssertEqual(plays { $0.device.firmwareHoldLine = "Wait." }?.importPlays.isOn, false)
         let old = plays { $0.takesPlays = false }
         XCTAssertEqual(old?.importPlays.isOn, false)
         XCTAssertEqual(old?.whyNot, "PodBox on this iPod has no plays CrateDigger can read. Start PodBox once, or update it.")
@@ -268,6 +302,21 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(busy?.importPlays.isOn, false)
         XCTAssertEqual(busy?.whyNot, "Wait until the job in the bar below is done.")
         XCTAssertEqual(busy?.undo?.isOn, true)
+    }
+
+    /// Said on the board it is about, with what to do on the iPod.
+    func testThePlayLogThatIsOff() throws {
+        var facts = facts()
+        XCTAssertNil(values(facts).plays?.logOff)
+        facts.device.notes = [PodBoxNote(kind: .playLogOff, text: "Off.", menuPath: "Settings ▸ Logging"),
+                              PodBoxNote(kind: .pathTooLong, text: "Long.")]
+        let plays = try XCTUnwrap(values(facts).plays)
+        XCTAssertEqual(plays.logOff?.text, "The iPod does not note what you play. To turn that on, choose on the iPod:")
+        XCTAssertEqual(plays.logOff?.menuPath, "Settings ▸ Logging")
+        XCTAssertNil(plays.waiting, "there cannot be any")
+        XCTAssertEqual(values(facts).notes.map(\.kind), [.pathTooLong])
+        facts.device.work.newPlays = 2
+        XCTAssertEqual(values(facts).plays?.waiting, "2 new plays on the iPod.", "from before it was turned off")
     }
 
     // MARK: Playlists
@@ -285,22 +334,31 @@ final class MusicPageValuesTests: XCTestCase {
         facts.device.takesPlaylists = false
         playlists = try XCTUnwrap(values(facts).playlists)
         XCTAssertEqual(playlists.write?.isOn, false)
-        XCTAssertEqual(playlists.whyNot, DevicePlaylistPlanner.noCatalog)
+        XCTAssertEqual(playlists.whyNot, "Play one song on the iPod, then connect it again. "
+                       + "CrateDigger can write playlists after that.")
+        XCTAssertFalse(values(facts).tries.contains { $0.id == .playlists }, "not beside a card that says they work")
+        var untried = self.facts()
+        untried.device.takesPlaylists = false
+        XCTAssertEqual(values(untried).playlists?.whyNot, playlists.whyNot)
+        XCTAssertNil(values(untried).playlists?.write)
 
         facts.device.takesPlaylists = true
         facts.device.job = .sync(of: nil, .starting)
         playlists = try XCTUnwrap(values(facts).playlists)
         XCTAssertEqual(playlists.write?.isOn, false)
-        XCTAssertEqual(playlists.whyNot, "Wait until the Sync is done.")
+        XCTAssertNil(playlists.whyNot, "said once, on top of the page")
         XCTAssertEqual(playlists.made.first?.importIt.isOn, false)
-        XCTAssertEqual(playlists.madeWhyNot, "Wait until the Sync is done.")
+        XCTAssertNil(playlists.madeWhyNot)
+        facts.device.job = .rip
+        XCTAssertEqual(values(facts).playlists?.madeWhyNot, "Wait until the job in the bar below is done.")
         facts.device.job = nil
         XCTAssertNil(values(facts).playlists?.madeWhyNot)
 
         facts.device.firmwareHoldLine = "Wait."
         facts.isLibraryConnected = false
         XCTAssertEqual(values(facts).playlists?.made.first?.importIt.isOn, false)
-        XCTAssertEqual(values(facts).playlists?.whyNot, "Wait.")
+        XCTAssertEqual(values(facts).playlists?.write?.isOn, false)
+        XCTAssertNil(values(facts).playlists?.whyNot)
     }
 
     // MARK: The one key that matters most
@@ -317,6 +375,7 @@ final class MusicPageValuesTests: XCTestCase {
         facts.device.work.comparedRules = facts.device.preferences.keepRules
         XCTAssertEqual(main(facts), .ticksAreRight)
         facts.device.work.isUnread = true
+        facts.device.work.isOutOfDate = true
         XCTAssertEqual(main(facts), .rescan)
         facts.device.isMatchedByUUID = false
         XCTAssertEqual(main(facts), .chooseRoot)
@@ -349,6 +408,29 @@ final class MusicPageValuesTests: XCTestCase {
         XCTAssertEqual(away.tries.map(\.id), [.playlists, .removal])
     }
 
+    /// Those that concern something ticked, or were begun.
+    func testATryThatConcernsNothingWaitsToBeAskedFor() {
+        func ids(_ facts: MusicPageFacts) -> [[DeviceFirstTry]] { [values(facts).tries, values(facts).otherTries].map { $0.map(\.id) } }
+        XCTAssertEqual(ids(facts(lists: [], artists: [])), [[], [.playlists, .removal]])
+        XCTAssertEqual(ids(facts(lists: [])), [[.removal], [.playlists]], "artists are not written as playlists")
+        XCTAssertEqual(ids(facts(lists: [], artists: [], passed: ["M7"])), [[.playlists], [.removal]])
+        var begun = facts(lists: [], artists: [])
+        begun.tried = [.playlists]
+        XCTAssertEqual(ids(begun), [[.playlists], [.removal]])
+        XCTAssertNil(values(facts(lists: [], artists: [])).mainKey)
+    }
+
+    /// Nothing that needs the drive is offered while it is away.
+    func testWithTheLibraryAwayNoPlaylistIsWritten() {
+        var facts = facts()
+        facts.isLibraryConnected = false
+        XCTAssertEqual(values(facts).tries.first?.first?.isOn, false)
+        XCTAssertEqual(values(facts).tries.first?.whyNot, "Connect the drive with your library first.")
+        XCTAssertNil(values(facts).mainKey)
+        facts.device.preferences.passedChecks = ["M7"]
+        XCTAssertEqual(values(facts).playlists?.write?.isOn, false)
+    }
+
     func testTheTriesFollowWhatWasDone() {
         var facts = facts()
         facts.tried = [.removal]
@@ -356,7 +438,7 @@ final class MusicPageValuesTests: XCTestCase {
     }
 
     func testNotesOfThisPageAlsoWhileItIsAway() {
-        let log = PodBoxNote(kind: .playLogOff, text: "The log is off."), art = PodBoxNote(kind: .artistArtOff, text: "Off.")
+        let log = PodBoxNote(kind: .musicNotScanned, text: "Not scanned."), art = PodBoxNote(kind: .artistArtOff, text: "Off.")
         var facts = facts()
         facts.device.notes = [log, art]
         XCTAssertEqual(values(facts).notes, [log])

@@ -37,8 +37,24 @@ private struct MusicPageContent: View {
     private var height: CGFloat { max(0, room.height - (music.message == nil ? 0 : Self.messageHeight)) }
     private func pressPage(_ action: DevicePageAction) { press(.page(action)) }
 
+    /// Tries this page was opened for, though they concern nothing ticked yet.
+    @State private var askedFor: Set<DeviceFirstTry> = []
+    /// The line about songs that wait was pressed.
+    @State private var isBoundForRemoval = false
+
     var body: some View {
-        ScrollViewReader { scroller in page.bringsUp(boundFor, in: scroller, isUp: isUp) }
+        ScrollViewReader { scroller in
+            page.bringsUp(isBoundForRemoval ? .firstTry(.removal) : boundFor, in: scroller) {
+                if case .firstTry(let first) = boundFor { askedFor.insert(first) }
+                isBoundForRemoval = false
+                isUp()
+            }
+        }
+    }
+
+    private var tries: [DeviceTryCard] {
+        let asked = music.otherTries.filter { askedFor.contains($0.id) || boundFor == .firstTry($0.id) }
+        return DeviceFirstTry.allCases.compactMap { id in (music.tries + asked).first { $0.id == id } }
     }
 
     private var page: some View {
@@ -68,16 +84,18 @@ private struct MusicPageContent: View {
     }
 
     private func list(height: CGFloat) -> some View {
-        MusicKeepList(library: library, rules: rules, noun: noun, whyLocked: music.whyLocked, height: height, press: press)
+        MusicKeepList(library: library, rules: rules, noun: noun, isLocked: music.isLocked, height: height, press: press)
     }
 
     private var boards: some View {
         let isReasonSaid = music.message != nil, arePlaysWaiting = music.mainKey == .importPlays
         return VStack(alignment: .leading, spacing: 14) {
-            MusicNextSyncBoard(next: music.nextSync, main: music.mainKey, press: pressPage)
+            if !music.nextSync.isEmpty {
+                MusicNextSyncBoard(next: music.nextSync, main: music.mainKey, press: pressPage) { isBoundForRemoval = true }
+            }
             // On the first screen, as they are what waits.
             if arePlaysWaiting { plays(isReasonSaid) }
-            ForEach(music.tries.filter { !$0.isPassed }) { card in
+            ForEach(tries.filter { !$0.isPassed }) { card in
                 DeviceTryCardView(card: card, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
                     .id(DevicePageSpot.Part.firstTry(card.id))
             }
@@ -86,7 +104,7 @@ private struct MusicPageContent: View {
                 MusicPlaylistsBoard(playlists: playlists, main: music.mainKey, isReasonSaid: isReasonSaid, press: pressPage)
             }
             if !music.notes.isEmpty { DeviceNotesBoard(notes: music.notes) }
-            ForEach(music.tries.filter(\.isPassed)) { card in
+            ForEach(tries.filter(\.isPassed)) { card in
                 DeviceTryCardView(card: card, main: nil, isReasonSaid: isReasonSaid, press: pressPage)
                     .id(DevicePageSpot.Part.firstTry(card.id))
             }

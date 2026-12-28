@@ -123,7 +123,9 @@ public struct DeviceNextSync: Equatable, Sendable {
 
     /// Why there is no telling what the ticks would add or remove.
     static func unread(_ facts: DeviceOverviewFacts) -> String {
-        facts.work.isLeftToSync
+        facts.work.isOutOfDate
+            ? "The files on this \(facts.noun) have changed since CrateDigger last read it. Rescan first to see what Sync would do."
+            : facts.work.isLeftToSync
             ? "CrateDigger leaves this \(facts.noun) alone until you press Sync, which compares it with your ticks first."
             : "CrateDigger has not read what is on this \(facts.noun) yet. Sync reads it first."
     }

@@ -27,7 +27,7 @@ public enum PodBoxAdvisor {
     public static func deviceNotes(catalog: [LoadedTrack], firmware: DeviceFirmware, musicSubpath: String,
                                    volumeRoot: URL) -> [PodBoxNote] {
         let podBox = firmware.flavour == .podBox
-        let config = firmware.config
+        let config = firmware.config, noun = firmware.playerNoun
         var notes: [PodBoxNote] = []
 
         let macFiles = firmware.unreadableAppleDoubleCount
@@ -36,7 +36,7 @@ public enum PodBoxAdvisor {
                                     text: "PodBox is reading \(count(macFiles, "Mac file", "Mac files")) as music."))
         }
         if podBox, !config.artistArt, !config.isUnreadable {
-            notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this player.",
+            notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this \(noun).",
                                     menuPath: PlayerSettingsTable.menuPath("database artist art")))
         }
         let music = "/" + DeviceArtTree.trimmedSlashes(musicSubpath)
@@ -44,11 +44,11 @@ public enum PodBoxAdvisor {
             let scans = config.scanPaths.isEmpty ? "scans no folder"
                 : "only scans \(config.scanPaths.joined(separator: ", "))"
             notes.append(PodBoxNote(kind: .musicNotScanned,
-                                    text: "This player \(scans). Music in \(music) will not appear.",
+                                    text: "This \(noun) \(scans). Music in \(music) will not appear.",
                                     menuPath: PlayerSettingsTable.menuPath("database scan paths")))
         }
         if podBox, config.playLogMode == .off {
-            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this player, so plays cannot be imported.",
+            notes.append(PodBoxNote(kind: .playLogOff, text: "The play log is off on this \(noun), so plays cannot be imported.",
                                     menuPath: PlayerSettingsTable.menuPath("play log")))
         }
         if podBox {
@@ -76,8 +76,8 @@ public enum PodBoxAdvisor {
         let tooLong = Array(Set(relativePaths.filter { !FATName.fitsPlayerPath($0, prefix: firmware.playerPathPrefix) }))
             .sorted()
         if !tooLong.isEmpty {
-            let text = tooLong.count == 1 ? "1 file has a path too long for the player."
-                : "\(tooLong.count) files have paths too long for the player."
+            let text = tooLong.count == 1 ? "1 file has a path too long for the \(noun)."
+                : "\(tooLong.count) files have paths too long for the \(noun)."
             notes.append(PodBoxNote(kind: .pathTooLong, text: text, items: tooLong))
         }
 
@@ -90,7 +90,7 @@ public enum PodBoxAdvisor {
                 notes.append(PodBoxNote(kind: .compilationWithoutAlbumArtist, text: text, items: compilations))
             }
             if isEmbeddedOnly(config.value("art cache album source")) {
-                notes.append(PodBoxNote(kind: .embeddedArtOnly, text: "This player is set to use embedded covers only.",
+                notes.append(PodBoxNote(kind: .embeddedArtOnly, text: "This \(noun) is set to use only the covers inside songs.",
                                         menuPath: "Settings ▸ Library ▸ Art Cache ▸ Album Art Source"))
             }
             if let layout = firmware.layout, layout > DeviceFirmware.knownLayout, let notice = firmware.layoutNotice {

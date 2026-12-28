@@ -21,18 +21,20 @@ extension LibraryViewModel {
         let look = devicePages.doneLook
         Task { @MainActor in
             let journal = await Self.sharedJournal(for: profileID)
-            let (tried, lastPicture, hasCleared) = await Task.detached(priority: .utility) {
+            let (tried, lastPicture, hasCleared, hasCopied) = await Task.detached(priority: .utility) {
                 let records = journal.records
                 return (DeviceFirstTry.done(in: records, volumeUUID: device.volumeUUID),
                         DeviceFirstTry.lastPicture(in: records, volumeUUID: device.volumeUUID),
-                        MacFilesCleared.wasDone(in: records, volumeUUID: device.volumeUUID))
+                        MacFilesCleared.wasDone(in: records, volumeUUID: device.volumeUUID),
+                        DeviceKeepMemoryStore().hasCopied(profileID: profileID, volumeUUID: device.volumeUUID))
             }.value
             // A job that began meanwhile has the device, and its end looks again.
             guard !isDeviceBusy, syncingQueueProfileID == nil else { return }
             let playersOwn = await playersOwnPlaylists(profileID: profileID)
             guard look == devicePages.doneLook, mountedDevice(forProfileID: profileID) == device else { return }
             devicePages.done[profileID] = DeviceDoneNow(device: device, tried: tried, lastPicture: lastPicture,
-                                                        playersOwn: playersOwn, hasClearedMacFiles: hasCleared)
+                                                        playersOwn: playersOwn, hasClearedMacFiles: hasCleared,
+                                                        hasCopiedForTicks: hasCopied)
             refreshDevicePages()
         }
     }
@@ -52,7 +54,7 @@ extension LibraryViewModel {
         case .writePlaylists, .startTry(.playlists): writePlaylistsNow(profileID: profileID)
         case .importPlaylist(let file): importPlayersPlaylist(file, profileID: profileID)
         case .passTry(let first): passTry(first, profileID: profileID)
-        case .tryAgain(let first): prefs.changeExternalDeviceProfile(profileID) { $0.takeBack(first) }
+        case .tryAgain(let first): askToTryAgain(first, profileID: profileID)
         case .openSetup: openDevicePage(.setup, profileID: profileID)
         case .clearMacFiles: if let device = mountedDevice(forProfileID: profileID) { cleanUpMacFiles(device: device, scope: nil) }
         case .convertAgain: convertQueueAgain(profileID: profileID)
@@ -63,6 +65,16 @@ extension LibraryViewModel {
         case .startTry(.picture): sendOnePicture(profileID: profileID)
         // A Sync is what tries a removal.
         case .startTry(.removal): break
+        }
+    }
+
+    private func askToTryAgain(_ first: DeviceFirstTry, profileID: UUID) {
+        guard let card = devicePages.overview?.tryCard(first), card.again?.isOn == true else { return }
+        let question = card.againQuestion
+        appAlert = .actionable(title: question.title, message: question.message, actionTitle: question.key) { [weak self] in
+            // A Sync that began meanwhile goes by it.
+            guard let self, self.devicePages.overview?.tryCard(first)?.again?.isOn == true else { return }
+            self.prefs.changeExternalDeviceProfile(profileID) { $0.takeBack(first) }
         }
     }
 

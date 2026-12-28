@@ -59,7 +59,7 @@ private struct ArtworkPageContent: View {
 
     private var covers: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FirmwarePartTitle("Album covers", note: ArtworkPageValues.Covers.lead)
+            FirmwarePartTitle("Album covers", note: artwork.covers.lead, isNoteBelow: true)
             if let path = artwork.stepOnIPod { ArtworkStepBoard(path: path) }
             ArtworkCoversBoard(covers: artwork.covers, pressPage: pressPage) { press(.artwork($0)) }
             if !coverNotes.isEmpty { DeviceNotesBoard(notes: coverNotes) }

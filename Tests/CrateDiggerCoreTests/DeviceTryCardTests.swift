@@ -65,8 +65,9 @@ final class DeviceTryCardTests: XCTestCase {
     func testBothKeysAreOffWithTheReason() {
         var held = facts()
         held.firmwareHoldLine = "Keep it plugged in."
-        let cases = [(facts(connected: false), "Connect the iPod first."), (held, "Keep it plugged in."),
-                     (facts(matched: false), "CrateDigger knows this iPod only by its name. Choose where it is again first.")]
+        // The page says on top that the firmware is being changed.
+        let cases = [(facts(connected: false), "Connect the iPod first."), (held, nil),
+                     (facts(matched: false), "CrateDigger knows this iPod only by its name. Choose its disk first.")]
         for (facts, reason) in cases {
             for id in DeviceFirstTry.allCases {
                 let card = card(id, facts, tried: [id])
@@ -91,7 +92,8 @@ final class DeviceTryCardTests: XCTestCase {
         var noCatalog = facts()
         noCatalog.takesPlaylists = false
         XCTAssertEqual(card(.playlists, noCatalog).first?.isOn, false)
-        XCTAssertEqual(card(.playlists, noCatalog).whyNot, DevicePlaylistPlanner.noCatalog)
+        XCTAssertEqual(card(.playlists, noCatalog).whyNot, "Play one song on the iPod, then connect it again. "
+                       + "CrateDigger can write playlists after that.")
 
         var artistsOnly = facts()
         artistsOnly.preferences.keptPlaylists = []
@@ -106,18 +108,15 @@ final class DeviceTryCardTests: XCTestCase {
     func testNoneIsStartedWhileAJobRuns() {
         var busy = facts()
         busy.job = .sync(of: nil, .starting)
-        XCTAssertEqual(busy.whyBusy, "Wait until the Sync is done.")
         for id in [DeviceFirstTry.picture, .playlists] {
             XCTAssertEqual(card(id, busy).first?.isOn, false)
-            XCTAssertEqual(card(id, busy).whyNot, busy.whyBusy)
+            XCTAssertNil(card(id, busy).whyNot, "the page says it once, on top")
             XCTAssertEqual(card(id, busy, tried: [id]).passed.isOn, true)
-            XCTAssertEqual(card(id, busy, tried: [id]).whyNot, busy.whyBusy)
+            XCTAssertNil(card(id, busy, tried: [id]).whyNot)
         }
         XCTAssertEqual(card(.removal, busy).whyNot, "Works can be pressed once a Sync has removed something from this iPod.")
         busy.job = .rip
-        XCTAssertEqual(busy.whyBusy, "Wait until the job in the bar below is done.")
-        busy.job = nil
-        XCTAssertNil(busy.whyBusy)
+        XCTAssertEqual(card(.picture, busy).whyNot, "Wait until the job in the bar below is done.")
     }
 
     func testAPassedOneCanBeTakenBack() {
@@ -132,6 +131,34 @@ final class DeviceTryCardTests: XCTestCase {
             held.firmwareHoldLine = "Wait."
             XCTAssertEqual(card(id, held).again?.isOn, false)
         }
+    }
+
+    func testAPassedOneSaysWhatWorks() {
+        XCTAssertEqual(DeviceFirstTry.allCases.map { card($0, facts(passed: [$0.check])).title },
+                       ["Artist pictures: tried and working", "Playlists: tried and working", "Removing music: tried and working"])
+        XCTAssertEqual(DeviceFirstTry.allCases.map { card($0, facts(passed: [$0.check])).againSpoken },
+                       ["Check pictures again", "Check playlists again", "Check removing again"])
+    }
+
+    func testCheckAgainAsksAndSaysWhatWaits() {
+        for id in DeviceFirstTry.allCases {
+            let card = card(id, facts(passed: [id.check]))
+            XCTAssertEqual(card.againQuestion.title, card.againSpoken + "?")
+            XCTAssertTrue(card.againQuestion.message.contains("until you press \(card.passed.title) again"), card.againQuestion.message)
+            XCTAssertEqual(card.againQuestion.key, "Check Again")
+        }
+        var syncing = facts(passed: ["M7"])
+        syncing.job = .sync(of: nil, .starting)
+        XCTAssertEqual(card(.playlists, syncing).again?.isOn, false, "the Sync goes by it")
+        syncing.job = .sync(of: "OTHER", .starting)
+        XCTAssertEqual(card(.playlists, syncing).again?.isOn, true)
+    }
+
+    func testWithTheLibraryAwayNoPlaylistIsWritten() {
+        let playlists = DeviceTryCard(.playlists, facts(), tried: [], isLibraryConnected: false)
+        XCTAssertEqual(playlists.first?.isOn, false)
+        XCTAssertEqual(playlists.whyNot, "Connect the drive with your library first.")
+        XCTAssertEqual(DeviceTryCard(.picture, facts(), tried: [], isLibraryConnected: false).first?.isOn, true, "pictures are on this Mac")
     }
 
     /// Known by its name it may not be the one it was passed on.

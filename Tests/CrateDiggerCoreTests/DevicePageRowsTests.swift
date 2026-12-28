@@ -52,7 +52,7 @@ final class DevicePageRowsTests: XCTestCase {
             // Keep on this iPod
             Place("Keep on this", "Music", MusicPageValues.lead),
             Place("SYNC copies the music of everything ticked", "Music, the lead", MusicPageValues.lead),
-            Place("The ticks are off while SYNC runs", "Music, over the ticks", syncing.whyLocked),
+            Place("The ticks are off while SYNC runs", "Music, over the ticks", syncing.message?.text),
             Place("Some ticks were saved or dropped", "Music, Next Sync", music.nextSync.stops.first?.text),
             Place("The Ticks Are Right", "Music, Next Sync", music.nextSync.stops.first?.key),
             Place("Filter", "Music, over the ticks", ticks.groups.first),

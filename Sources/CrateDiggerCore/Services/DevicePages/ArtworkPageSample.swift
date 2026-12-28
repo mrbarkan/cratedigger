@@ -82,10 +82,10 @@ public enum ArtworkPageSample: String, CaseIterable, Sendable {
     private static let day = Date(timeIntervalSince1970: 1_798_113_600)
 
     private static let picturesOff = PodBoxNote(
-        kind: .artistArtOff, text: "Artist pictures are switched off on this player.",
+        kind: .artistArtOff, text: "Artist pictures are switched off on this iPod.",
         menuPath: "Settings ▸ Appearance ▸ Interface Elements ▸ Art Rows ▸ Artist Art Rows")
     private static let embeddedOnly = PodBoxNote(
-        kind: .embeddedArtOnly, text: "This player is set to use embedded covers only.",
+        kind: .embeddedArtOnly, text: "This iPod is set to use only the covers inside songs.",
         menuPath: "Settings ▸ Library ▸ Art Cache ▸ Album Art Source")
 }
 #endif

@@ -59,10 +59,13 @@ private struct DeviceBottomBarContent: View {
     private func words(alignment: HorizontalAlignment) -> some View {
         let isTrailing = alignment == .trailing
         return VStack(alignment: alignment, spacing: 3) {
-            Text(bar.headline)
-                .font(CarbonFont.sans(12, weight: .semibold))
-                .foregroundStyle(theme.ink)
-                .lineLimit(2)
+            HStack(spacing: 7) {
+                if bar.isComparing { ProgressView().controlSize(.mini).accessibilityHidden(true) }
+                Text(bar.headline)
+                    .font(CarbonFont.sans(12, weight: .semibold))
+                    .foregroundStyle(theme.ink)
+                    .lineLimit(2)
+            }
             if bar.note != nil || !bar.warnings.isEmpty {
                 // Beside a warning only while the note keeps to one line.
                 ViewThatFits(in: .horizontal) {
@@ -120,7 +123,7 @@ private struct DeviceBottomBarContent: View {
                 DeviceTextKey(title: "Clear", isOn: bar.canClearQueue, minWidth: 60) { press(.clearQueue) }
                     .carbonTip("Empty the queue. What was converted for it on this Mac is deleted. Nothing on the device changes.")
             }
-            DeviceTextKey(title: "Sync", isOn: bar.canSync, lit: !bar.hasWaitingSend) { press(.sync) }
+            DeviceTextKey(title: "Sync", isOn: bar.canSync, lit: bar.isSyncLit) { press(.sync) }
                 .carbonTip(bar.tip)
         }
         .fixedSize()

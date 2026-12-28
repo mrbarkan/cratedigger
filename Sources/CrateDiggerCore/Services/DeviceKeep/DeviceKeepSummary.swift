@@ -178,7 +178,7 @@ public enum DeviceKeepText {
                 + "Check the ticks on its Music page."
         case .memoryDamaged:
             return nothing + "the list of what was synced before could not be read. "
-                + "SYNC starts a new one: what it copies from now on can be removed again, and what is there already stays."
+                + "Sync starts a new one: what it copies from now on can be removed again, and what is there already stays."
         case .memoryFromNewerVersion:
             return nothing + "a newer version of CrateDigger has synced it. Update CrateDigger to go on."
         case .catalogOutOfDate:

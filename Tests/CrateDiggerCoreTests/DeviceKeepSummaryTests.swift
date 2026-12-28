@@ -217,6 +217,8 @@ final class DeviceKeepSummaryTests: XCTestCase {
         let stale = DeviceSyncWork(plan, summary(adding: album("Bloom", count: 2)), rules: rules)
         XCTAssertEqual(stale.toAdd, 0, "counted against files that are not there")
         XCTAssertTrue(stale.isUnread && stale.isLive)
+        XCTAssertTrue(stale.isOutOfDate)
+        XCTAssertFalse(DeviceSyncWork(DeviceKeepPlan(), nothing, rules: rules).isOutOfDate)
         XCTAssertTrue(preview(stale, rules).contains("SYNC reads it first"))
     }
 

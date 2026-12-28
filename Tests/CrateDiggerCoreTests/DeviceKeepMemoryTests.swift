@@ -38,6 +38,17 @@ final class DeviceKeepMemoryTests: XCTestCase {
         XCTAssertEqual(store.read(profileID: UUID(), volumeUUID: volume), .memory(DeviceKeepMemory()))
     }
 
+    func testWhetherASyncCopiedForTicks() throws {
+        func hasCopied(_ volumeUUID: String?) -> Bool { store.hasCopied(profileID: profile, volumeUUID: volumeUUID) }
+        XCTAssertFalse(hasCopied(volume))
+        try store.save(memory(["music/a.m4a": "/Lib/a.flac"]), profileID: profile, volumeUUID: volume)
+        XCTAssertTrue(hasCopied(volume))
+        XCTAssertFalse(hasCopied("OTHER"))
+        XCTAssertFalse(hasCopied(nil))
+        try store.save(DeviceKeepMemory(), profileID: profile, volumeUUID: volume)
+        XCTAssertFalse(hasCopied(volume), "all of it was removed or let go of")
+    }
+
     func testADamagedFileReadsAsDamagedAndCanBeStartedAfresh() throws {
         try store.save(memory(["music/a.m4a": "/Lib/a.flac"]), profileID: profile, volumeUUID: volume)
         let whole = try Data(contentsOf: file)

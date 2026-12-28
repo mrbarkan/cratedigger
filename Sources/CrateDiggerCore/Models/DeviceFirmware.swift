@@ -246,12 +246,14 @@ public struct DeviceFirmware: Equatable, Sendable {
     /// Why some features are held back, or nil when nothing is.
     public var layoutNotice: String? {
         guard flavour == .podBox else { return nil }
-        guard let layout else { return "Start the player once so PodBox can finish setting up" }
+        guard let layout else { return "Start the \(playerNoun) once so PodBox can finish setting up" }
         if layout > Self.knownLayout {
-            return "This player runs a newer PodBox library layout (\(layout)) than CrateDigger knows (\(Self.knownLayout))"
+            return "This \(playerNoun) runs a newer PodBox library layout (\(layout)) than CrateDigger knows (\(Self.knownLayout))"
         }
         return nil
     }
+
+    var playerNoun: String { build?.isForIPod == true ? "iPod" : "player" }
 
     /// Why videos can only go to a folder on the Mac for this player, or nil
     /// when it plays them.

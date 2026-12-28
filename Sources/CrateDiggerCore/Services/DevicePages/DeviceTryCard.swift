@@ -17,26 +17,33 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
     public let first: DevicePageKey?
     /// It Shows Up, It Plays or Works.
     public let passed: DevicePageKey
-    /// Why `first` is off or, while that is on, why `passed` is.
+    /// Why `first` is off or, while that is on, why `passed` is. nil too when
+    /// the page says it on top.
     public let whyNot: String?
     public let isPassed: Bool
     /// Check Again. nil until it is passed.
     public let again: DevicePageKey?
+    /// `again`, for VoiceOver.
+    public let againSpoken: String
+    /// `again` asks this first.
+    public let againQuestion: DevicePageQuestion
 
     /// `tried`: `DeviceFirstTry.done` of the disk that is connected now.
     /// `unproven`: `DeviceTriesUnproven.tries` of it. `artist`: whose picture
     /// goes first, or went.
     public init(_ id: DeviceFirstTry, _ facts: DeviceOverviewFacts, tried: Set<DeviceFirstTry>,
-                unproven: Set<DeviceFirstTry> = [], artist: String? = nil) {
+                unproven: Set<DeviceFirstTry> = [], artist: String? = nil, isLibraryConnected: Bool = true) {
         self.id = id
         let noun = facts.noun, words = Words(id, noun: noun, artist: artist)
         // Known by its name it may be another one than it was passed on.
         isPassed = facts.preferences.passedChecks.contains(id.check) && (!facts.isConnected || facts.isMatchedByUUID)
-        title = words.title
+        title = isPassed ? "\(id.subject): tried and working" : words.title
         text = isPassed ? words.passedText : words.text
         steps = words.steps
 
-        let cannotStart = facts.whyNotNow ?? (words.firstKey == nil ? nil : facts.whyBusy)
+        let cannotStart = facts.whyNotNow
+            ?? (id == .playlists && !isLibraryConnected ? MusicPageValues.libraryAway : nil)
+            ?? (words.firstKey == nil ? nil : facts.whyBusy)
             ?? Self.whyNotStart(id, facts, wasDone: tried.contains(id))
         first = words.firstKey.map { DevicePageKey(title: $0, action: .startTry(id), isOn: cannotStart == nil) }
         passed = DevicePageKey(title: words.passKey, action: .passTry(id),
@@ -44,10 +51,14 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
         if isPassed || (passed.isOn && first?.isOn != false) {
             whyNot = nil
         } else {
-            whyNot = cannotStart ?? (unproven.contains(id) ? words.unproven : nil)
-                ?? "\(words.passKey) can be pressed once \(words.whenDone)."
+            whyNot = facts.besideKey(cannotStart ?? (unproven.contains(id) ? words.unproven : nil)
+                ?? "\(words.passKey) can be pressed once \(words.whenDone).")
         }
-        again = isPassed ? DevicePageKey(title: "Check Again", action: .tryAgain(id), isOn: facts.firmwareHoldLine == nil) : nil
+        // A Sync that runs goes by it.
+        again = isPassed ? DevicePageKey(title: "Check Again", action: .tryAgain(id),
+                                         isOn: facts.firmwareHoldLine == nil && !facts.isSyncing) : nil
+        againSpoken = words.again
+        againQuestion = DevicePageQuestion(title: words.again + "?", message: words.whatWaits, key: "Check Again")
     }
 
     /// What keeps this one from being started, where nothing else does.
@@ -56,7 +67,7 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
         case .picture:
             return facts.preferences.artistPictures == .off ? "Artist pictures are off. Choose where they go first." : nil
         case .playlists:
-            guard facts.takesPlaylists else { return DevicePlaylistPlanner.noCatalog }
+            guard facts.takesPlaylists else { return playFirst }
             // Done before, the key also takes away the one of a list that is unticked now.
             return facts.preferences.keptPlaylists.isEmpty && !wasDone
                 ? "Tick a playlist or a crate first. Artists are not written as playlists." : nil
@@ -64,6 +75,9 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
             return nil
         }
     }
+
+    /// PodBox makes the list CrateDigger goes by with the first song it plays.
+    static let playFirst = "Play one song on the iPod, then connect it again. CrateDigger can write playlists after that."
 
     /// Asked before Send One Picture. The key is `sendKey`.
     public static func sendQuestion(artist: String, deviceName: String) -> (title: String, message: String) {
@@ -115,6 +129,8 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
         let passKey, whenDone: String
         /// Why what is there already says nothing.
         let unproven: String?
+        /// Check Again for VoiceOver, and what waits once it is pressed.
+        let again, whatWaits: String
 
         init(_ id: DeviceFirstTry, noun: String, artist: String?) {
             func step(_ text: String, _ menuPath: String? = nil) -> Step { Step(text: text, menuPath: menuPath) }
@@ -125,7 +141,7 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
                 passedText = "It showed up, so new pictures go with each transfer and Sync."
                 steps = [
                     step("CrateDigger sends the picture of \(artist ?? "one artist")."),
-                    step("Eject the \(noun). On the \(noun), choose:", PodBoxNextSteps.artCacheMenuPath),
+                    step("Eject the \(noun). Let it draw its pictures again: on the \(noun), choose:", PodBoxNextSteps.artCacheMenuPath),
                     step("Open \(artist ?? "that artist") on the \(noun). Is the picture there?"),
                 ]
                 firstKey = DeviceTryCard.sendKey
@@ -133,6 +149,8 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
                 whenDone = "a picture was sent to this \(noun)"
                 unproven = "The pictures on this \(noun) are your own, so they say nothing about the ones CrateDigger sends. "
                     + "Find a picture for an artist who has none there yet, then send that one."
+                again = "Check pictures again"
+                whatWaits = "New artist pictures then wait until you press It Shows Up again. Those on the \(noun) stay."
             case .playlists:
                 title = "Try one playlist first"
                 text = "The others wait until you say it plays."
@@ -146,6 +164,8 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
                 passKey = "It Plays"
                 whenDone = "a playlist was written to this \(noun)"
                 unproven = DevicePlaylistPlanner.ownersOnlyFooter
+                again = "Check playlists again"
+                whatWaits = "Your ticked lists then wait until you press It Plays again. The playlists on the \(noun) stay as they are."
             case .removal:
                 title = "Try removing one album first"
                 text = "A Sync removes one album at most until you say it works."
@@ -159,6 +179,8 @@ public struct DeviceTryCard: Identifiable, Equatable, Sendable {
                 passKey = "Works"
                 whenDone = "a Sync has removed something from this \(noun)"
                 unproven = nil
+                again = "Check removing again"
+                whatWaits = "A Sync then removes one album at most until you press Works again."
             }
         }
     }

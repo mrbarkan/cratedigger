@@ -171,7 +171,7 @@ final class SetupPageValuesTests: XCTestCase {
     func testTriesSayWorksOrNotYet() {
         let all: Set<String> = [DeviceFirstTry.picture.check, DeviceFirstTry.playlists.check, DeviceFirstTry.removal.check,
                                 FirmwareActions.m16aCheck]
-        let names = ["Artist pictures", "Playlists from CrateDigger", "Removing music with Sync", "Changing the firmware"]
+        let names = ["Artist pictures", "Playlists", "Removing music", "Changing the firmware"]
         let none = SetupPageValues(facts()).tries
         XCTAssertEqual(none.map(\.title), names)
         XCTAssertEqual(none.map(\.state), Array(repeating: "Not yet", count: 4))
@@ -192,8 +192,8 @@ final class SetupPageValuesTests: XCTestCase {
     /// A row leads to a card, so there is none without one.
     func testOnlyTheTriesTheDeviceHas() {
         XCTAssertEqual(with(facts()) { $0.device.takesArtistPictures = false }.tries.map(\.title),
-                       ["Removing music with Sync", "Changing the firmware"], "it does not run PodBox")
-        XCTAssertEqual(SetupPageValues(facts(kind: .sdCard)).tries.map(\.title), ["Removing music with Sync"])
+                       ["Removing music", "Changing the firmware"], "it does not run PodBox")
+        XCTAssertEqual(SetupPageValues(facts(kind: .sdCard)).tries.map(\.title), ["Removing music"])
     }
 
     // MARK: This iPod
@@ -208,7 +208,8 @@ final class SetupPageValuesTests: XCTestCase {
         let byName = SetupPageValues(facts(matched: false))
         XCTAssertEqual(byName.mainKey, .chooseRoot)
         XCTAssertEqual(byName.message, DevicePageMessage(
-            text: "CrateDigger knows this iPod only by its name, so it changes little on it. Choose where it is again.", key: nil),
+            text: "CrateDigger knows this iPod only by its name, and another one can have the same. "
+                + "Until you choose its disk, Sync only copies to it.", key: nil),
                        "the key is at Where it is")
         XCTAssertEqual(byName.device.choosePlace, DevicePageKey(title: "Choose…", action: .chooseRoot, isOn: true))
         XCTAssertEqual(byName.device.nameNote, "CrateDigger finds it by this name until you choose where it is.")
@@ -243,8 +244,9 @@ final class SetupPageValuesTests: XCTestCase {
     }
 
     func testWhileFirmwareWorkHasItNothingMovesUnderIt() {
-        let values = with(facts()) { $0.device.firmwareHoldLine = "Keep it plugged in." }
-        XCTAssertEqual(values.message, DevicePageMessage(text: "Keep it plugged in.", key: nil))
+        let values = with(facts()) { $0.device.firmwareHoldLine = FirmwareSheetText.paneLine(isSilent: false) }
+        XCTAssertEqual(values.message, DevicePageMessage(
+            text: "The iPod's firmware is being changed. Keep it plugged in; this page works again afterwards.", key: nil))
         XCTAssertFalse(values.device.canChange)
         XCTAssertFalse(values.device.choosePlace.isOn)
         XCTAssertFalse(values.upkeep.remove.isOn)
