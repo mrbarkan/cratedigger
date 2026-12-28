@@ -86,15 +86,12 @@ private struct DevicePageKey: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            ClickPlayer.shared.play(.key)
-            action()
-        } label: {
+        Button(action: press) {
             HStack(spacing: isTight ? 3 : 6) {
                 Text(page.title.uppercased())
                     .font(CarbonFont.mono(isTight ? 8 : 9, weight: .bold))
                     .tracking(isTight ? 0.3 : 1.2)
-                    .foregroundStyle(isOpen ? theme.keyPrint(theme.ink) : theme.pageInks.pageKey)
+                    .foregroundStyle(isOpen ? theme.pageInks.openPageKey : theme.pageInks.pageKey)
                     .lineLimit(1)
                     .minimumScaleFactor(shrinks ? 0.5 : 1)
                 if isWaiting {
@@ -120,9 +117,15 @@ private struct DevicePageKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.chassisKey)
+        .deviceKeyFocus(press)
         .accessibilityLabel(page.title)
         .accessibilityValue(isWaiting ? "Something is waiting" : "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+
+    private func press() {
+        ClickPlayer.shared.play(.key)
+        action()
     }
 }
 
@@ -214,6 +217,10 @@ struct DeviceTextKey: View {
                     Text(title.uppercased())
                 }
             }
+                .deviceKeyFocus {
+                    ClickPlayer.shared.play(.key)
+                    action()
+                }
                 .disabled(!isOn)
                 .accessibilityLabel(title)
         }
@@ -231,10 +238,7 @@ struct DeviceLinkKey: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            ClickPlayer.shared.play(.key)
-            action()
-        } label: {
+        Button(action: press) {
             HStack(spacing: 5) {
                 Text(title).font(CarbonFont.sans(12, weight: .semibold))
                 if let icon { Image(systemName: icon).font(.system(size: 8.5, weight: .bold)).accessibilityHidden(true) }
@@ -248,8 +252,14 @@ struct DeviceLinkKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.carbonHover)
+        .deviceKeyFocus(press)
         .disabled(!isOn)
         .accessibilityLabel(spoken ?? title)
+    }
+
+    private func press() {
+        ClickPlayer.shared.play(.key)
+        action()
     }
 }
 

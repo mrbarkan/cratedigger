@@ -157,10 +157,11 @@ struct SetupDeviceBoard: View {
     /// Opens the pictures to choose from, under the row.
     private var pictureKey: some View {
         let shape = CarbonGeometry.styledShape(6, for: interfaceStyle)
-        return Button {
+        func press() {
             ClickPlayer.shared.play(.key)
             withCarbonMovement(CarbonMotion.panel) { choosesPicture.toggle() }
-        } label: {
+        }
+        return Button(action: press) {
             DevicePicture(profile: profile, height: 30)
                 .frame(width: 36, height: 38)
                 .background(shape.fill(theme.pageInks.chosen))
@@ -168,6 +169,7 @@ struct SetupDeviceBoard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.carbonHover)
+        .deviceKeyFocus(press)
         .accessibilityLabel(choosesPicture ? "Hide the pictures" : "Choose another picture")
     }
 }

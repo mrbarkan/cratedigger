@@ -178,10 +178,11 @@ private struct FirmwareLinks: View {
 
     private func link(_ item: FirmwarePart) -> some View {
         let isOn = item == part
-        return Button {
+        func press() {
             ClickPlayer.shared.play(.key)
             show(item)
-        } label: {
+        }
+        return Button(action: press) {
             // Both weights, so that the others stay where they are.
             ZStack {
                 Text(item.title).font(CarbonFont.sans(12, weight: .bold)).opacity(isOn ? 1 : 0)
@@ -194,6 +195,7 @@ private struct FirmwareLinks: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.carbonHover)
+        .deviceKeyFocus(press)
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -255,28 +257,39 @@ private struct FirmwareCopiesView: View {
     }
 }
 
-/// The heading of a part, with a line beside it where there is room.
+/// The heading of a part, with a line beside it where there is room and it is
+/// not to be under it, as the longer one of another part is.
 struct FirmwarePartTitle: View {
     @Environment(\.carbon) private var theme
     let title: String
     let note: String?
+    let isNoteBelow: Bool
 
-    init(_ title: String, note: String?) {
+    init(_ title: String, note: String?, isNoteBelow: Bool = false) {
         self.title = title
         self.note = note
+        self.isNoteBelow = isNoteBelow
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 20) {
-                heading
-                Spacer(minLength: 0)
-                if let note { DeviceNote(note).fixedSize() }
+        if isNoteBelow {
+            below
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 20) {
+                    heading
+                    Spacer(minLength: 0)
+                    if let note { DeviceNote(note).fixedSize() }
+                }
+                below
             }
-            VStack(alignment: .leading, spacing: 4) {
-                heading
-                if let note { DeviceNote(note) }
-            }
+        }
+    }
+
+    private var below: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            heading
+            if let note { DeviceNote(note) }
         }
     }
 
