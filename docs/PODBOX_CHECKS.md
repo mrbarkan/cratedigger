@@ -10,6 +10,15 @@ to undo it. The rule behind all of them: **a feature stays off until its
 check says go.** Where CrateDigger has a switch for it, the switch is off
 now and stays off until you turn it on.
 
+**The iPod's pages.** What CrateDigger knows and does with an iPod is on its
+pages in the main window: choose the iPod under **DEVICES** in SOURCES, then
+**Browse**, **Overview**, **Music**, **Artwork**, **Firmware**, **iPod
+Settings** or **Setup** above the list. Preferences > Devices lists the saved
+devices, and **Open** there leads to the same pages. Four checks below (M5, M7,
+M15 and M16a) are on the pages as a card with its steps and a key to press when
+it went well. **Setup** lists all four under **What was tried on this iPod**,
+with **Show Me How** or **Try Again** beside each.
+
 The design behind this list is
 `docs/superpowers/specs/2026-11-11-podbox-integration-design.md`
 ("Manual checks on the real iPod" and "Safety"). The code is on the branch
@@ -115,8 +124,9 @@ the Mac first.
    `~/Library/Application Support/CrateDigger/DeviceJournal/<profile id>/backups/<session>/`,
    the folder for this cleanup, holding a copy of each removed file. The log
    also names the session.
-7. Only then run **Clean Up Mac Files...** for the whole iPod (the device's
-   context menu, or Preferences > Devices).
+7. Only then do the whole iPod: press **Clear Now...** on its **Setup** page,
+   under **Upkeep**, or choose **Clean Up Mac Files...** from its context menu
+   in SOURCES.
 
 **Go:** the album plays; its `._` files are gone and nothing else is; the
 unreadable list no longer names it; the backups exist.
@@ -128,9 +138,9 @@ cleanup again.
 **Undo:** copy the files from the backup folder back to the same paths on the
 iPod. They are only Mac metadata, so the iPod works without them either way.
 
-**Then, if you want it:** turn on **Clean up after each transfer** in
-Preferences > Devices for this iPod. It is off until you do, and it only
-tidies the folders a transfer just wrote into. Preventing new `._` files
+**Then, if you want it:** turn on **Clear Mac leftovers after each Sync** on
+the iPod's **Setup** page. It cannot be turned on before a cleanup was made,
+and it only tidies the folders a transfer just wrote into. Preventing new `._` files
 needs no switch: CrateDigger never makes them in the first place when it
 writes through its new route.
 
@@ -191,17 +201,18 @@ get only a picture you chose here.
 1. Pick **one** artist on the iPod whose name has `&`, an accent, or a leading
    "The" (the three cases the name matching is built for). Make sure the iPod
    shows no picture for them now.
-2. In Preferences > Devices, select the iPod. In its **PodBox** section, set **Artist pictures** to
-   **In /Artwork/People**. Leave **Find missing artist pictures
-   automatically** off, and leave **Verified on this iPod (M5)** off.
-3. Choose **Artist Pictures...**. Find that artist. If the row has no picture,
+2. Open the iPod's **Artwork** page. Under **Artist pictures**, set **Where they
+   go** to **One folder**. Leave **Look for missing ones online** off. A card
+   says **Try one picture first**; do not press anything on it yet.
+3. Press **Open Pictures...**. Find that artist. If the row has no picture,
    choose **Choose File...** and pick a picture of your own (this sends
    nothing over the network). Or press **Find Missing** if you are happy for
    CrateDigger to send the artist's name to Deezer, MusicBrainz, Wikidata and
    Wikimedia Commons. Accept the picture for that artist only. Whatever you
    pick becomes the artist's default photo in CrateDigger as well; the artist
    page shows it too.
-4. Press **Apply**. Until you have marked this check passed, Apply writes
+4. Press **Apply**. (**Send One Picture** on the card does the same for the
+   artist it names.) Until you have marked this check passed, Apply writes
    **one** picture only: the first one you changed in the sheet (else the
    first ready one), and the footer says "Writing one picture first. Look at
    it on the iPod, then press It Shows Up on its Artwork page to write the
@@ -213,15 +224,15 @@ get only a picture you chose here.
 
 **Go:** the picture shows on the iPod for that artist; there is no `._` file
 in `/Artwork/People`; the file name looks like the artist's name in plain
-letters and digits. Then, and only then, turn on **Verified on this iPod
-(M5)** in Preferences > Devices. That lets pictures be written after a
+letters and digits. Then, and only then, press **It Shows Up** on the card on
+the iPod's **Artwork** page. That lets pictures be written after a
 transfer, and lets Apply write every ready picture, after a confirmation
 that gives the count.
 
 **Stop:** no picture shows, or something odd shows for another artist, or a
 `._` file is in the folder. Remove `/Artwork/People/<name>.jpg` (or use the
-remove button for added pictures in Preferences > Devices, which keeps a copy on the Mac), run Update Art Cache
-again, and leave the switch off.
+**Remove Those CrateDigger Added...** on the Artwork page, which keeps a copy on the Mac), run Update Art Cache
+again, and do not press **It Shows Up**.
 
 **Undo:** in the Artist Pictures sheet, the artist's DEVICE row now offers
 **Remove from iPod** (in its menu) when CrateDigger wrote that picture for
@@ -229,9 +240,9 @@ that artist and it is unchanged; it keeps a copy on the Mac. Your own
 pictures on DEVICE rows cannot be changed from the sheet at all (the row
 says so). To keep one artist off the iPod without losing their photo in
 CrateDigger, choose **Don't Send to iPod** on their row (it used to be called
-No Picture). In Preferences > Devices there is also a remove button for every
-picture CrateDigger added, with the same rules; its summary has **Show
-Copies in Finder**. Or delete the one file by hand and run Update Art Cache.
+No Picture). **Remove Those CrateDigger Added...** on the Artwork page takes
+away every picture CrateDigger added, with the same rules; its summary has
+**Show Copies in Finder**. Or delete the one file by hand and run Update Art Cache.
 
 **Also in the sheet:** a CHECK row keeps its candidates after you close the
 sheet, so you can pick later. **Find Missing** skips an artist it found
@@ -270,12 +281,12 @@ wrong. **Changes the iPod:** nothing, the play log is only read.
    Terminal, from the repo folder:
    `cp .build/debug/CrateDiggerApp .build/debug/PlaysCheck`, then
    `CRATEDIGGER_CRATES_DIR=<the copy> .build/debug/PlaysCheck`.
-2. Connect the iPod. This copy has settings of its own, so add the iPod in
-   Preferences > Devices first (the + button lists it under Detected). If CrateDigger has scanned it before, the DEVICES screen
+2. Connect the iPod. This copy has settings of its own, so add the iPod first
+   (the + beside DEVICES in SOURCES lists it under Detected). If CrateDigger has scanned it before, the DEVICES screen
    says how many new plays are waiting ("NEW PLAYS · IMPORT"); skips alone
    show nothing there.
-3. Choose **Import Plays…**: right-click the iPod in Sources, or press the
-   button in Preferences > Devices, under **Plays from the iPod**. The first
+3. Choose **Import Plays…**: right-click the iPod in Sources, or press
+   **Import…** on its **Music** page, under **Plays**. The first
    time, CrateDigger scans the iPod before it shows anything.
 4. Read the preview: MATCHED is what Import would count, NOT MATCHED and MORE
    THAN ONE MATCH are left out, and the lines under the list say what else was
@@ -286,7 +297,7 @@ library's Zebra, dated 22:25 and 22:37, "0:28 of 4:51" and "0:33 of 4:51", and
 both say SKIP. Plays you have made since are listed with the right track, day
 and time. Press **Import** on the copy and look at one track's play count and
 at STATS. Then choose **Import Plays…** again: nothing is new. Then **Undo
-Last Import…** (the same menu, and the same place in Preferences): the counts
+Last Import…** (the same menu, and the same place on the Music page): the counts
 go back.
 
 **Stop:** any other track, time or count for a line you recognise. Press
@@ -297,7 +308,7 @@ It also turns **Bring plays back when I sync** off, or the next SYNC would
 import the same plays again.
 
 **Then, if you want it:** do the import once on your real library, and turn on
-**Bring plays back when I sync** in Preferences > Devices. It cannot be turned
+**Bring plays back when I sync** on the iPod's **Music** page. It cannot be turned
 on before that. From then on each SYNC counts the new plays first,
 without the preview, and its summary says how many.
 
@@ -308,9 +319,9 @@ time. **Changes the iPod:** adds one playlist file to `/Playlists`.
 
 1. In CrateDigger, make a playlist of about three tracks that are already on
    the iPod. Give it a name no playlist on the iPod has, such as `CD Test A`.
-2. In Preferences > Devices, select the iPod. Under **Playlists on the iPod**,
-   tick only that playlist. Leave **Verified on this iPod (M7)** off.
-3. Press **Write Playlists Now**. Until this check is marked passed it writes
+2. Open the iPod's **Music** page and tick only that playlist. A card says **Try
+   one playlist first**.
+3. Press **Write One Playlist** on it. Until this check is marked passed it writes
    **one** playlist per press, and transfers write none. The summary says
    what was written and what was left out, and has an **Eject** key.
 4. In Terminal, run `ls -la /Volumes/IPOD/Playlists`: one new file,
@@ -319,19 +330,19 @@ time. **Changes the iPod:** adds one playlist file to `/Playlists`.
 5. Eject. On the iPod, open Playlists and play it.
 
 **Go:** it is listed and the right tracks play in the right order. Then, and
-only then, turn on **Verified on this iPod (M7)**. From then on
-the ticked playlists, crates and smart crates are brought up to date at the
-end of each transfer and SYNC, and Write Playlists Now writes them all.
+only then, press **It Plays** on the card. From then on the ticked playlists, crates and smart crates are brought up to date at the
+end of each transfer and SYNC, and **Write Now** under **Playlists on the iPod**
+writes them all.
 
-**Stop:** it is not listed, does not open, or plays something else. Leave the
-switch off and undo.
+**Stop:** it is not listed, does not open, or plays something else. Do not press
+**It Plays**, and undo.
 
-**Undo:** untick the playlist, then **Write Playlists Now**: it
-removes the file CrateDigger wrote, if nobody has changed it since, and keeps
+**Undo:** untick the playlist, then press **Write One Playlist** (or **Write
+Now** once the check is passed): it removes the file CrateDigger wrote, if nobody has changed it since, and keeps
 a copy on the Mac (**Show Copies in Finder**). Or delete that one file by hand.
 
 **Also there:** playlists made on the iPod are listed under **Made on the
-iPod**, each with **Import to Library**. That only reads the iPod and makes a
+iPod** on the same page, each with **Import**. That only reads the iPod and makes a
 new playlist on the Mac.
 
 ### M14. One episode and one music video
@@ -375,14 +386,14 @@ original on the Mac was never touched.
 
 ### M15. One album out of one test crate
 
-**Gates:** letting a SYNC remove more than one album at a time. The switch is
-**Verified on this iPod (M15)** in Preferences ▸ Devices ▸ Keep on this iPod.
+**Gates:** letting a SYNC remove more than one album at a time. The card is
+**Try removing one album first** on the iPod's **Music** page.
 **Changes the iPod:** adds two albums, then removes one of them.
 
 1. Make a crate called `iPod Test` holding two albums that are **not** on the
    iPod yet. Do this on a day when nothing else is ticked for this iPod, or
    note what is.
-2. In Preferences ▸ Devices ▸ **Keep on this iPod**, tick `iPod Test`.
+2. On the iPod's **Music** page, tick `iPod Test`.
    DEVICES says how many tracks are to be added. (A playlist
    you ticked earlier for the iPod is a tick here too: its music is counted.)
 3. Press **SYNC**. When the report shows, check that both albums are on the
@@ -399,12 +410,12 @@ original on the Mac was never touched.
 
 **Go:** only that album is gone from the iPod, its `cover.jpg` with it. The
 other album plays, everything you put on the iPod yourself is there, and both
-albums are still in your library and still play on the Mac. Turn on
-**Verified on this iPod (M15)**.
+albums are still in your library and still play on the Mac. Press **Works** on
+the card.
 
 **Stop:** the window lists anything but that album, or something else is
-missing afterwards. Press **Cancel**, untick everything under **Keep on this
-iPod**, and note what was listed.
+missing afterwards. Press **Cancel**, untick everything on the Music page, and
+note what was listed.
 
 **Undo:** put the album back in the crate and press **SYNC**: it is copied
 from the Mac again. CrateDigger keeps no copy of the music it removes, only of
@@ -415,12 +426,12 @@ the cover, because it removes a track only while your library still has it.
 ### M16a. The way back from an iPod without a firmware folder
 
 **You did this by hand on 2026-12-24 and it passed.** The steps are here for
-another iPod. **How to check it**, below the switch, has them too, with that
-iPod's own name filled in.
+another iPod. The card **Try it once first** on its **Firmware** page has them
+too, with that iPod's own name filled in.
 
-**Gates:** Update, Switch To, Go Back and Put Back a Copy. The switch is
-**Verified on this iPod (M16a)** in Preferences ▸ Devices ▸ Firmware.
-CrateDigger never turns it on by itself.
+**Gates:** Update, Switch To, Go Back and Put Back a Copy. The key is
+**It Came Back** on that card. CrateDigger never presses it by itself, and it
+is off until CrateDigger has seen the folder away and back again.
 **Changes the iPod:** one folder gets another name, and then its own back.
 
 1. Connect the iPod. In Disk Utility press **Unmount**, then **Mount**. Do not
@@ -435,11 +446,11 @@ CrateDigger never turns it on by itself.
 5. Give the folder its name back, and restart the iPod:
    `mv /Volumes/IPOD/.rockbox-away /Volumes/IPOD/.rockbox`
 
-**Go:** the disk came up in step 4, and PodBox is as it was after step 5. Turn
-on **Verified on this iPod (M16a)**.
+**Go:** the disk came up in step 4, and PodBox is as it was after step 5. Press
+**It Came Back**, then **Yes**.
 
-**Stop:** the disk does not come up in step 4, also not with the buttons. Leave
-the switch off: CrateDigger could not help an iPod it cannot see.
+**Stop:** the disk does not come up in step 4, also not with the buttons. Do not
+press it: CrateDigger could not help an iPod it cannot see.
 
 **Undo:** step 5.
 
@@ -471,9 +482,9 @@ Take a day when you have no other use for the iPod. Charge it first.
 2. On the iPod, note or photograph: the highest volume and how far one step of
    the wheel moves it, your EQ, one of your sound profiles, your Jive options,
    the main menu, and the play count of one song.
-3. Open CrateDigger, then Preferences ▸ Devices ▸ **Firmware**. Turn on
-   **Verified on this iPod (M16a)**.
-4. Press **Check for Updates**, then **Update…**. Read the window. It must say
+3. Open CrateDigger, then the iPod's **Firmware** page. M16a has to be passed:
+   the card **Try it once first** is no longer there.
+4. Press **Look Now** or **Look Again**, then **Update…**. Read the window. It must say
    that your settings, EQ and sound profiles, themes, menus, plays, bookmarks
    and game scores come along. Leave the boxes ticked.
 5. Press **Back Up and Update**. Wait until **BACKING UP** moves, then press
@@ -501,7 +512,7 @@ update again, and note what the window and the iPod said.
 
 **Undo:** **Go Back…**. If the iPod does not start: hold **Menu + Select**
 until the logo shows and connect it. DEVICES says **FIRMWARE NOT FINISHED**, or
-the Firmware section offers **Switch To…** and **Put Back a Copy…**. If the disk
+the Firmware page offers **Switch To…** and **Put Back a Copy…**. If the disk
 does not come up, use the buttons from M16a, step 4. As a last way, in Terminal:
 `mv /Volumes/IPOD/.rockbox /Volumes/IPOD/.rockbox-broken`, then
 `cp -RX ~/Desktop/iPod-firmware/.rockbox /Volumes/IPOD/`.
@@ -518,8 +529,9 @@ Charge the iPod and take a day when you do not need it. Keep the copy you made
 in M16b, step 1. Do the parts in this order: each is riskier than the one
 before. Stop after any part you like.
 
-All buttons are in CrateDigger, under Preferences ▸ Devices ▸ **Firmware**,
-and in the window they open. If that window offers **Import Plays First**,
+All buttons are in CrateDigger, on the iPod's **Firmware** page, and in the
+window they open. The other firmwares that are on the iPod stand under **Also on
+this iPod**, new ones under **Get to know**. If that window offers **Import Plays First**,
 press it before you go on.
 
 **The three steps.** A switch to another firmware is made while the iPod is in
@@ -545,8 +557,8 @@ and do the steps once more.
 
 #### B. RockPod, and back
 
-4. Connect the iPod with PodBox running. Press **Try Another Firmware…**,
-   choose **RockPod**, read the window and press **Add and Switch**. Leave the
+4. Connect the iPod with PodBox running. Under **Get to know**, press **Try
+   RockPod…**, read the window and press **Add and Switch**. Leave the
    iPod plugged in while it works.
 5. Do the three steps.
 6. Press **Eject**, then hold **Menu + Select** until the logo shows. RockPod
@@ -601,6 +613,41 @@ Run `ls -d /Volumes/IPOD/.rockbox*` and find the parked PodBox of 25 Dec
 
 ---
 
+### M18. iPod Settings against the iPod
+
+**Gates:** nothing in the app holds you back; what the page says is only worth
+something if it is true. **Changes the iPod:** nothing, as long as you only
+look (step 3 names one switch to put back). CrateDigger only reads its settings.
+
+1. Connect the iPod with PodBox running and open its **iPod Settings** page.
+   Leave **Show** on **All**. Photograph or print the page, or keep it open.
+2. Eject the iPod and wait for its menu.
+3. Go through the page row by row. Follow the menu path under each row once on
+   the iPod, and compare the value there with the one on the page. Leave each
+   menu with **Menu**, without choosing anything. Rows the page calls hidden
+   show only after the step it names at the top; choosing that changes one
+   setting, so note how it was and put it back.
+4. On the Mac, set **Show** to **Changed**. Every row there should be one you
+   remember changing, or that came with a theme.
+
+**Not a mistake:**
+- Some values read **Yes** or **No** on the iPod and **On** or **Off** here.
+- A new PodBox writes only what differs from its defaults. A row without a line
+  in the iPod's settings shows what PodBox starts with, and is not marked as
+  changed.
+- A setting you change on the iPod shows here only after you have connected it
+  again.
+
+**Go:** every path leads to the setting it names, and every value is the same.
+
+**Stop:** a path that leads nowhere or to something else, or another value. Note
+the row, the path and both values, and tell whoever is building this. Do not
+change the setting to match.
+
+**Undo:** nothing to undo.
+
+---
+
 ## Part 2: the checks for things not built yet
 
 These match later phases of the design. Nothing in the app uses them today,
@@ -650,7 +697,7 @@ These came out of the build and review, and some need a decision from you.
   artist's name goes out (plus ids those services return). It identifies
   itself as `CrateDigger/<version> (https://cratedigger.mrbarkan.com)`, the
   same for every install, which names the site's domain. The iPod side sends
-  nothing unless you turn on "Find missing artist pictures automatically" or
+  nothing unless you turn on **Look for missing ones online** on its Artwork page or
   press **Find Missing**; the background artist lookup, which fills in artist
   pages and their default photos, is on by default and is turned off in
   Settings > Integrations > Look up artist info and photos.
