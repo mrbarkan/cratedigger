@@ -4,17 +4,41 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.1 (130), 2026-12-22
+## 2.4.1 (131), 2026-12-28
 
-Beta 1: a safer way of writing tags, and a long list of repairs to CLEANUP,
-FIX TAGS, playback and conversion. Editing a tag or a cover now leaves
-everything else in the file alone, cue points and ratings included. This beta
-changes how CrateDigger writes to your music files, so try it on copies first
-if they matter to you. Betas are offered only to people who turned on Receive
-beta updates.
+Beta 2: CrateDigger looks after your iPod. It has its own pages now, keeps it
+in step with what you tick, brings plays and playlists back, converts video and
+can update or change its firmware. Some of this changes what is on your iPod,
+so keep a backup of anything you would miss. Going back to an earlier firmware
+and switching to another one have barely been tried on real iPods, so treat
+them as the newest part. Beta 1 brought a safer way of writing tags and repairs
+to CLEANUP, FIX TAGS, playback and conversion; that safer writing changes your
+music files, so try it on copies first if they matter to you. Betas are offered
+only to people who turned on Receive beta updates.
 
 ### Added
 
+- **Pages for your iPod in the main window.** Pick an iPod under DEVICES in
+  SOURCES and you get Browse, Overview, Music, Artwork, Firmware, iPod
+  Settings and Setup, much like iTunes. Add a device with the + beside
+  DEVICES. Overview shows the space, what waits and what needs a look.
+- **Keep an iPod in step.** Tick the playlists, crates, smart crates and
+  artists you want on it. SYNC copies what is missing. When you untick
+  something it offers to remove the songs it copied itself, lists them and asks
+  first. Anything you put on the iPod yourself stays.
+- **Plays and playlists travel.** Plays counted on a PodBox iPod come back to
+  CrateDigger, your playlists and crates go onto it, and playlists made on the
+  iPod can be imported.
+- **Video for PodBox.** Convert videos to the form the iPod plays and send them
+  to Movies, TV Shows or Music Videos, or keep the converted copy on your Mac.
+- **Firmware, from CrateDigger.** See which version runs on your iPod, look for
+  a new one, update, go back to the one before, or try another Rockbox based
+  firmware, with a short guide to the four. CrateDigger keeps a copy of your
+  firmware on the Mac, and your settings, EQ presets, playlists and themes stay.
+- **iPod Settings** shows what your iPod is set to, and where to find each
+  setting on it.
+- **You try things once first.** Before it writes playlists, pictures or
+  removes music on an iPod, CrateDigger has you try one and say it worked.
 - **FIX TAGS works on the highlighted row.** Highlight an album and it looks
   up the whole album, an artist and it looks up everything by them, a track
   and it looks up that one. Checking everything on screen for missing track
@@ -22,6 +46,12 @@ beta updates.
 
 ### Changed
 
+- **Device settings count at once.** There is no Save button any more, and
+  Preferences, Devices is now a short list with a way to each device's pages.
+- **Choose… takes only a whole disk**, and refuses the disk of another device
+  you have saved.
+- **A music folder change is asked about first**, with what it means for the
+  songs already on the iPod.
 - **Tag and cover edits keep the rest of the file.** MP3, AAC, AIFF and M4A
   files are now rewritten with the audio and every tag you did not touch
   copied exactly, so DJ cue points, ratings, ReplayGain and gapless
@@ -38,6 +68,12 @@ beta updates.
 
 ### Fixed
 
+- Videos and playlists survive files that were renamed, moved or replaced.
+- Copy protected files are refused instead of failing on the iPod.
+- Ejecting a device no longer shows it as Macintosh HD.
+- An empty play queue closes the file, so its disk can be ejected.
+- FLAC files whose picture is not marked as the front cover now show it.
+- The display's ticker line is readable in the light appearance.
 - **CLEANUP is more careful with your files.** It checks that the copy it
   keeps is really there before trashing the other, asks before trashing every
   copy of a song, keeps the boxes you ticked and unticked, no longer pairs
