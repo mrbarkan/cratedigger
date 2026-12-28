@@ -31,6 +31,7 @@ private struct World {
     var notOnMac: Set<String> = []
     var protected: Set<String> = []
     var passedM15 = true
+    var musicFolder = "Music"
     let session = UUID()
 
     static func source(_ crate: String) -> DeviceKeepSource { .list(KeptPlaylist(kind: .crate, name: crate)) }
@@ -55,14 +56,17 @@ private struct World {
     }
 
     var input: DeviceKeepPlanner.Input {
-        var input = DeviceKeepPlanner.Input(volumeRoot: iPod, musicFolder: iPod.appendingPathComponent("Music"))
+        var input = DeviceKeepPlanner.Input(volumeRoot: iPod, musicFolder: iPod.appendingPathComponent(musicFolder))
         input.rules = DeviceKeepRules(lists: ticked.map { KeptPlaylist(kind: .crate, name: $0) })
         for (name, tracks) in crates { input.tracks[Self.source(name)] = tracks }
         input.library = library
         input.volumeUUID = volume
         input.passedM15 = passedM15
         input.catalog = device
-        input.listing = DeviceMusicListing(files: files)
+        // A look lists the music folder only.
+        input.listing = DeviceMusicListing(files: files.filter {
+            $0.relativePath.lowercased().hasPrefix(musicFolder.lowercased() + "/")
+        })
         input.sent = sent
         var memory = memory
         for name in ticked where memory.sources[Self.source(name).memoryKey] == nil {
@@ -758,6 +762,92 @@ final class DeviceKeepPlannerTests: XCTestCase {
     }
 
     // MARK: Property
+
+    // MARK: Another music folder
+
+    /// A sync into another folder and back: what the first one copied is
+    /// still known, was never offered for removal while the folder was
+    /// another, and goes when it is unticked in its own folder again.
+    func testWhatLiesOutsideTheMusicFolderIsRemembered() {
+        var world = unticked()
+        world.crates = ["Jazz": [myth, wild, zebra]]
+        let before = world.memory.covered
+
+        world.musicFolder = "Songs"
+        world.crates = ["Jazz": [zebra]]
+        for endsSync in [false, true] {
+            var input = world.input
+            input.endsSync = endsSync
+            let away = DeviceKeepPlanner.plan(input)
+            XCTAssertEqual(away.toRemove, [], "nothing outside the music folder is offered")
+            XCTAssertEqual(away.memory.covered, before)
+        }
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).toAdd.map(\.track.title), ["Zebra"])
+
+        world.memory = DeviceKeepPlanner.plan(world.input).memory
+        world.musicFolder = "Music"
+        XCTAssertEqual(removed(world.input), ["Myth", "Wild"])
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).toAdd.count, 0)
+    }
+
+    /// The journal is all that can speak for a file no look lists.
+    func testWhatTheJournalNoLongerProvesOutsideTheMusicFolderIsForgotten() {
+        var world = unticked()
+        world.musicFolder = "Songs"
+        let gone = DeviceWritePolicy.key(forRelativePath: World.relative(myth))
+        let again = DeviceWritePolicy.key(forRelativePath: World.relative(wild))
+        world.sent.removeAll { $0.relativeKey == gone }
+        world.sent.append(DeviceFileRecord(relativePath: World.relative(wild), kind: .replaced, role: "audio", size: 1000,
+                                           libraryPath: "/Lib/Bloom/02.flac", volumeUUID: volume, sessionID: UUID()))
+        let kept = DeviceKeepPlanner.plan(world.input).memory.covered
+        XCTAssertNil(kept[gone])
+        XCTAssertNil(kept[again], "written again since, by hand")
+        XCTAssertEqual(kept.count, 1)
+    }
+
+    /// What a cut off sync set out to copy into the other folder waits there
+    /// for its look, also past the end of a sync in this one.
+    func testWhatWasExpectedOutsideTheMusicFolderIsStillExpected() {
+        var world = World()
+        world.library = [myth, zebra]
+        world.ticked = ["Jazz"]
+        world.crates = ["Jazz": [myth, zebra]]
+        world.send(myth, covered: false)
+        let key = DeviceWritePolicy.key(forRelativePath: World.relative(myth))
+        let expected = DeviceKeepMemory.Covered(libraryPath: myth.track.fileURL.path, sentIn: world.session)
+        world.memory.expected = [key: expected, "music/never/came.m4a": expected]
+
+        world.musicFolder = "Songs"
+        var input = world.input
+        input.endsSync = true
+        world.memory = DeviceKeepPlanner.plan(input).memory
+        XCTAssertEqual(world.memory.expected, [key: expected], "what the journal does not know never came")
+        XCTAssertEqual(world.memory.covered, [:])
+
+        world.musicFolder = "Music"
+        XCTAssertEqual(DeviceKeepPlanner.plan(world.input).memory.covered[key], expected)
+    }
+
+    /// The kind and the layout only change where new files go: what was
+    /// copied stays known, and is not copied again.
+    func testAnotherKindOrLayoutForgetsNothing() {
+        var world = unticked()
+        world.crates = ["Jazz": [myth, wild, zebra]]
+        var profile = ExternalDeviceProfile.genericStorage(name: "Player")
+        profile.setKind(.rockboxIPod)
+        for layout in RockboxLayoutPreset.allCases {
+            var input = world.input
+            input.settings = profile.transferSettings
+            input.settings.mode = .copyOriginals
+            if let template = layout.template { input.settings.templateConfig = template }
+            input.settings.folderStructureMode = .metadataTemplate
+            input.endsSync = true
+            let plan = DeviceKeepPlanner.plan(input)
+            XCTAssertEqual(plan.memory.covered, world.memory.covered, "\(layout)")
+            XCTAssertEqual(plan.toAdd.count, 0, "\(layout)")
+            XCTAssertEqual(plan.toRemove, [], "\(layout)")
+        }
+    }
 
     /// Over many made-up libraries, rules and devices: nothing CrateDigger
     /// did not send, that the ticks never covered, or that is still wanted is

@@ -201,7 +201,9 @@ public enum DeviceKeepPlanner {
         let device = Device(input)
         plan.arrived = arrived(of: memory.expected, library, device)
         memory.cover(plan.arrived)
-        if input.endsSync, input.listing != nil { memory.expected = [:] }
+        if input.endsSync, input.listing != nil {
+            memory.expected = memory.expected.filter { device.wroteElsewhere($0.key, as: $0.value) }
+        }
         plan.memory.expected = memory.expected
         plan.wantedCount = library.wanted.count
         let comparison = Comparison(input, library, device)
@@ -218,6 +220,7 @@ public enum DeviceKeepPlanner {
 
         plan.memory.covered = memory.covered.filter { key, file in
             input.listing == nil || device.sentFile(at: key)?.record.sessionID == file.sentIn
+                || device.wroteElsewhere(key, as: file)
         }.merging(coverage(input, library, device)) { _, new in new }
         plan.memory.sources = sourceCounts(input, memory)
         // Never saved over a newer version's file, or for a volume with no
@@ -282,11 +285,16 @@ public enum DeviceKeepPlanner {
         let isWhollyOnVolume: Bool
         private let listing: DeviceMusicListing?
         private let records: [String: DeviceFileRecord]
+        private let isMusic: (URL) -> Bool
+        private let volumeRoot: URL
 
         init(_ input: Input) {
-            let tracks = DeviceTrackIdentity.uniqueByPath(input.catalog).filter {
-                DeviceTransferResolver.isMusic($0.track.fileURL, in: input.musicFolder, mountedAt: input.volumeRoot)
+            let isMusic = { (url: URL) in
+                DeviceTransferResolver.isMusic(url, in: input.musicFolder, mountedAt: input.volumeRoot)
             }
+            self.isMusic = isMusic
+            volumeRoot = input.volumeRoot
+            let tracks = DeviceTrackIdentity.uniqueByPath(input.catalog).filter { isMusic($0.track.fileURL) }
             music = tracks.compactMap { track in
                 DeviceMusicListing.relativePath(of: track.track.fileURL, under: input.volumeRoot)
                     .map { (DeviceWritePolicy.key(forRelativePath: $0), track) }
@@ -304,6 +312,13 @@ public enum DeviceKeepPlanner {
         }
 
         func record(at key: String) -> DeviceFileRecord? { records[key] }
+
+        /// `file` was written outside the music folder there is now, which no
+        /// listing looks at: the journal alone says it is still ours. It
+        /// counts again once the music folder is changed back.
+        func wroteElsewhere(_ key: String, as file: DeviceKeepMemory.Covered) -> Bool {
+            records[key]?.sessionID == file.sentIn && !isMusic(volumeRoot.appendingPathComponent(key))
+        }
 
         /// The file at `key` when it is still the one CrateDigger wrote.
         func sentFile(at key: String) -> (file: DeviceMusicListing.File, record: DeviceFileRecord)? {

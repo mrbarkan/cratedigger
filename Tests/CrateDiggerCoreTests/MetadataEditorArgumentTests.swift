@@ -83,6 +83,20 @@ final class MetadataEditorArgumentTests: XCTestCase {
         XCTAssertEqual(runner.arguments, [])
     }
 
+    /// Unmarked, a FLAC's picture is written as "Other", and macOS then says
+    /// the file has none.
+    func testACoverIsMarkedAsTheFrontCover() throws {
+        try withTemporaryDirectory(prefix: "MetadataEditorArgumentTests") { directory in
+            let file = directory.appendingPathComponent("song.flac")
+            try Data("audio".utf8).write(to: file)
+            let runner = RecordingRunner()
+            try MetadataEditorService(ffmpegExecutableURL: URL(fileURLWithPath: "/usr/bin/true"), commandRunner: runner)
+                .embedArtwork(to: file, imageURL: directory.appendingPathComponent("cover.jpg"))
+            XCTAssertEqual(values(of: "-metadata:s:v:0", in: runner.arguments),
+                           ["title=Album cover", "comment=Cover (front)"])
+        }
+    }
+
     func testWAVNamesTheTagsItCannotHold() {
         let metadata = ConversionMetadata(title: "T", albumArtist: "AA", album: "Al", compilation: true,
                                           trackNumber: 1, trackTotal: 9, discNumber: 1, discTotal: 2,
