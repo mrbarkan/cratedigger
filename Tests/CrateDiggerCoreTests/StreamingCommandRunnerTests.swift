@@ -13,6 +13,17 @@ final class StreamingCommandRunnerTests: XCTestCase {
         (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1
     }
 
+    /// A pipe's ends are closed once its readers are done with them, not before
+    /// the run returns, so count again until they are gone. A real leak never
+    /// settles and still fails here, two seconds later.
+    private func assertDescriptorsClosed(downTo before: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(2)
+        while openFileDescriptorCount() > before, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertLessThanOrEqual(openFileDescriptorCount(), before, file: file, line: line)
+    }
+
     /// \r and \n both end a line, and a trailing chunk with no delimiter at all
     /// ("c") is still flushed once the process exits. Also pins that completion
     /// fires exactly once, with the real exit status: `expectation` over-fulfills
@@ -42,7 +53,7 @@ final class StreamingCommandRunnerTests: XCTestCase {
         XCTAssertEqual(lastStatus, 3)
         // The success path (not just the throwing path) must also close the
         // read end, or every completed download leaks one fd.
-        XCTAssertEqual(openFileDescriptorCount(), fdCountBefore)
+        assertDescriptorsClosed(downTo: fdCountBefore)
     }
 
     /// A `run()` failure (nonexistent executable) must throw rather than spawn,
@@ -57,14 +68,7 @@ final class StreamingCommandRunnerTests: XCTestCase {
             let bogus = URL(fileURLWithPath: "/nonexistent/definitely-not-here-\(i)-\(UUID().uuidString)")
             XCTAssertThrowsError(try runner.start(executableURL: bogus, arguments: [], onLine: { _ in }, completion: { _, _ in }))
         }
-        // The pipe's ends are closed as the failed runs unwind, not before
-        // `start` returns, so count again until they are gone. A real leak
-        // never settles and still fails here, two seconds later.
-        let deadline = Date().addingTimeInterval(2)
-        while openFileDescriptorCount() > before, Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        XCTAssertEqual(openFileDescriptorCount(), before)
+        assertDescriptorsClosed(downTo: before)
     }
 
     /// A yt-dlp postprocessing step (ffmpeg) is a grandchild that inherits the
