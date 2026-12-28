@@ -86,7 +86,7 @@ final class SetupPageModelTests: XCTestCase {
         XCTAssertEqual(refused.count, 1)
     }
 
-    /// Typed in Preferences while the question was open.
+    /// Typed on the page while the question was open.
     func testAnAnswerKeepsWhatChangedMeanwhile() throws {
         keys.make(.kind(.sdCard), profileID: one.id)
         prefs.changeExternalDeviceProfile(one.id) { _ = $0.rename("Kitchen") }

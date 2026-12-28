@@ -134,6 +134,7 @@ private struct OverviewDevice: View {
             HStack(spacing: 8) {
                 if values.glance.sendsVideos {
                     DeviceTextKey(title: "Send Videos…", isOn: values.canUseDevice, minWidth: 138) { press(.sendVideos) }
+                        .modifier(SendVideosTip(isShown: values.glance.videoLimit == nil))
                 }
                 DeviceTextKey(title: "Eject", isOn: values.canUseDevice) { press(.eject) }
             }
@@ -143,6 +144,22 @@ private struct OverviewDevice: View {
                     .foregroundStyle(theme.pageInks.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+/// What Send Videos… does. Not where the reason under the key says that they
+/// only go to a folder on the Mac.
+private struct SendVideosTip: ViewModifier {
+    private static let text = "Converts videos to the form PodBox plays and puts them in Movies, TV Shows or Music Videos on the iPod."
+    let isShown: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isShown {
+            content.carbonTip(Self.text).accessibilityHint(Self.text)
+        } else {
+            content
         }
     }
 }

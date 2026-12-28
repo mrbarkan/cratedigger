@@ -93,6 +93,11 @@ final class DeviceSetupChangeTests: XCTestCase {
         var device = iPod
         XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "1111"))
         XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "2222"), "nothing was tried")
+        XCTAssertEqual(DeviceSetupChange.anotherDisk(for: device, volumeUUID: nil)?.message,
+                       "This disk gives no ID, so CrateDigger will know IPOD only by its name and can do less with it.")
+        device.volumeUUID = nil
+        XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: nil), "there is no ID to lose")
+        device.volumeUUID = "1111"
         device.changePodBox { $0.passedChecks = ["M5"] }
         XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "1111"))
         XCTAssertEqual(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "2222"), .init(

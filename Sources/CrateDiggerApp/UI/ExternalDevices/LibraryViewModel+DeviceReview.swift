@@ -25,10 +25,8 @@ extension LibraryViewModel {
             )
         } else {
             AppLog.conversion.error("\(profile.name, privacy: .public) points at \(root.path, privacy: .public), which is not its mounted volume")
-            appAlert = .error(
-                title: "Nothing was sent to \(profile.name)",
-                message: "\(holder?.name ?? root.path) isn't the volume this profile points at. Open Preferences > Devices and choose its folder again."
-            )
+            askWhereItIs(profile, "Nothing was sent to \(profile.name)",
+                         because: "\(holder?.name ?? root.path) is not the disk CrateDigger knows as \(profile.name).")
         }
         return nil
     }

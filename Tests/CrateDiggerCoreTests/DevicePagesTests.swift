@@ -31,10 +31,6 @@ final class DevicePagesTests: XCTestCase {
                        ["Browse", "Overview", "Music", "Artwork", "Firmware", "iPod Settings", "Setup"])
     }
 
-    func testWhichPagesAreBuilt() {
-        XCTAssertEqual(DevicePages.built, [.browse, .overview, .music, .artwork, .firmware, .settings, .setup])
-    }
-
     private func seen(rockbox: Bool = false, copy: Bool = false, unfinished: Bool = false) -> DeviceLastSeen {
         var seen = DeviceLastSeen()
         seen.connected = .init(.init(model: nil, firmwareName: nil, firmwareBuildDay: nil, otherFirmwares: [],

@@ -1226,18 +1226,10 @@ final class LibraryViewModel: ObservableObject {
     /// What the read-only probe found on each mounted device's `.rockbox`
     /// folder (`LibraryViewModel+PodBox`). Probed at mount, never saved, and
     /// dropped when the device goes. A device with no `.rockbox` has no entry.
-    @Published var deviceFirmware: [MountedDevice.ID: DeviceFirmware] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var deviceFirmware: [MountedDevice.ID: DeviceFirmware] = [:]
     /// The firmware folders and the last update check of each mounted saved
     /// device, by profile (`LibraryViewModel+Firmware`).
-    @Published var firmwareStates: [UUID: FirmwareState] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var firmwareStates: [UUID: FirmwareState] = [:]
     /// How the last look at each of them went, also where it found nothing.
     @Published var firmwareLooks: [UUID: FirmwareLookOutcome] = [:]
     /// The run of the firmware installer that is on (`+FirmwareInstall`). The
@@ -1421,25 +1413,17 @@ final class LibraryViewModel: ObservableObject {
     /// One long-lived run for the owner's lookups, so its request spacing
     /// holds from one Look Up Again to the next.
     var artistForegroundLookup: ArtistLookupRun?
-    /// Readiness notes per mounted PodBox device (`PodBoxAdvisor`), for
-    /// Preferences ▸ Devices. Read-only work, redone after the probe and
+    /// Readiness notes per mounted PodBox device (`PodBoxAdvisor`), for its
+    /// pages. Read-only work, redone after the probe and
     /// after each session.
-    @Published var deviceNotes: [MountedDevice.ID: [PodBoxNote]] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var deviceNotes: [MountedDevice.ID: [PodBoxNote]] = [:]
     /// What the owner still has to do on an iPod, by profile: the DEVICES
     /// ticker shows it ("NEXT ON IPOD · UPDATE ART CACHE") until the player
     /// has done it.
     @Published var pendingIPodStep: [UUID: String] = [:]
     /// Plays waiting on each saved device, and the last import from it, by
     /// profile (`LibraryViewModel+DevicePlays`).
-    @Published var devicePlays: [UUID: DevicePlaysState] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var devicePlays: [UUID: DevicePlaysState] = [:]
     /// The newest `refreshDevicePlays`; an older one's answer is dropped.
     var devicePlaysGeneration = 0
     /// An import left the counts and the list of imported plays disagreeing:
@@ -1449,11 +1433,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var devicePlayImportRequest: DevicePlayImportRequest?
     /// What each mounted device's ticks would have SYNC do, by profile
     /// (`LibraryViewModel+DeviceKeep`); `syncWork(for:)` is the whole answer.
-    @Published var deviceKeepWork: [UUID: DeviceSyncWork] = [:] {
-        didSet {
-            NotificationCenter.default.post(name: Self.deviceFirmwareChangedNotification, object: nil)
-        }
-    }
+    @Published var deviceKeepWork: [UUID: DeviceSyncWork] = [:]
     /// The newest `refreshDeviceKeep`; an older one's answer is dropped.
     var deviceKeepGeneration = 0
     /// Each device's file list as last read, until something is written to it.

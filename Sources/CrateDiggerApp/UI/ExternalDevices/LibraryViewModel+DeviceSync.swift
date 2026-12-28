@@ -129,8 +129,8 @@ extension LibraryViewModel {
         )
     }
 
-    /// A bake is frozen at the settings it was made with — changing the format in
-    /// Preferences ▸ Devices doesn't touch files already converted. This throws
+    /// A bake is frozen at the settings it was made with — changing the format on
+    /// the device's Setup page doesn't touch files already converted. This throws
     /// those bakes away and leaves the entries queued, so the next CONVERT NOW
     /// (or SYNC) remakes them at the current settings. The queue keeps its order
     /// and nothing has to be re-planned.
@@ -938,8 +938,7 @@ extension LibraryViewModel {
         }
     }
 
-    /// Posted when a SYNC starts or ends, for Preferences ▸ Devices, which
-    /// does not observe the model.
+    /// Posted when a SYNC starts or ends, for the device pages.
     static let syncingDeviceChangedNotification = Notification.Name("CrateDiggerSyncingDeviceChanged")
 
     /// PENDING badge test. Queue membership is a property of the file, not of

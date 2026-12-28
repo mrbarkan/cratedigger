@@ -96,7 +96,6 @@ final class DevicePagesModelTests: XCTestCase {
         pages.show(values(iPod))
         XCTAssertEqual(pages.keys, [.browse, .overview, .music, .artwork, .firmware, .settings, .setup])
         for key in pages.keys {
-            XCTAssertTrue(pages.isBuilt(key))
             pages.handle(.chose(key))
             XCTAssertEqual(page(), key)
         }

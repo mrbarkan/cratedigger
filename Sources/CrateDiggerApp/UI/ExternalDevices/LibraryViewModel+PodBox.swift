@@ -8,10 +8,6 @@ import Foundation
 /// `DeviceWritePolicy`, `DeviceSessionGate`); this keeps the results and
 /// hands them to the views.
 extension LibraryViewModel {
-    /// Posted whenever `deviceFirmware` changes, for Preferences ▸ Devices,
-    /// which is not a view of the model.
-    static let deviceFirmwareChangedNotification = Notification.Name("CrateDiggerDeviceFirmwareChanged")
-
     // MARK: - Busy
 
     /// One truth for "a device is being written": a send or convert run
@@ -157,8 +153,8 @@ extension LibraryViewModel {
             return nil
         }
         guard let subpath = DeviceWritePolicy.relativePath(of: musicFolder, under: device.volumeURL) else {
-            appAlert = .error(title: "Nothing was sent to \(profile.name)",
-                              message: "Its music folder is not on \(name(of: device)). Open Preferences > Devices and choose the device again.")
+            askWhereItIs(profile, "Nothing was sent to \(profile.name)",
+                         because: "Its music folder is not on \(name(of: device)).")
             return nil
         }
         let policy = DeviceWritePolicy(musicSubpath: subpath,

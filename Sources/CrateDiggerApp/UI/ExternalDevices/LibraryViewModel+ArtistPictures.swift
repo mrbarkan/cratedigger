@@ -505,7 +505,7 @@ extension LibraryViewModel {
     /// "Remove artist pictures CrateDigger added": the journal's own picture
     /// files on this volume that are unchanged since they were written,
     /// deleted through the door (a copy kept on the Mac first). The owner
-    /// confirmed in Preferences before this runs.
+    /// confirmed on the Artwork page before this runs.
     @MainActor
     func removeArtistPicturesCrateDiggerAdded(profileID: UUID) {
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }),

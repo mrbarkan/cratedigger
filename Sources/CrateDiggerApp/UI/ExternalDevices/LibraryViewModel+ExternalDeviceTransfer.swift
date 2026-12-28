@@ -48,11 +48,7 @@ extension LibraryViewModel {
         }
 
         guard let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else {
-            appAlert = .error(
-                title: "Device profile missing",
-                message: "The selected device profile could not be found. Open Preferences > Devices and choose the device again."
-            )
-            return
+            return showDeviceNoLongerSaved()
         }
 
         // No artwork hydration here: copy-mode transfers move the original files
@@ -494,7 +490,7 @@ extension LibraryViewModel {
     private func saveMountedRoot(_ chosen: URL, bookmark: Data, volumeUUID uuid: String?, of profile: ExternalDeviceProfile,
                                  presentingFrom host: NSViewController,
                                  mayStill: () -> Bool = { true }) async -> ExternalDeviceProfile? {
-        if let question = Self.newDiskQuestion(for: profile, volumeUUID: uuid) {
+        if let question = DeviceSetupChange.anotherDisk(for: profile, volumeUUID: uuid) {
             guard await confirmNewDisk(question, presentingFrom: host), mayStill() else { return nil }
         }
         return prefs.changeExternalDeviceProfile(profile.id) {
@@ -502,9 +498,21 @@ extension LibraryViewModel {
         }
     }
 
-    /// Asked here and in Preferences ▸ Devices.
-    static func newDiskQuestion(for profile: ExternalDeviceProfile, volumeUUID: String?) -> DeviceSetupChange.Question? {
-        DeviceSetupChange.anotherDisk(for: profile, volumeUUID: volumeUUID)
+    /// The chosen disk is not that of the saved device. Leads to Setup, where
+    /// the owner says which one it is.
+    @MainActor
+    func askWhereItIs(_ profile: ExternalDeviceProfile, _ title: String, because reason: String) {
+        appAlert = .actionable(title: title, message: reason + " Open Setup on its pages and choose where it is again.",
+                               actionTitle: "Open Setup") { [weak self] in
+            self?.openWhereItIs(profileID: profile.id)
+        }
+    }
+
+    /// The device was removed while something was on its way to it.
+    @MainActor
+    func showDeviceNoLongerSaved() {
+        appAlert = .error(title: "This device is not saved any more",
+                          message: "Nothing was sent. Press + beside DEVICES in SOURCES to add it again.")
     }
 
     @MainActor
@@ -529,8 +537,8 @@ extension LibraryViewModel {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
-        panel.title = "Choose \(profileName) root"
-        panel.message = "Select the mounted device root, such as /Volumes/IPOD or the SD card volume."
+        panel.title = "Where is \(profileName)?"
+        panel.message = "Choose the disk itself, such as IPOD or the SD card, not a folder on it."
         panel.prompt = "Choose"
 
         return await withCheckedContinuation { continuation in
