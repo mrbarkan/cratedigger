@@ -111,7 +111,7 @@ final class DeviceSetupChangeTests: XCTestCase {
     func testAnotherDiskStopsClearingAndSaysSo() {
         var device = iPod
         device.changePodBox { $0.appleDoubleCleanup = true }
-        let stops = "\"Clear Mac leftovers after each Sync\" is switched off until you used Clear Now… on this one."
+        let stops = "\"Clear Mac leftovers after each Sync\" is switched off until you use Clear Now… on this one."
         XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "1111"))
         XCTAssertEqual(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "2222")?.message, stops)
         device.changePodBox { $0.passedChecks = ["M5"] }
