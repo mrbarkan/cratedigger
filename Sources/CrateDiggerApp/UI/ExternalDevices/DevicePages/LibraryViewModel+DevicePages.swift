@@ -146,9 +146,14 @@ extension LibraryViewModel {
             .throttle(for: .seconds(0.25), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in MainActor.assumeIsolated { self?.refreshDevicePages() } }
             .store(in: &deviceKeepCancellables)
-        // Something else may have written to the device meanwhile.
+        // Something else may have written to the device, or moved a song, meanwhile.
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in MainActor.assumeIsolated { self?.lookAtDeviceSpace() } }
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.lookAtDeviceSpace()
+                    self?.lookAtWaitingSongs(again: true)
+                }
+            }
             .store(in: &deviceKeepCancellables)
     }
 
@@ -161,6 +166,7 @@ extension LibraryViewModel {
         if let profileID = browsedDeviceID, devicePages.leftAlone[profileID] == nil {
             devicePages.leftAlone[profileID] = DeviceLeftAloneStore().load(profileID: profileID).count
         }
+        lookAtWaitingSongs()
         devicePages.show(browsedDeviceProfile.map(deviceOverviewValues))
         if let now = devicePages.overview, now.isSpaceDue(after: before) { lookAtDeviceSpace() }
         if let now = devicePages.overview, now.isDoneDue(after: before) { lookAtWhatWasDone() }
@@ -203,6 +209,8 @@ extension LibraryViewModel {
         known.pictureArtists = devicePages.pictureArtists
         known.leftAlone = devicePages.leftAlone
         known.foundNoMacFiles = devicePages.foundNoMacFiles
+        known.waitingSongs = devicePages.waitingSongs
+        known.songsMadeAnew = devicePages.songsMadeAnew
         known.looksDailyForFirmware = prefs.checksForFirmware
         known.held = iPodHeldByFirmware.map {
             let profile = deviceProfile(for: $0)

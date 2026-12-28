@@ -270,6 +270,102 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
                               stagedName: "01 Track 1.m4a", destinationName: "01 Track 1.mp3"), .convert)
     }
 
+    /// The bake is all there is of the song.
+    func testBakeInAnotherFormatIsSentWhenItsSourceIsGone() {
+        let baked = Date(timeIntervalSince1970: 1_000)
+        for converts in [true, false] {
+            XCTAssertEqual(source(staged: true, bakedAt: baked, stagedExists: true, sourceModified: nil, converts: converts,
+                                  stagedName: "01 Track 1.m4a", destinationName: "01 Track 1.mp3"), .convertedEarlier)
+        }
+    }
+
+    private func plan(_ destinations: [String], overwrites: Bool = false) -> DeviceTransferFilePlan {
+        let album = DeviceAlbumIdentity(artist: "Miles Davis", album: "Kind of Blue")
+        return DeviceTransferFilePlan(
+            copies: zip(sent(Array(1...destinations.count)), destinations).map {
+                .init(source: $0, destinationURL: deviceRoot.appendingPathComponent($1), overwrites: overwrites, kind: .new, album: album)
+            },
+            deletionsByAlbum: [album: [deviceRoot.appendingPathComponent("Music/Old.mp3")]], coverFolders: [:],
+            skippedPresent: 4, leftAlone: 1, replacedAlbums: 1, keptBothAlbums: 0, gapAlbums: 0)
+    }
+
+    func testAnEarlierBakeLandsUnderItsOwnExtension() {
+        let plan = plan(["Music/One.mp3", "Music/Two.mp3"])
+        let first = plan.copies[0].source.track.fileURL.path, second = plan.copies[1].source.track.fileURL.path
+        let landing = DeviceSyncQueuePlanner.landingAsConverted(
+            plan, sources: [first: .convertedEarlier, second: .convert], bakedExtension: { _ in "m4a" }, fileExists: { _ in false })
+        XCTAssertEqual(landing.plan.copies.map(\.destinationURL.path), ["/Volumes/IPOD/Music/One.m4a", "/Volumes/IPOD/Music/Two.mp3"])
+        XCTAssertEqual(landing.sources, [first: .staged, second: .convert])
+        XCTAssertEqual(landing.plan.deletions, plan.deletions)
+        XCTAssertEqual(landing.plan.skippedPresent, 4)
+        XCTAssertEqual(landing.plan.copies[1], plan.copies[1])
+    }
+
+    /// Nobody was asked about the other name.
+    func testAnEarlierBakeNeverLandsOnAnotherFile() {
+        func landed(_ plan: DeviceTransferFilePlan, exists: Set<String> = []) -> [String] {
+            let path = plan.copies[0].source.track.fileURL.path
+            let landing = DeviceSyncQueuePlanner.landingAsConverted(
+                plan, sources: [path: .convertedEarlier], bakedExtension: { _ in "m4a" }, fileExists: { exists.contains($0.lastPathComponent) })
+            guard case .unavailable? = landing.sources[path] else { return landing.plan.copies.map(\.destinationURL.lastPathComponent) }
+            XCTAssertEqual(landing.plan.copies, plan.copies)
+            return []
+        }
+        XCTAssertEqual(landed(plan(["Music/One.mp3"])), ["One.m4a"])
+        XCTAssertEqual(landed(plan(["Music/One.mp3"]), exists: ["One.m4a"]), [])
+        XCTAssertEqual(landed(plan(["Music/One.mp3", "Music/one.m4a"])), [], "another song of this Sync has the name")
+        XCTAssertEqual(landed(plan(["Music/One.mp3"], overwrites: true)), [], "the old one would stay beside it")
+    }
+
+    // MARK: - What waits, and what becomes of it
+
+    private func waiting(_ entries: [DeviceSyncQueueEntry], away: Set<Int> = [],
+                         _ change: (inout ExternalDeviceTransferSettings) -> Void = { _ in }) -> DeviceWaitingSongs {
+        var settings = ExternalDeviceTransferSettings(outputFormat: .mp3, bitrateKbps: 192)
+        change(&settings)
+        return .look(at: entries, settings: settings) { url in
+            away.contains { url.lastPathComponent.hasPrefix("0\($0) ") } ? nil : Date(timeIntervalSince1970: 1_000)
+        }
+    }
+
+    private func baked(_ numbers: [Int], _ ext: String = "mp3", at modified: TimeInterval = 1_000, madeWith: String?) -> [DeviceSyncQueueEntry] {
+        sent(numbers).map {
+            var entry = DeviceSyncQueueEntry(track: $0, destinationRelativePath: "Music/\($0.track.title ?? "").\(ext)", isStaged: true,
+                                             sourceModifiedAt: Date(timeIntervalSince1970: modified))
+            entry.madeWith = madeWith
+            return entry
+        }
+    }
+
+    func testConvertAgainChangesOnlyWhatWasMadeWithOtherSettings() throws {
+        let settings = ExternalDeviceTransferSettings(outputFormat: .mp3, bitrateKbps: 192)
+        let recipe = try XCTUnwrap(settings.conversionPreset?.recipe)
+        let entries = baked([1, 2], madeWith: recipe) + [entry(sent([3])[0], nil)]
+        XCTAssertEqual(waiting(entries), .init(count: 2, madeAnew: 0, changeable: 0, withoutOriginal: 0))
+        XCTAssertEqual(waiting(entries, away: [1]), .init(count: 2, madeAnew: 0, changeable: 0, withoutOriginal: 1))
+        let changes: [(inout ExternalDeviceTransferSettings) -> Void] = [
+            { $0.bitrateKbps = 320 }, { $0.sampleRateHz = 48_000 }, { $0.deviceProfile = .ipodLegacySafe },
+            { $0.artworkMode = .none }, { $0.artworkMaxDimension = 300 },
+        ]
+        for change in changes {
+            XCTAssertEqual(waiting(entries, change), .init(count: 2, madeAnew: 0, changeable: 2, withoutOriginal: 0))
+        }
+        XCTAssertEqual(waiting(baked([1], madeWith: nil)), .init(count: 1, madeAnew: 0, changeable: 1, withoutOriginal: 0),
+                       "nobody knows how it was made")
+    }
+
+    /// `source` leaves their bakes aside too.
+    func testWhatSyncMakesAnewByItself() {
+        XCTAssertEqual(waiting(baked([1, 2], "m4a", madeWith: nil), away: [2]),
+                       .init(count: 2, madeAnew: 1, changeable: 0, withoutOriginal: 1))
+        XCTAssertEqual(waiting(baked([1], at: 5, madeWith: nil)), .init(count: 1, madeAnew: 1, changeable: 0, withoutOriginal: 0))
+        // The songs in the library are FLACs.
+        XCTAssertEqual(waiting(baked([1], madeWith: nil)) { $0.mode = .copyOriginals },
+                       .init(count: 1, madeAnew: 1, changeable: 0, withoutOriginal: 0))
+        XCTAssertEqual(waiting(baked([1], "flac", at: 5, madeWith: nil)) { $0.mode = .copyOriginals },
+                       .init(count: 1, madeAnew: 0, changeable: 1, withoutOriginal: 0), "a FLAC made of a FLAC")
+    }
+
     func testMissingBakeFallsBackToTheSource() {
         let baked = Date(timeIntervalSince1970: 1_000)
         XCTAssertEqual(source(staged: true, bakedAt: baked, stagedExists: false, sourceModified: baked), .convert)

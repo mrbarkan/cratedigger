@@ -51,6 +51,9 @@ struct KnownDevices {
     /// As kept by `DevicePagesModel`.
     var foundNoMacFiles: [UUID: MountedDevice] = [:]
     var looksDailyForFirmware = true
+    var waitingSongs: [UUID: DeviceWaitingSongs] = [:]
+    /// With the queue it left behind: the answer is out of date once that changes.
+    var songsMadeAnew: [UUID: (queue: DeviceSyncQueueSummary?, answer: DeviceSongsMadeAnew)] = [:]
 
     // MARK: - For the pages
 

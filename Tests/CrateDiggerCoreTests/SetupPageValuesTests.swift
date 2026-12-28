@@ -59,7 +59,7 @@ final class SetupPageValuesTests: XCTestCase {
             XCTAssertEqual(sending.bitrates.isEmpty, format.isLossless, format.rawValue)
         }
         let mp3 = SetupPageValues(facts()).sending
-        XCTAssertEqual(mp3.bitrates.map(\.title), ["96 kbps", "128 kbps", "160 kbps", "192 kbps", "256 kbps", "320 kbps"])
+        XCTAssertEqual(mp3.bitrates.map(\.title), ["Automatic", "96 kbps", "128 kbps", "160 kbps", "192 kbps", "256 kbps", "320 kbps"])
         XCTAssertEqual(mp3.bitrate, 192)
     }
 
@@ -71,10 +71,10 @@ final class SetupPageValuesTests: XCTestCase {
             $0.templateConfig = own
         }).sending
         XCTAssertEqual(sending.bitrate, 64)
-        XCTAssertEqual(sending.bitrates.first?.title, "64 kbps", "in its place among the others")
+        XCTAssertEqual(sending.bitrates.dropFirst().first?.title, "64 kbps", "in its place among the others")
         XCTAssertEqual(sending.layout, .custom)
         XCTAssertEqual(sending.layouts.map(\.title), ["With year", "Without", "My own"])
-        XCTAssertEqual(sending.layoutNote, "1965, then Pastel Blues. Set in CNVRT. Choosing here replaces it.")
+        XCTAssertEqual(sending.layoutNote, "1965, then Pastel Blues. Set while you send music, on the conversion screen (Open CNVRT). Choosing here replaces it.")
         XCTAssertEqual(sending.setInConversion.first?.value, "48 kHz")
 
         let none = SetupPageValues(facts { $0.bitrateKbps = nil }).sending
@@ -90,50 +90,126 @@ final class SetupPageValuesTests: XCTestCase {
             XCTAssertTrue(sending.layouts.contains { $0.value == .custom })
         }
         XCTAssertEqual(SetupPageValues(facts { $0.folderStructureMode = .flat }).sending.layoutNote,
-                       "No folders. Set in CNVRT. Choosing here replaces it.")
+                       "No folders. Set while you send music, on the conversion screen (Open CNVRT). Choosing here replaces it.")
         XCTAssertEqual(SetupPageValues(facts { $0.folderStructureMode = .sourceRelative }).sending.layoutNote,
-                       "As in your library. Set in CNVRT. Choosing here replaces it.")
+                       "As in your library. Set while you send music, on the conversion screen (Open CNVRT). Choosing here replaces it.")
     }
 
     func testTheSampleRateSaysWhereItIsSet() {
         func line(_ format: OutputFormat, _ rate: Int?) -> SetupPageValues.Line? {
             SetupPageValues(facts { $0.outputFormat = format; $0.sampleRateHz = rate }).sending.setInConversion.first
         }
-        XCTAssertEqual(line(.mp3, 44_100), .init(title: "Sample rate", value: "44.1 kHz", note: "Set in CNVRT."))
+        XCTAssertEqual(line(.mp3, 44_100), .init(title: "Sample rate", value: "44.1 kHz", note: "Set while you send music, on the conversion screen (Open CNVRT)."))
         XCTAssertEqual(line(.flac, nil)?.value, "As in your library")
         XCTAssertNil(line(.opus, 44_100), "Opus has one of its own")
     }
 
-    func testWaitingSongsAreCountedAndSayWhatConvertAgainDoes() throws {
-        func waiting(_ count: Int, _ change: (inout ExternalDeviceTransferSettings) -> Void = { _ in }) -> SetupPageValues.Waiting? {
-            with(facts(change)) { $0.device.queue = queue(converted: count, others: 3) }.sending.waiting
-        }
+    private func waiting(_ count: Int, madeAnew: Int = 0, changeable: Int = 0, away: Int = 0, job: DeviceJob? = nil,
+                         _ change: (inout ExternalDeviceTransferSettings) -> Void = { _ in }) -> SetupPageValues.Waiting? {
+        with(facts(change)) {
+            $0.device.queue = queue(converted: count, others: 3)
+            $0.device.job = job
+            $0.waiting = DeviceWaitingSongs(count: count, madeAnew: madeAnew, changeable: changeable, withoutOriginal: away)
+        }.sending.waiting
+    }
+
+    func testWaitingSongsSayWhatBecomesOfThem() throws {
         XCTAssertNil(waiting(0))
         let one = try XCTUnwrap(waiting(1)), many = try XCTUnwrap(waiting(12))
         XCTAssertEqual(one.title, "1 converted song is waiting")
-        XCTAssertEqual(one.note, "It keeps the format it was made in. Convert Again makes it anew with the next Sync.")
+        XCTAssertEqual(one.note, "The next Sync copies it as it is.")
         XCTAssertEqual(many.title, "12 converted songs are waiting")
-        XCTAssertEqual(many.note, "They keep the format they were made in. Convert Again makes them anew with the next Sync.")
-        XCTAssertEqual(many.again, DevicePageKey(title: "Convert Again", action: .convertAgain, isOn: true))
+        XCTAssertEqual(many.note, "The next Sync copies them as they are.")
+        XCTAssertNil(many.again, "it would change nothing")
 
-        // Nothing is converted any more.
-        let copied = try XCTUnwrap(waiting(12) { $0.mode = .copyOriginals })
-        XCTAssertEqual(copied.again.title, "Send Originals")
-        XCTAssertEqual(copied.note, "They keep the format they were made in. Send Originals copies your own files with the next Sync.")
+        // The format was changed since.
+        XCTAssertEqual(waiting(12, madeAnew: 12)?.note, "The next Sync makes them anew in MP3, as the format or the song was changed since.")
+        XCTAssertEqual(waiting(1, madeAnew: 1)?.note, "The next Sync makes it anew in MP3, as the format or the song was changed since.")
+        XCTAssertNil(waiting(12, madeAnew: 12)?.again)
+
+        // Something else was.
+        let changeable = try XCTUnwrap(waiting(12, changeable: 12))
+        XCTAssertEqual(changeable.note, "They stay as they were made. Convert Again makes them anew as set above.")
+        XCTAssertEqual(changeable.again, DevicePageKey(title: "Convert Again", action: .convertAgain, isOn: true))
+        XCTAssertEqual(waiting(1, changeable: 1)?.note, "It stays as it was made. Convert Again makes it anew as set above.")
+
+        let mixed = try XCTUnwrap(waiting(12, madeAnew: 3, changeable: 4, away: 2))
+        XCTAssertEqual(mixed.note, "The next Sync makes 3 of them anew in MP3, as the format or the song was changed since. "
+                       + "4 stay as they were made. Convert Again makes those anew as set above. "
+                       + "2 go as they are, as your own files were not found.")
+        XCTAssertEqual(mixed.again?.isOn, true)
+    }
+
+    func testWaitingSongsOfADeviceThatTakesTheOriginals() throws {
+        let copied = try XCTUnwrap(waiting(12, changeable: 12) { $0.mode = .copyOriginals })
+        XCTAssertEqual(copied.again?.title, "Send Originals")
+        XCTAssertEqual(copied.note, "They were converted before. Send Originals copies your own files in their place.")
+        XCTAssertEqual(waiting(12, madeAnew: 12) { $0.mode = .copyOriginals }?.note,
+                       "The next Sync copies your own files in their place.")
+        XCTAssertNil(waiting(12, madeAnew: 12) { $0.mode = .copyOriginals }?.again)
+    }
+
+    func testWithEveryOriginalAwayTheKeyIsOffAndTheRowSaysWhy() {
+        let away = waiting(12, away: 12)
+        XCTAssertEqual(away?.again, DevicePageKey(title: "Convert Again", action: .convertAgain, isOn: false))
+        XCTAssertEqual(away?.note, "Your own files were not found, so these go as they are.")
+        XCTAssertEqual(waiting(1, away: 1)?.note, "Your own file was not found, so this one goes as it is.")
+    }
+
+    /// Nothing is said that nobody looked at.
+    func testBeforeTheOriginalsWereLookedAt() {
+        let values = with(facts()) { $0.device.queue = queue(converted: 12) }.sending.waiting
+        XCTAssertEqual(values?.title, "12 converted songs are waiting")
+        XCTAssertEqual(values?.note, "They go with the next Sync.")
+        XCTAssertNil(values?.again)
+        // A look at another queue.
+        XCTAssertNil(with(facts()) {
+            $0.device.queue = queue(converted: 12)
+            $0.waiting = DeviceWaitingSongs(count: 3, madeAnew: 0, changeable: 3, withoutOriginal: 0)
+        }.sending.waiting?.again)
+    }
+
+    func testConvertAgainAnswersInItsRow() {
+        func answer(_ count: Int, kept: Int = 0, _ change: (inout ExternalDeviceTransferSettings) -> Void = { _ in }) -> SetupPageValues.Waiting? {
+            with(facts(change)) {
+                $0.device.queue = queue(converted: kept, others: count)
+                $0.madeAnew = DeviceSongsMadeAnew(count: count, kept: kept)
+            }.sending.waiting
+        }
+        XCTAssertEqual(answer(12), .init(title: "12 songs are to be converted again", note: "The next Sync makes them anew as set above.", again: nil))
+        XCTAssertEqual(answer(1), .init(title: "1 song is to be converted again", note: "The next Sync makes it anew as set above.", again: nil))
+        XCTAssertEqual(answer(10, kept: 2)?.note, "The next Sync makes them anew as set above. "
+                       + "2 more go as they are, as your own files were not found.")
+        XCTAssertEqual(answer(12) { $0.mode = .copyOriginals },
+                       .init(title: "12 originals are to be sent", note: "The next Sync copies your own files.", again: nil))
     }
 
     func testConvertAgainWaitsForAnyJob() {
-        let jobs: [DeviceJob] = [.sync(of: nil, .starting), .sync(of: "OTHER", .starting)]
-        for job in jobs {
-            let values = with(facts()) {
-                $0.device.queue = queue(converted: 12)
-                $0.device.job = job
-            }
-            XCTAssertEqual(values.sending.waiting?.again.isOn, false)
+        for job in [DeviceJob.sync(of: nil, .starting), .sync(of: "OTHER", .starting)] {
+            XCTAssertEqual(waiting(12, changeable: 12, job: job)?.again?.isOn, false)
         }
-        // It changes nothing on the iPod.
-        for away in [facts(connected: false), facts(matched: false)] {
-            XCTAssertEqual(with(away) { $0.device.queue = queue(converted: 12) }.sending.waiting?.again.isOn, true)
+    }
+
+    /// The switch says what it does for the format and the covers chosen.
+    func testOlderIPodsSaysOnlyWhatItDoes() {
+        func caption(_ format: OutputFormat, _ mode: ArtworkMode, cap: Int?, isOn: Bool = false) -> String? {
+            SetupPageValues(facts {
+                $0.outputFormat = format
+                $0.artworkMode = mode
+                $0.artworkMaxDimension = cap
+                $0.deviceProfile = isOn ? .ipodLegacySafe : .generic
+            }).sending.olderIPods?.caption
+        }
+        XCTAssertEqual(caption(.mp3, .compatReembed, cap: nil), "One steady bitrate, and covers no larger than 600 pixels.")
+        XCTAssertEqual(caption(.mp3, .compatReembed, cap: 1_024), "One steady bitrate, and covers of about 300 KB at most.")
+        XCTAssertEqual(caption(.mp3, .none, cap: 600), "One steady bitrate.")
+        XCTAssertEqual(caption(.aac, .compatReembed, cap: nil), "Covers no larger than 600 pixels.")
+        XCTAssertEqual(caption(.alac, .compatReembed, cap: 300), "Covers of about 300 KB at most.")
+        // It would do nothing, whatever is saved.
+        for isOn in [true, false] {
+            XCTAssertNil(caption(.aac, .none, cap: nil, isOn: isOn))
+            XCTAssertNil(caption(.flac, .preserve, cap: 600, isOn: isOn))
+            XCTAssertNil(caption(.wav, .compatReembed, cap: 600, isOn: isOn), "a WAV holds no picture")
         }
     }
 
@@ -161,9 +237,9 @@ final class SetupPageValuesTests: XCTestCase {
             XCTAssertEqual(sending.setInConversion.map(\.title), ["Folder layout", "Sample rate"])
             XCTAssertEqual(sending.setInConversion.first?.value, "Nina Simone, then 1965 Pastel Blues")
         }
-        // In CNVRT there is nothing to set for songs that are only copied.
+        // Songs that are only copied never come by the conversion screen.
         XCTAssertEqual(SetupPageValues(facts(kind: .sdCard) { $0.mode = .copyOriginals }).sending.setInConversion.map(\.note),
-                       ["Set in CNVRT, for a device that converts."])
+                       ["Only for a device that converts can it be changed."])
     }
 
     // MARK: What was tried
@@ -279,13 +355,21 @@ final class SetupPageValuesTests: XCTestCase {
         }
         XCTAssertFalse(values.upkeep.clears.canChange)
         XCTAssertFalse(values.upkeep.clearNow.isOn)
-        XCTAssertEqual(values.upkeep.clears.caption, "macOS leaves them only on disks in the FAT or exFAT format. This one has another.")
+        XCTAssertEqual(values.upkeep.macLeftovers, "macOS leaves them only on disks in the FAT or exFAT format. This one has another.")
 
         let away = SetupPageValues(facts(connected: false))
         XCTAssertFalse(away.upkeep.clears.canChange)
         XCTAssertFalse(away.upkeep.clearNow.isOn)
-        XCTAssertNotEqual(away.upkeep.clears.caption, values.upkeep.clears.caption, "nobody knows its disk now")
+        XCTAssertNotEqual(away.upkeep.macLeftovers, values.upkeep.macLeftovers, "nobody knows its disk now")
         XCTAssertNil(away.upkeep.whyNot, "the page says that it is away")
+    }
+
+    func testEachOfTheTwoSaysWhereItLooks() {
+        let upkeep = SetupPageValues(facts()).upkeep
+        XCTAssertEqual(upkeep.macLeftovers, "Small hidden files that macOS leaves. Clear Now… looks on the whole disk and asks first. "
+                       + "A copy is kept on this Mac.")
+        XCTAssertEqual(upkeep.clears.title, "Clear Mac leftovers after each Sync")
+        XCTAssertEqual(upkeep.clears.caption, "Only in the folders music was sent to.")
     }
 
     func testAfterEachTransferWaitsForACheckedCleanup() {
@@ -337,6 +421,7 @@ final class SetupPageValuesTests: XCTestCase {
         XCTAssertEqual(noted().upkeep.macFiles, text)
         XCTAssertEqual(noted().mainKey, .clearMacFiles)
         XCTAssertNil(noted { $0.device.job = .sync(of: "OTHER", .starting) }.mainKey, "its key is off")
+        XCTAssertNil(noted { $0.device.queue = queue(converted: 1) }.mainKey, "Sync is lit")
         XCTAssertNil(SetupPageValues(facts()).upkeep.macFiles)
         XCTAssertNil(SetupPageValues(facts()).mainKey)
         // Its place comes first.
@@ -355,7 +440,8 @@ final class SetupPageValuesTests: XCTestCase {
         XCTAssertEqual(upkeep.remove, DevicePageKey(title: "Remove This iPod…", action: .remove, isOn: true))
         XCTAssertEqual(upkeep.removeQuestion, .init(
             title: "Remove IPOD?",
-            message: "CrateDigger forgets its settings, what you ticked for it and what you tried on it. Nothing on the iPod is touched.",
+            message: "CrateDigger forgets its settings, what you ticked for it and what you tried on it. "
+                + "If you add it again, Sync no longer removes what it copied before. Nothing on the iPod is touched.",
             key: "Remove"))
         func message(_ waiting: Int) -> String {
             with(facts()) { $0.device.queue = queue(converted: waiting) }.upkeep.removeQuestion.message
@@ -372,7 +458,10 @@ final class SetupPageValuesTests: XCTestCase {
     func testNotAnIPodSaysDevice() {
         for kind in ExternalDeviceKind.allCases where kind != .rockboxIPod {
             for state in [facts(kind: kind), facts(kind: kind, connected: false), facts(kind: kind, matched: false)] {
-                let values = with(state) { $0.device.queue = queue(converted: 2) }
+                let values = with(state) {
+                    $0.device.queue = queue(converted: 2)
+                    $0.waiting = DeviceWaitingSongs(count: 2, madeAnew: 0, changeable: 1, withoutOriginal: 1)
+                }
                 XCTAssertEqual(values.device.title, "This device")
                 XCTAssertEqual(values.upkeep.remove.title, "Remove This Device…")
                 for words in PageWords.of(values) where !Self.maySayIPod(words) {
@@ -393,7 +482,11 @@ final class SetupPageValuesTests: XCTestCase {
         let states = [facts(), facts(connected: false), facts(matched: false), facts(kind: .sdCard),
                       facts { $0.mode = .copyOriginals }, facts { $0.folderStructureMode = .flat }]
         for state in states {
-            for words in PageWords.of(with(state) { $0.device.queue = queue(converted: 2) }) {
+            let waiting = with(state) {
+                $0.device.queue = queue(converted: 4)
+                $0.waiting = DeviceWaitingSongs(count: 4, madeAnew: 1, changeable: 1, withoutOriginal: 1)
+            }
+            for words in PageWords.of(waiting) {
                 for word in ["staged", "bake", "profile", "root", "UUID", "metadata", "legacy", "M5", "M16", "._", "volume", "—", "–",
                              "twin", "subpath", "Preferences"] {
                     XCTAssertFalse(words.contains(word), words)

@@ -256,6 +256,24 @@ final class DeviceCatalogStoreTests: XCTestCase {
         XCTAssertEqual(written.track.artworkDimensions, ArtworkDimensions(width: 1400, height: 1400))
     }
 
+    /// Converted when the device took another format, and sent all the same.
+    func testAFileMadeInAnEarlierFormatIsNotedAsThat() {
+        func format(_ destination: String, from source: String = "/Library/One.flac",
+                    _ change: (inout ExternalDeviceTransferSettings) -> Void = { _ in }) -> OutputFormat? {
+            var settings = ExternalDeviceTransferSettings(outputFormat: .mp3, bitrateKbps: 192)
+            change(&settings)
+            return DeviceCatalogStore.preset(of: URL(fileURLWithPath: destination), from: URL(fileURLWithPath: source), settings: settings)?
+                .outputFormat
+        }
+        XCTAssertEqual(format("/Volumes/IPOD/One.mp3"), .mp3)
+        XCTAssertEqual(format("/Volumes/IPOD/One.m4a"), .aac)
+        XCTAssertEqual(format("/Volumes/IPOD/One.m4b", from: "/Library/One.m4b") { $0.outputFormat = .alac }, .alac)
+        XCTAssertNil(format("/Volumes/IPOD/One.flac") { $0.mode = .copyOriginals })
+        XCTAssertEqual(format("/Volumes/IPOD/One.mp3") { $0.mode = .copyOriginals }, .mp3)
+        XCTAssertNil(DeviceCatalogStore.preset(of: URL(fileURLWithPath: "/Volumes/IPOD/One.m4a"), from: URL(fileURLWithPath: "/One.flac"),
+                                               settings: ExternalDeviceTransferSettings(outputFormat: .mp3, bitrateKbps: 192))?.bitrateKbps)
+    }
+
     func testWrittenTrackNamesLosslessAndOpusOutputsLikeAScan() {
         let source = sourceTrack(art: nil, artSource: .none)
         let url = URL(fileURLWithPath: "/Volumes/IPOD/Music/x")

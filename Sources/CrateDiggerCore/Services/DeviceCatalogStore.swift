@@ -174,6 +174,23 @@ public struct DeviceCatalogStore {
         return LoadedTrack(track: audio, metadata: metadata)
     }
 
+    /// How the file at `destination` was made of `source`, for `writtenTrack`:
+    /// with the preset of `settings`, unless its extension tells that it was
+    /// converted when they were others (`DeviceSyncQueuePlanner.landingAsConverted`).
+    public static func preset(of destination: URL, from source: URL, settings: ExternalDeviceTransferSettings) -> ConversionPreset? {
+        let usual = settings.conversionPreset, ext = destination.pathExtension.lowercased()
+        let expected = usual.map { OutputFormat.extensionKeepingBooks($0.outputExtension, for: source) } ?? source.pathExtension
+        guard ext != expected.lowercased(),
+              let format = OutputFormat.allCases.first(where: { $0.fileExtension == (ext == "m4b" ? "m4a" : ext) })
+        else { return usual?.asWritten }
+        var earlier = settings
+        earlier.mode = .convertDuringTransfer
+        earlier.outputFormat = format
+        earlier.bitrateKbps = nil
+        earlier.sampleRateHz = nil
+        return earlier.conversionPreset?.asWritten
+    }
+
     /// What a device scan calls a file of this format: ffprobe's codec name,
     /// uppercased (`LibraryScanService`).
     private static func scannedFormatName(_ format: OutputFormat, bitDepth: Int?) -> String {

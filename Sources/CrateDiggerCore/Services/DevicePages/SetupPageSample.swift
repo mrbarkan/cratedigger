@@ -6,8 +6,12 @@ public enum SetupPageSample: String, CaseIterable, Sendable {
     case convert, copy
     /// Settings that no choice on the page offers.
     case ownValues = "own-values"
-    /// Converted songs and albums left alone, and Mac files read as music.
+    /// Converted songs and albums left alone, and Mac leftovers read as music.
     case waiting
+    /// The disk with the originals is away.
+    case waitingWithoutOriginals = "waiting-away"
+    /// Convert Again was just pressed.
+    case madeAnew = "made-anew"
     case byName = "by-name"
     case syncing
     /// Another device syncs.
@@ -40,6 +44,12 @@ public enum SetupPageSample: String, CaseIterable, Sendable {
             device.notes = [PodBoxNote(kind: .macFiles, text: DeviceCleanupSummary.mountHint(count: 3) ?? "")]
             device.queue = DeviceSyncQueueSummary(stagedCount: 12, copyCount: 2, stagedBytes: 80_000_000, transferBytes: 90_000_000,
                                                   missingSourceCount: 0, unstagedWillConvert: true)
+        case .waitingWithoutOriginals:
+            device.queue = DeviceSyncQueueSummary(stagedCount: 12, copyCount: 0, stagedBytes: 80_000_000, transferBytes: 80_000_000,
+                                                  missingSourceCount: 0, unstagedWillConvert: true)
+        case .madeAnew:
+            device.queue = DeviceSyncQueueSummary(stagedCount: 2, copyCount: 10, stagedBytes: 12_000_000, transferBytes: 90_000_000,
+                                                  missingSourceCount: 0, unstagedWillConvert: true)
         case .unplugged: device.lastSeen.music = .init(.init(songs: 3_862, lists: 4), at: Self.day, volumeUUID: nil)
         default: break
         }
@@ -49,6 +59,12 @@ public enum SetupPageSample: String, CaseIterable, Sendable {
         facts.isClearingChecked = facts.collectsMacFiles && self != .notTried
         facts.leftAloneCount = self == .waiting ? 2 : 0
         facts.looksDailyForFirmware = self != .copy
+        switch self {
+        case .waiting: facts.waiting = DeviceWaitingSongs(count: 12, madeAnew: 3, changeable: 7, withoutOriginal: 2)
+        case .waitingWithoutOriginals: facts.waiting = DeviceWaitingSongs(count: 12, madeAnew: 0, changeable: 0, withoutOriginal: 12)
+        case .madeAnew: facts.madeAnew = DeviceSongsMadeAnew(count: 10, kept: 2)
+        default: break
+        }
         return facts
     }
 

@@ -81,6 +81,34 @@ extension LibraryViewModel {
         }
     }
 
+    /// What becomes of the converted songs that wait for the device on screen,
+    /// off the main actor, whenever something it depends on changed.
+    func lookAtWaitingSongs(again: Bool = false) {
+        guard let profile = browsedDeviceProfile else { return }
+        let id = profile.id
+        guard let queue = syncQueueSummaries[id], queue.stagedCount > 0 else {
+            devicePages.waitingSongs[id] = nil
+            devicePages.waitingLooks[id] = nil
+            return
+        }
+        let look = WaitingSongsLook(queue: queue, settings: profile.transferSettings, isLibraryConnected: !isLibraryDisconnected)
+        guard again || look != devicePages.waitingLooks[id] else { return }
+        // What was said of other settings does not hold for these.
+        if look != devicePages.waitingLooks[id] { devicePages.waitingSongs[id] = nil }
+        devicePages.waitingLooks[id] = look
+        let entries = syncQueueStore.load(profileID: id)
+        Task { @MainActor in
+            let songs = await Task.detached(priority: .userInitiated) {
+                DeviceWaitingSongs.look(at: entries, settings: look.settings) {
+                    FileManager.default.fileExists(atPath: $0.path) ? Self.modificationDate(of: $0) : nil
+                }
+            }.value
+            guard devicePages.waitingLooks[id] == look, devicePages.waitingSongs[id] != songs else { return }
+            devicePages.waitingSongs[id] = songs
+            refreshDevicePages()
+        }
+    }
+
     /// By what CrateDigger has noted: nothing is read on the device.
     private func musicFolderQuestion(_ profile: ExternalDeviceProfile, to folder: String) -> DeviceSetupChange.Question? {
         var changed = profile

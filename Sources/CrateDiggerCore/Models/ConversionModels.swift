@@ -104,6 +104,15 @@ public struct ConversionPreset: Identifiable, Hashable, Sendable {
         outputFormat.fileExtension
     }
 
+    /// Everything that shapes the file, so that two files made from one song
+    /// are alike when theirs are.
+    public var recipe: String {
+        func text(_ value: Int?) -> String { value.map(String.init) ?? "" }
+        return [outputFormat.rawValue, text(bitrateKbps), text(sampleRateHz), text(channels), constantBitrate ? "constant" : "",
+                deviceProfile.rawValue, tagMode.rawValue, artworkMode.rawValue, text(artworkMaxDimension), text(bitDepth),
+                text(flacCompressionLevel)].joined(separator: " ")
+    }
+
     public static let genericAAC = ConversionPreset(
         id: "generic_aac_256",
         name: "AAC 256",

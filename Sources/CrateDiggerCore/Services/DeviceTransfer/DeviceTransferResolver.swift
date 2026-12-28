@@ -195,6 +195,13 @@ public struct DeviceTransferFilePlan: Sendable {
         self.heldBack = heldBack
     }
 
+    /// This plan with other copies, for the same songs in the same folders.
+    func with(copies: [Copy]) -> DeviceTransferFilePlan {
+        DeviceTransferFilePlan(copies: copies, deletionsByAlbum: deletionsByAlbum, coverFolders: coverFolders,
+                               skippedPresent: skippedPresent, leftAlone: leftAlone, replacedAlbums: replacedAlbums,
+                               keptBothAlbums: keptBothAlbums, gapAlbums: gapAlbums, unplanned: unplanned, heldBack: heldBack)
+    }
+
     /// The folders to write a `cover.jpg` into once the copies have run:
     /// those of `coverFolders` that one of `written` landed in, each with the
     /// track whose art to use. A folder that only took Gaps fills keeps the

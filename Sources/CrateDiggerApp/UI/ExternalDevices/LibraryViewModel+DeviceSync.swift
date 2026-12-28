@@ -142,11 +142,33 @@ extension LibraryViewModel {
 
     /// The same for the whole queue of a device, whichever source is shown.
     func convertQueueAgain(profileID: UUID, only trackIDs: Set<UUID>? = nil) {
+        guard mayConvertQueueAgain(profileID) else { return }
+        let queued = syncQueueStore.load(profileID: profileID)
+        Task { @MainActor in
+            // The disk with the songs may have to wake up first.
+            let withOriginal = await Task.detached(priority: .userInitiated) {
+                Set(queued.filter { FileManager.default.fileExists(atPath: $0.track.track.fileURL.path) }.map(\.id))
+            }.value
+            convertQueueAgain(profileID: profileID, only: trackIDs, withOriginal: withOriginal)
+        }
+    }
+
+    private func mayConvertQueueAgain(_ profileID: UUID) -> Bool {
         // A conversion marks what it made once it is through.
         guard syncingQueueProfileID != profileID, !isConversionRunning, !isPreparingConversion,
-              deviceSyncProgress?.isRunning != true else { return showDeviceBusyAlert("Convert the songs again") }
+              deviceSyncProgress?.isRunning != true else {
+            showDeviceBusyAlert("Convert the songs again")
+            return false
+        }
+        return true
+    }
+
+    /// `withOriginal`: the entries whose original was there a moment ago. One
+    /// queued since keeps its converted file.
+    private func convertQueueAgain(profileID: UUID, only trackIDs: Set<UUID>?, withOriginal: Set<UUID>) {
+        guard mayConvertQueueAgain(profileID) else { return }
         let again = DeviceSyncQueuePlanner.madeAnew(syncQueueStore.load(profileID: profileID), only: trackIDs) {
-            FileManager.default.fileExists(atPath: $0.track.track.fileURL.path)
+            withOriginal.contains($0.id)
         }
         guard !again.thrownAway.isEmpty || again.kept > 0 else { return }
         if !again.thrownAway.isEmpty {
@@ -154,6 +176,8 @@ extension LibraryViewModel {
             syncQueueStore.save(again.entries, profileID: profileID)
             again.thrownAway.forEach { syncQueueStore.removeStagedFile(for: $0, profileID: profileID) }
             refreshSyncQueueCounts()
+            devicePages.songsMadeAnew[profileID] = (syncQueueSummaries[profileID],
+                                                    DeviceSongsMadeAnew(count: again.thrownAway.count, kept: again.kept))
         }
         let converts = prefs.savedExternalDeviceProfiles.first { $0.id == profileID }?.transferSettings.mode != .copyOriginals
         showOLEDNotice(DeviceSyncQueuePlanner.madeAnewNotice(count: again.thrownAway.count, kept: again.kept, converts: converts),
@@ -249,6 +273,7 @@ extension LibraryViewModel {
                 guard let modified = bakedIDs[current[i].id] else { continue }
                 current[i].isStaged = true
                 current[i].sourceModifiedAt = modified
+                current[i].madeWith = preset.recipe
             }
             let baked = bakedIDs.count
             syncQueueStore.save(current, profileID: profileID)
@@ -422,10 +447,12 @@ extension LibraryViewModel {
             // free-space check and tells the loop what to do.
             let settings = profile.transferSettings
             let store = syncQueueStore
+            let reviewedPlan = plan
             let sources = await Task.detached(priority: .userInitiated) {
-                Self.syncSources(for: plan, entryBySource: entryBySource, store: store,
+                Self.syncSources(for: reviewedPlan, entryBySource: entryBySource, store: store,
                                  profileID: profileID, settings: settings)
             }.value
+            plan = sources.plan
 
             // Found out without writing to the device.
             if let problem = deviceWritabilityProblem(mountedRoot, deviceName: profile.name) {
@@ -623,7 +650,7 @@ extension LibraryViewModel {
                     DeviceCatalogStore.writtenTrack(
                         source: $0.source,
                         destination: $0.destinationURL,
-                        preset: preset?.asWritten,
+                        preset: DeviceCatalogStore.preset(of: $0.destinationURL, from: $0.source.track.fileURL, settings: settings),
                         writesFolderCoverArt: profile.usesFolderCoverArt
                     )
                 },
@@ -725,14 +752,15 @@ extension LibraryViewModel {
     }
 
     /// Each copy's source (`DeviceSyncQueuePlanner.source`), by source path,
-    /// and the bytes they will write. Stats local files, so off the main actor.
+    /// the plan with the names they land under (`landingAsConverted`), and the
+    /// bytes they will write. Looks at files, so off the main actor.
     nonisolated private static func syncSources(
         for plan: DeviceTransferFilePlan,
         entryBySource: [String: DeviceSyncQueueEntry],
         store: DeviceSyncQueueStore,
         profileID: UUID,
         settings: ExternalDeviceTransferSettings
-    ) -> (bySource: [String: DeviceSyncQueuePlanner.SyncSource], bytesNeeded: Int64) {
+    ) -> (plan: DeviceTransferFilePlan, bySource: [String: DeviceSyncQueuePlanner.SyncSource], bytesNeeded: Int64) {
         let fm = FileManager.default
         func size(_ url: URL) -> Int64 {
             ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
@@ -753,7 +781,7 @@ extension LibraryViewModel {
             )
             bySource[path] = source
             switch source {
-            case .staged: bytes += size(staged)
+            case .staged, .convertedEarlier: bytes += size(staged)
             case .copy: bytes += size(entry.track.track.fileURL)
             case .convert:
                 bytes += DeviceKeepSummary.estimatedBytes(entry.track, sourceBytes: size(entry.track.track.fileURL),
@@ -761,7 +789,11 @@ extension LibraryViewModel {
             case .unavailable: break
             }
         }
-        return (bySource, bytes)
+        let landing = DeviceSyncQueuePlanner.landingAsConverted(
+            plan, sources: bySource,
+            bakedExtension: { entryBySource[$0.track.fileURL.path].map { store.stagedFileURL(for: $0, profileID: profileID).pathExtension } },
+            fileExists: { fm.fileExists(atPath: $0.path) })
+        return (landing.plan, landing.sources, bytes)
     }
 
     /// Everything the sync loop needs, gathered on the main actor.
@@ -896,6 +928,8 @@ extension LibraryViewModel {
                         return output
                     case .unavailable(let reason):
                         throw syncError(reason)   // thrown above already
+                    case .convertedEarlier:
+                        throw syncError("Its converted file has no name to go by")   // it got one, or a reason
                     }
                 }
                 outcome.written.append(copy)

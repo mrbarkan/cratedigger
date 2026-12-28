@@ -173,6 +173,12 @@ final class DevicePagesModel: ObservableObject {
     var leftAlone: [UUID: Int] = [:]
     /// By saved device: the disk Clear Now… found nothing on.
     var foundNoMacFiles: [UUID: MountedDevice] = [:]
+    /// By saved device: the converted songs that wait, as last looked at, and
+    /// what was looked at then or is being looked at now.
+    var waitingSongs: [UUID: DeviceWaitingSongs] = [:]
+    var waitingLooks: [UUID: WaitingSongsLook] = [:]
+    /// By saved device: what Convert Again did, and the queue after it.
+    var songsMadeAnew: [UUID: (queue: DeviceSyncQueueSummary?, answer: DeviceSongsMadeAnew)] = [:]
     /// The name and the music folder on Setup while they are being typed. Not
     /// the page's own, so that a text is saved when the page or the app goes.
     let textFields: DeviceTextFields
@@ -287,8 +293,18 @@ final class DevicePagesModel: ObservableObject {
         pictureArtists[profileID] = nil
         leftAlone[profileID] = nil
         foundNoMacFiles[profileID] = nil
+        waitingSongs[profileID] = nil
+        waitingLooks[profileID] = nil
+        songsMadeAnew[profileID] = nil
         if overview?.profile.id == profileID { show(nil) }
     }
+}
+
+/// What the converted songs that wait for a device depend on.
+struct WaitingSongsLook: Equatable {
+    let queue: DeviceSyncQueueSummary
+    let settings: ExternalDeviceTransferSettings
+    let isLibraryConnected: Bool
 }
 
 /// What has to change before a page of a device can be on screen, from
