@@ -68,6 +68,22 @@ public enum DeviceSetupChange: Equatable, Sendable {
         }
     }
 
+    /// Why the disk at `path` cannot be `device`'s: it is the one of another
+    /// saved device. nil when it is not. `mounted`: where each saved device
+    /// that is connected now is.
+    public static func takenDisk(for device: ExternalDeviceProfile, volumeUUID: String?, path: String,
+                                 saved: [ExternalDeviceProfile], mounted: [UUID: String]) -> (title: String, message: String)? {
+        func holds(_ root: String?) -> Bool { root.map { path == $0 || path.hasPrefix($0 + "/") } ?? false }
+        /// Without an ID of both, only where it is now can tell.
+        func isDisk(of other: ExternalDeviceProfile) -> Bool {
+            if let volumeUUID, let known = other.volumeUUID { return volumeUUID == known }
+            return holds(mounted[other.id])
+        }
+        guard !isDisk(of: device), let owner = saved.first(where: { $0.id != device.id && isDisk(of: $0) }) else { return nil }
+        return ("Choose another disk", "This disk belongs to \(owner.name), which CrateDigger already knows. "
+            + "Open that one, or remove it first.")
+    }
+
     /// Asked before a place is taken that forgets what was tried or the disk's
     /// ID. nil when neither is lost.
     public static func anotherDisk(for device: ExternalDeviceProfile, volumeUUID: String?) -> Question? {
