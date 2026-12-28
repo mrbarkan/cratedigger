@@ -190,7 +190,7 @@ public enum DeviceSyncQueuePlanner {
             let path = copy.source.track.fileURL.path
             guard sources[path] == .convertedEarlier, let ext = bakedExtension(copy.source) else { return copy }
             let url = copy.destinationURL.deletingPathExtension().appendingPathExtension(ext)
-            guard !copy.overwrites, !fileExists(url), taken.insert(DeviceTransferResolver.key(url)).inserted else {
+            guard !copy.overwrites, copy.kind != .replacement, (plan.deletionsByAlbum[copy.album] ?? []).isEmpty, !fileExists(url), taken.insert(DeviceTransferResolver.key(url)).inserted else {
                 sources[path] = .unavailable("Your own file was not found, and its converted one is in another format than "
                     + "the song it would replace. Connect the disk it is on and sync again.")
                 return copy

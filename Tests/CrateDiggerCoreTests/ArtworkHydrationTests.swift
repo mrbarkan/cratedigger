@@ -189,6 +189,28 @@ final class ArtworkHydrationTests: XCTestCase {
         XCTAssertEqual(scanned?.source, .embedded)
     }
 
+    /// A file's icon is a picture too, and many programs put it first.
+    func testAnIconIsUsedOnlyWhenThereIsNoOtherPicture() throws {
+        let cover = try imageData(width: 64, height: 64), icon = try imageData(width: 16, height: 16)
+        let onlyIcon = flac(picture: icon, kind: 1)
+        // The cover's block after the icon's, which is then not the last one.
+        var both = onlyIcon
+        both[42] &= 0x7F
+        both += flac(picture: cover, kind: 0).dropFirst(42)
+        for (bytes, expected) in [(both, cover), (onlyIcon, icon)] {
+            try bytes.write(to: trackURL())
+            XCTAssertEqual(FLACPicture.data(in: trackURL()), expected)
+        }
+    }
+
+    /// A damaged file of zeros reads as endless empty blocks.
+    func testAFLACOfEndlessBlocksIsGivenUp() throws {
+        let cover = flac(picture: try imageData(width: 64, height: 64), kind: 3).dropFirst(42)
+        let start = Data("fLaC".utf8) + Data([0, 0, 0, 0])
+        try (start + Data(count: 4 * 1_000) + cover).write(to: trackURL())
+        XCTAssertNil(FLACPicture.data(in: trackURL()))
+    }
+
     func testABrokenFLACHasNoPicture() async throws {
         let whole = flac(picture: try imageData(width: 64, height: 64), kind: 3)
         for (index, bytes) in [whole.prefix(3), whole.prefix(44), whole.prefix(80), whole.dropLast(200),

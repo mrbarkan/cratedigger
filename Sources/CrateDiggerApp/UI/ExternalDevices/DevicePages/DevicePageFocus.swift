@@ -24,6 +24,9 @@ private struct DeviceKeyFocus: ViewModifier {
         // Nothing is added for everybody else: a page can have thousands of ticks.
         let isReached = NSApp.isFullKeyboardAccessEnabled && isEnabled
         content
+            // A key that goes off while it has the focus is taken away
+            // without being told.
+            .onChange(of: isReached) { if !$0 { isFocused = false } }
             .background { if isReached { DeviceKeyFocusArea(isFocused: $isFocused, inRows: inRows, press: press) } }
             .overlay {
                 if isReached, isFocused {
@@ -84,6 +87,9 @@ final class DevicePageTabArea: NSView {
         let next: Int
         if let at = stops.firstIndex(where: { $0 === focused }) {
             next = (at + (isBack ? stops.count - 1 : 1)) % stops.count
+        } else if (window.firstResponder as? NSText)?.isEditable == true {
+            // A field elsewhere in the window keeps its own order.
+            return false
         } else {
             next = isBack ? stops.count - 1 : 0
         }

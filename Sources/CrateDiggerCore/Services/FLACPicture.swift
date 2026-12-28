@@ -5,8 +5,12 @@ import Foundation
 enum FLACPicture {
     private static let pictureBlock: UInt8 = 6
 
-    /// The first picture, or nil when `url` is no FLAC, has none, or ends
-    /// before it does. Only the blocks before the music are read.
+    /// Far more than any real file has before its music.
+    private static let blockLimit = 128
+
+    /// The first picture that is no file icon, else the icon. nil when `url`
+    /// is no FLAC, has no picture, or ends before it does. Only the blocks
+    /// before the music are read.
     static func data(in url: URL) -> Data? {
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
@@ -15,14 +19,23 @@ enum FLACPicture {
             return data
         }
         guard read(4) == Data("fLaC".utf8) else { return nil }
+        var icon: Data?
         // Each block: a flag for the last one, its kind, and its size in 24 bits.
-        while let header = read(4) {
+        for _ in 0..<blockLimit {
+            guard let header = read(4) else { break }
             let size = Int(number(header) & 0xFF_FFFF)
-            if header[0] & 0x7F == pictureBlock { return read(size).flatMap(picture) }
-            guard header[0] & 0x80 == 0, let offset = try? file.offset(),
-                  (try? file.seek(toOffset: offset + UInt64(size))) != nil else { return nil }
+            guard let offset = try? file.offset() else { break }
+            if header[0] & 0x7F == pictureBlock, let block = read(size) {
+                // Kinds 1 and 2 are file icons.
+                if (1...2).contains(number(block.prefix(4))) {
+                    icon = icon ?? picture(in: block)
+                } else {
+                    return picture(in: block)
+                }
+            }
+            guard header[0] & 0x80 == 0, (try? file.seek(toOffset: offset + UInt64(size))) != nil else { break }
         }
-        return nil
+        return icon
     }
 
     /// What the picture is of, its type and its caption (each with its length

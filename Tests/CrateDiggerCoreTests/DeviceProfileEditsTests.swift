@@ -179,6 +179,24 @@ final class DeviceProfileEditsTests: XCTestCase {
         XCTAssertTrue(device.changesCovers(ifKind: .sdCard))
     }
 
+    /// Choose… accepts only the disk itself, so a device saved at a folder of
+    /// it must still mean the same music folder afterwards.
+    func testMovingToTheTopOfTheSameDiskKeepsTheMusicFolder() {
+        func music(_ old: String, _ new: String, _ subpath: String, disk: String? = "1111") -> String {
+            var device = ExternalDeviceProfile(name: "Car", volumeUUID: "1111")
+            device.rootDisplayPath = old
+            device.musicDirectorySubpath = subpath
+            device.bind(bookmark: nil, path: new, volumeUUID: disk)
+            return device.musicDirectorySubpath
+        }
+        XCTAssertEqual(music("/Volumes/SD/Player", "/Volumes/SD 1", "Music"), "Player/Music")
+        XCTAssertEqual(music("/Volumes/SD/Player/Car", "/Volumes/SD", ""), "Player/Car")
+        XCTAssertEqual(music("/Volumes/SD/Player", "/Volumes/SD/Player", "Music"), "Music", "nothing moved")
+        XCTAssertEqual(music("/Volumes/SD", "/Volumes/SD 1", "Music"), "Music", "it was the disk already")
+        XCTAssertEqual(music("/Volumes/SD/Player", "/Volumes/SD 1", "Music", disk: "2222"), "Music", "another disk")
+        XCTAssertEqual(music("/Users/me/Player", "/Volumes/SD", "Music"), "Music", "it was never on this disk")
+    }
+
     func testAnotherDiskForgetsTheTries() {
         func passed() -> ExternalDeviceProfile {
             var preferences = PodBoxPreferences()

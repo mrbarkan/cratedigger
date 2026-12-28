@@ -64,11 +64,29 @@ extension ExternalDeviceProfile {
     /// allow writing. Nor was Clear Now… looked at there, so nothing is cleared
     /// by itself.
     public mutating func bind(bookmark: Data?, path: String, volumeUUID: String?) {
+        keepMusicFolder(movingTo: path, volumeUUID: volumeUUID)
         if forgetsTries(ifVolume: volumeUUID) { changePodBox { $0.passedChecks = [] } }
         if stopsClearing(ifVolume: volumeUUID) { changePodBox { $0.appleDoubleCleanup = false } }
         rootBookmark = bookmark
         rootDisplayPath = path
         self.volumeUUID = volumeUUID
+    }
+
+    /// A device saved at a folder of its disk names its music folder from
+    /// there. Moved to the top of the same disk, it takes that folder along.
+    private mutating func keepMusicFolder(movingTo path: String, volumeUUID uuid: String?) {
+        guard volumeUUID == nil || uuid == nil || uuid == volumeUUID,
+              let old = Self.foldersBelowDisk(rootDisplayPath), !old.isEmpty,
+              Self.foldersBelowDisk(path)?.isEmpty == true else { return }
+        musicDirectorySubpath = (old + [Self.normalizedSubpath(musicDirectorySubpath)])
+            .filter { !$0.isEmpty }.joined(separator: "/")
+    }
+
+    /// The folders between a disk under /Volumes and `path`; nil elsewhere.
+    private static func foldersBelowDisk(_ path: String?) -> [String]? {
+        guard let parts = path.map({ ($0 as NSString).pathComponents }),
+              parts.count >= 3, parts[1] == "Volumes" else { return nil }
+        return Array(parts.dropFirst(3))
     }
 
     /// Whether `bind` to this disk would clear `passedChecks`. false when none

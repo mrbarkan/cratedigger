@@ -279,18 +279,19 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
         }
     }
 
-    private func plan(_ destinations: [String], overwrites: Bool = false) -> DeviceTransferFilePlan {
+    private func plan(_ destinations: [String], overwrites: Bool = false,
+                      kind: DeviceTransferFilePlan.Copy.Kind = .new, deletes: Bool = true) -> DeviceTransferFilePlan {
         let album = DeviceAlbumIdentity(artist: "Miles Davis", album: "Kind of Blue")
         return DeviceTransferFilePlan(
             copies: zip(sent(Array(1...destinations.count)), destinations).map {
-                .init(source: $0, destinationURL: deviceRoot.appendingPathComponent($1), overwrites: overwrites, kind: .new, album: album)
+                .init(source: $0, destinationURL: deviceRoot.appendingPathComponent($1), overwrites: overwrites, kind: kind, album: album)
             },
-            deletionsByAlbum: [album: [deviceRoot.appendingPathComponent("Music/Old.mp3")]], coverFolders: [:],
+            deletionsByAlbum: deletes ? [album: [deviceRoot.appendingPathComponent("Music/Old.mp3")]] : [:], coverFolders: [:],
             skippedPresent: 4, leftAlone: 1, replacedAlbums: 1, keptBothAlbums: 0, gapAlbums: 0)
     }
 
     func testAnEarlierBakeLandsUnderItsOwnExtension() {
-        let plan = plan(["Music/One.mp3", "Music/Two.mp3"])
+        let plan = plan(["Music/One.mp3", "Music/Two.mp3"], deletes: false)
         let first = plan.copies[0].source.track.fileURL.path, second = plan.copies[1].source.track.fileURL.path
         let landing = DeviceSyncQueuePlanner.landingAsConverted(
             plan, sources: [first: .convertedEarlier, second: .convert], bakedExtension: { _ in "m4a" }, fileExists: { _ in false })
@@ -311,10 +312,15 @@ final class DeviceSyncQueuePlannerTests: XCTestCase {
             XCTAssertEqual(landing.plan.copies, plan.copies)
             return []
         }
-        XCTAssertEqual(landed(plan(["Music/One.mp3"])), ["One.m4a"])
-        XCTAssertEqual(landed(plan(["Music/One.mp3"]), exists: ["One.m4a"]), [])
-        XCTAssertEqual(landed(plan(["Music/One.mp3", "Music/one.m4a"])), [], "another song of this Sync has the name")
-        XCTAssertEqual(landed(plan(["Music/One.mp3"], overwrites: true)), [], "the old one would stay beside it")
+        func new(_ names: [String], overwrites: Bool = false) -> DeviceTransferFilePlan {
+            plan(names, overwrites: overwrites, deletes: false)
+        }
+        XCTAssertEqual(landed(new(["Music/One.mp3"])), ["One.m4a"])
+        XCTAssertEqual(landed(new(["Music/One.mp3"]), exists: ["One.m4a"]), [])
+        XCTAssertEqual(landed(new(["Music/One.mp3", "Music/one.m4a"])), [], "another song of this Sync has the name")
+        XCTAssertEqual(landed(new(["Music/One.mp3"], overwrites: true)), [], "the old one would stay beside it")
+        XCTAssertEqual(landed(plan(["Music/One.mp3"])), [], "old songs of the album would be deleted for it")
+        XCTAssertEqual(landed(plan(["Music/One.mp3"], kind: .replacement, deletes: false)), [], "it replaces a song")
     }
 
     // MARK: - What waits, and what becomes of it
