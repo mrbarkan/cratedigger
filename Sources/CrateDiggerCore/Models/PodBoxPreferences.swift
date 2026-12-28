@@ -20,7 +20,7 @@ public struct PodBoxPreferences: Codable, Hashable, Sendable {
     /// Remove proven macOS `._` twins automatically at the end of every
     /// transfer, in the folders it wrote to. Off until the owner has run
     /// checks M3 and M4 on this device (spec "Manual checks"); the
-    /// user-started Clean Up Mac Files is the M4 tool and works either way.
+    /// user-started Clear Mac Leftovers is the M4 tool and works either way.
     /// Preventing new twins (data-only copies) is always on.
     public var appleDoubleCleanup: Bool
     public var artistPictures: ArtistPictureDestination

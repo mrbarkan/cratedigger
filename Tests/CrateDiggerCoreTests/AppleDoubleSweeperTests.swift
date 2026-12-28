@@ -63,7 +63,7 @@ final class AppleDoubleSweeperTests: XCTestCase {
         let plan = AppleDoubleSweepPlan(candidates: ["a", "b"], leftAlone: [:], sizeHistogram: [:])
         XCTAssertEqual(DeviceCleanupSummary.confirmation(plan, deviceName: "IPOD",
                                                          folders: ["Music/A/B", "Music/A/C"]).message,
-                       "2 Mac metadata files found. They are not music. A copy is kept on this Mac. In: Music/A/B, Music/A/C.")
+                       "2 Mac leftovers found. They are not music. A copy is kept on this Mac. In: Music/A/B, Music/A/C.")
         XCTAssertFalse(DeviceCleanupSummary.confirmation(plan, deviceName: "IPOD", folders: ["Music/A/B"]).message
             .contains("In:"), "one folder is not listed")
     }

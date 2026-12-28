@@ -210,7 +210,7 @@ enum BrowserContextMenu {
         if let (_, device) = model.browsedMountedDevice,
            model.capabilities(for: device).contains(.appleDoubleSweep),
            case let folders = model.deviceFolders(of: album), !folders.isEmpty {
-            Button(folders.count == 1 ? "Clean Up Mac Files in This Folder…" : "Clean Up Mac Files in These Folders…") {
+            Button(folders.count == 1 ? "Clear Mac Leftovers in This Folder…" : "Clear Mac Leftovers in These Folders…") {
                 model.cleanUpMacFiles(device: device, inFolders: folders)
             }
                 .disabled(model.isDeviceBusy)

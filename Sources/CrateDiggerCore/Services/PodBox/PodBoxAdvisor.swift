@@ -33,7 +33,7 @@ public enum PodBoxAdvisor {
         let macFiles = firmware.unreadableAppleDoubleCount
         if macFiles > 0 {
             notes.append(PodBoxNote(kind: .macFiles,
-                                    text: "PodBox is reading \(count(macFiles, "Mac file", "Mac files")) as music."))
+                                    text: "PodBox is reading \(count(macFiles, "Mac leftover", "Mac leftovers")) as music."))
         }
         if podBox, !config.artistArt, !config.isUnreadable {
             notes.append(PodBoxNote(kind: .artistArtOff, text: "Artist pictures are switched off on this player.",

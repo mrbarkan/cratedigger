@@ -35,9 +35,9 @@ final class PodBoxAdvisorTests: XCTestCase {
 
     func testMacFilesNote() throws {
         let found = try XCTUnwrap(note(.macFiles, in: notes(firmware(macFiles: 3))))
-        XCTAssertEqual(found.text, "PodBox is reading 3 Mac files as music.")
+        XCTAssertEqual(found.text, "PodBox is reading 3 Mac leftovers as music.")
         XCTAssertNil(found.menuPath)
-        XCTAssertEqual(note(.macFiles, in: notes(firmware(macFiles: 1)))?.text, "PodBox is reading 1 Mac file as music.")
+        XCTAssertEqual(note(.macFiles, in: notes(firmware(macFiles: 1)))?.text, "PodBox is reading 1 Mac leftover as music.")
     }
 
     func testNoMacFilesNoteAtZero() {

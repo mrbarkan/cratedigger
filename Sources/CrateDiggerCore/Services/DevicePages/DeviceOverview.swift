@@ -54,7 +54,7 @@ public struct DeviceCard: Identifiable, Equatable, Sendable {
         case .syncCannotRemove, .playsWaiting: return .music
         case .stepOnIPod: return .artwork
         case .featureStopped, .firstTry:
-            // Mac files are cleared from the card itself; Setup has the same key.
+            // Mac leftovers are cleared from the card itself; Setup has the same key.
             switch action {
             case .openPage(let page): return page
             case .openSetting: return .settings
@@ -265,7 +265,7 @@ public struct DeviceOverview: Equatable, Sendable {
 
     private static func title(_ kind: PodBoxNote.Kind, noun: String) -> String {
         switch kind {
-        case .macFiles: return "Mac files are read as music"
+        case .macFiles: return "Mac leftovers are read as music"
         case .musicNotScanned: return "The \(noun) does not scan your music"
         case .playLogOff: return "The play log is off"
         case .artistArtOff: return "Artist pictures are off on the \(noun)"

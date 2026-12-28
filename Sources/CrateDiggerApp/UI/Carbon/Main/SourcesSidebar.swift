@@ -247,7 +247,7 @@ struct SourcesSidebar: View {
                                         Button("Send Videos…") { model.sendVideos(to: device) }
                                         Divider()
                                     }
-                                    Button("Clean Up Mac Files…") { model.cleanUpMacFiles(device: device, scope: nil) }
+                                    Button("Clear Mac Leftovers…") { model.cleanUpMacFiles(device: device, scope: nil) }
                                         .disabled(!model.capabilities(for: device).contains(.appleDoubleSweep)
                                                   || model.isDeviceBusy)
                                     if model.capabilities(for: device).contains(.centralPeopleArtwork), let profile {

@@ -1,16 +1,16 @@
 import Foundation
 
-/// What CrateDigger says around a cleanup of macOS `._` files on a device:
-/// the question before it, the line after it, and the hint that there is
-/// something to clean. Counts are grouped as in "1,731".
+/// What CrateDigger says around clearing macOS `._` files off a device, which
+/// it calls Mac leftovers everywhere: the question before it, the line after
+/// it, and the hint that there is something to clear. Counts are grouped as in "1,731".
 public enum DeviceCleanupSummary {
     /// Said when a plan finds nothing to remove.
-    public static let nothingFound = "No Mac metadata files found."
+    public static let nothingFound = "No Mac leftovers found."
 
     /// The line under `nothingFound`: what was looked at and kept, if anything.
     public static func nothingFoundDetail(deviceName: String, leftAlone: [String: Int]) -> String {
-        leftAloneLine(leftAlone).map { "Nothing on \(deviceName) needs removing. " + $0 }
-            ?? "Nothing on \(deviceName) needs removing."
+        leftAloneLine(leftAlone).map { "Nothing on \(deviceName) needs clearing. " + $0 }
+            ?? "Nothing on \(deviceName) needs clearing."
     }
 
     /// The confirmation before anything is removed.
@@ -21,31 +21,31 @@ public enum DeviceCleanupSummary {
                                     folders: [String] = []) -> (title: String, message: String) {
         let count = plan.candidates.count
         var message = count == 1
-            ? "1 Mac metadata file found. It is not music. A copy is kept on this Mac."
-            : "\(number(count)) Mac metadata files found. They are not music. A copy is kept on this Mac."
+            ? "1 Mac leftover found. It is not music. A copy is kept on this Mac."
+            : "\(number(count)) Mac leftovers found. They are not music. A copy is kept on this Mac."
         if folders.count > 1 { message += " In: " + folders.joined(separator: ", ") + "." }
         if let left = leftAloneLine(plan.leftAlone) { message += " " + left }
-        return ("Remove Mac files from \(deviceName)?", message)
+        return ("Clear Mac leftovers from \(deviceName)?", message)
     }
 
     /// The line after a cleanup: what went, what was refused at the moment of
     /// deletion (it no longer passed the proof), and what was never a candidate.
     public static func result(removed: Int, refused: Int, leftAlone: [String: Int]) -> String {
-        var parts = [removed == 1 ? "Removed 1 Mac metadata file." : "Removed \(number(removed)) Mac metadata files."]
+        var parts = [removed == 1 ? "Cleared 1 Mac leftover." : "Cleared \(number(removed)) Mac leftovers."]
         if refused > 0 {
             parts.append(refused == 1
-                ? "1 could not be verified and was left."
-                : "\(number(refused)) could not be verified and were left.")
+                ? "1 was not certain to be a leftover and was left."
+                : "\(number(refused)) were not certain to be leftovers and were left.")
         }
         if let left = leftAloneLine(leftAlone) { parts.append(left) }
         return parts.joined(separator: " ")
     }
 
-    /// The caption beside Clean Up Mac Files: how many `._` files PodBox's
+    /// The caption beside Clear Now…: how many `._` files PodBox's
     /// own unreadable-files list names. nil when it names none.
     public static func mountHint(count: Int) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? "PodBox is reading 1 Mac file as music." : "PodBox is reading \(number(count)) Mac files as music."
+        return count == 1 ? "PodBox is reading 1 Mac leftover as music." : "PodBox is reading \(number(count)) Mac leftovers as music."
     }
 
     // MARK: - Private

@@ -125,6 +125,7 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
     let label: String
     let options: [DevicePageChoice<Value>]
     let selection: Value
+    /// Off, it still has to say what is chosen.
     var canChange = true
     let choose: (Value) -> Void
 
@@ -141,14 +142,14 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
         } label: {
             HStack(spacing: 8) {
                 Text(verbatim: chosen).font(CarbonFont.sans(11.5, weight: .semibold))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8.5, weight: .bold))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8.5, weight: .bold)).opacity(canChange ? 1 : 0.4)
             }
-            .foregroundStyle(theme.ink)
+            .foregroundStyle(canChange ? theme.ink : theme.pageInks.quiet)
             .lineLimit(1)
             .padding(.horizontal, 11)
             .frame(height: 26)
-            .background(shape.fill(theme.pageInks.chosen))
-            .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(0.6), lineWidth: 1))
+            .background(shape.fill(canChange ? theme.pageInks.chosen : theme.paper))
+            .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(canChange ? 0.6 : 0.3), lineWidth: 1))
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(label), \(chosen)")
@@ -158,7 +159,6 @@ struct DevicePopUp<Value: Hashable & Sendable>: View {
         .buttonStyle(.carbonHover)
         .menuIndicator(.hidden)
         .fixedSize()
-        .opacity(canChange ? 1 : 0.5)
         .disabled(!canChange)
     }
 }
@@ -178,6 +178,7 @@ struct DeviceField: View {
     var icon: String?
     @Binding var text: String
     var saved: Saved?
+    /// Off, it still has to say what is in it.
     var canChange = true
     @FocusState private var isFocused: Bool
 
@@ -188,6 +189,7 @@ struct DeviceField: View {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(theme.pageInks.quiet)
+                    .opacity(canChange ? 1 : 0.4)
                     .accessibilityHidden(true)
             }
             TextField("", text: $text)
@@ -199,10 +201,12 @@ struct DeviceField: View {
                 .onExitCommand { if let saved { saved.restore() } else { text = "" } }
                 .onSubmit { saved?.commit() }
                 .onChange(of: isFocused) { isIn in if !isIn { saved?.commit() } }
-                // The system draws its own prompt too faint to read.
+                .opacity(canChange ? 1 : 0)
+                // The system draws its own prompt, and the text of a field that
+                // is off, too faint to read.
                 .overlay(alignment: .leading) {
-                    if text.isEmpty {
-                        Text(prompt)
+                    if text.isEmpty || !canChange {
+                        Text(verbatim: text.isEmpty ? prompt : text)
                             .font(CarbonFont.sans(12))
                             .foregroundStyle(theme.pageInks.quiet)
                             .lineLimit(1)
@@ -224,8 +228,7 @@ struct DeviceField: View {
         .padding(.horizontal, 9)
         .frame(height: 26)
         .background(shape.fill(theme.paper))
-        .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(0.6), lineWidth: 1))
-        .opacity(canChange ? 1 : 0.5)
+        .overlay(shape.strokeBorder(theme.pageInks.edge.opacity(canChange ? 0.6 : 0.3), lineWidth: 1))
         .disabled(!canChange)
     }
 }

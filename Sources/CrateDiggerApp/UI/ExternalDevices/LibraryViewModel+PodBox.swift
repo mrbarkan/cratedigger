@@ -12,7 +12,7 @@ extension LibraryViewModel {
 
     /// One truth for "a device is being written": a send or convert run
     /// (through its catalog patch and session finish, artist pictures
-    /// and playlists included), SYNC, Clean Up Mac Files, FIX ART, and
+    /// and playlists included), SYNC, Clear Mac Leftovers, FIX ART, and
     /// artist pictures or playlists written or removed on their own; also a
     /// play log or playlist being read, so nothing ejects it half way; and a
     /// firmware being installed, or an iPod that has not answered since. Every
@@ -219,7 +219,7 @@ extension LibraryViewModel {
                                               executor: executor)
         }.value
         if result.removed > 0 {
-            AppLog.conversion.notice("Removed \(result.removed) Mac metadata file(s) after the transfer to \(profile.name, privacy: .private)")
+            AppLog.conversion.notice("Removed \(result.removed) Mac leftover(s) after the transfer to \(profile.name, privacy: .private)")
         }
 
         // Artist pictures, when the owner has turned them on for this iPod
@@ -281,7 +281,7 @@ extension LibraryViewModel {
         return finished
     }
 
-    // MARK: - Clean Up Mac Files
+    // MARK: - Clear Mac Leftovers
 
     /// Plan (a scan on DEVICES), confirm with the counts, remove through the
     /// executor (a transfer on DEVICES), report, offer Eject. Only ever
@@ -291,16 +291,16 @@ extension LibraryViewModel {
     @MainActor
     func cleanUpMacFiles(device: MountedDevice, scope: [URL]?, scopeNames: [String] = []) {
         guard let profile = deviceProfile(for: device) else {
-            appAlert = .error(title: "Nothing was cleaned up",
+            appAlert = .error(title: "Nothing was cleared",
                               message: "\(name(of: device)) is not added yet. Press + beside DEVICES in SOURCES to add it.")
             return
         }
         guard DeviceSessionGate.allows(.sweep, trigger: .userAction, matchedByUUID: isMatchedByUUID(device, profile))
         else {
-            appAlert = .error(title: "Nothing was cleaned up", message: "Cleaning up \(name(of: device)) is not allowed now.")
+            appAlert = .error(title: "Nothing was cleared", message: "Clearing \(name(of: device)) is not allowed now.")
             return
         }
-        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clear Mac leftovers") }
         isCleaningDeviceFiles = true
         let scanJob = beginBusyJob(.scan, on: .devices)
         let volume = device.volumeURL
@@ -310,9 +310,9 @@ extension LibraryViewModel {
             }.value
             endBusyJob(scanJob, .completed)
             isCleaningDeviceFiles = false
-            if let refusal = plan.refusal {
-                appAlert = .info(title: "Nothing to clean up on \(name(of: device))",
-                                 message: "Its file system (\(refusal)) keeps no Mac metadata files.")
+            if plan.refusal != nil {
+                appAlert = .info(title: "No Mac leftovers on \(name(of: device))",
+                                 message: "macOS leaves them only on disks in the FAT or exFAT format. This one has another.")
                 return
             }
             guard !plan.candidates.isEmpty else {
@@ -324,13 +324,13 @@ extension LibraryViewModel {
                 return
             }
             let text = DeviceCleanupSummary.confirmation(plan, deviceName: name(of: device), folders: scopeNames)
-            appAlert = .actionable(title: text.title, message: text.message, actionTitle: "Remove") { [weak self] in
+            appAlert = .actionable(title: text.title, message: text.message, actionTitle: "Clear") { [weak self] in
                 self?.removeMacFiles(plan, device: device, profile: profile)
             }
         }
     }
 
-    /// Clean Up Mac Files in This Folder: exactly the folders the selected
+    /// Clear Mac Leftovers in This Folder: exactly the folders the selected
     /// tracks are in and the disc folders directly in them
     /// (`AppleDoubleSweeper.cleanupFolders`), never an ancestor.
     @MainActor
@@ -354,7 +354,7 @@ extension LibraryViewModel {
     private func removeMacFiles(_ plan: AppleDoubleSweepPlan, device: MountedDevice, profile: ExternalDeviceProfile) {
         // Its own busy state, not isDeviceTransferRunning: the Patch Bay's
         // Cancel key has nothing to stop here.
-        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clean up Mac files") }
+        guard !isDeviceBusy, syncingQueueProfileID == nil else { return showDeviceBusyAlert("Clear Mac leftovers") }
         isCleaningDeviceFiles = true
         let job = beginBusyJob(.transfer, on: .devices)
         let firmware = firmware(for: device)
@@ -376,12 +376,12 @@ extension LibraryViewModel {
             let refused = outcomes.count - removed - outcomes.filter { $0 == .alreadyGone }.count
             endBusyJob(job, removed == 0 && refused > 0 ? .failed : .completed)
             isCleaningDeviceFiles = false
-            AppLog.conversion.notice("Clean Up Mac Files on \(device.name, privacy: .private): removed \(removed), refused \(refused)")
-            logSessionBackups(journal: journal, sessionID: session, what: "Clean Up Mac Files")
+            AppLog.conversion.notice("Clear Mac Leftovers on \(device.name, privacy: .private): removed \(removed), refused \(refused)")
+            logSessionBackups(journal: journal, sessionID: session, what: "Clear Mac Leftovers")
 
             let lines = [DeviceCleanupSummary.result(removed: removed, refused: refused, leftAlone: plan.leftAlone)]
                 + PodBoxNextSteps.after(removed > 0 ? .cleanup : [], firmware: firmware)
-            appAlert = AppAlert.actionable(title: "Cleaned up \(name(of: device))", message: lines.joined(separator: " "),
+            appAlert = AppAlert.actionable(title: "Mac leftovers cleared on \(name(of: device))", message: lines.joined(separator: " "),
                                            actionTitle: "Eject", cancelTitle: "OK") { [weak self] in
                 self?.ejectDevice(device)
             }

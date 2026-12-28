@@ -194,7 +194,7 @@ final class DeviceBarTests: XCTestCase {
         XCTAssertEqual(line(.convert(.init(done: 3, total: 10))), "Converting, 3 of 10 done")
         XCTAssertEqual(line(.send(nil)), "Sending to a device")
         XCTAssertEqual(line(.rip), "Ripping a disc")
-        XCTAssertEqual(line(.clearingMacFiles), "Clearing Mac files")
+        XCTAssertEqual(line(.clearingMacFiles), "Clearing Mac leftovers")
         XCTAssertEqual(line(.firmware(of: "Nano")), "Working on the firmware of Nano")
     }
 

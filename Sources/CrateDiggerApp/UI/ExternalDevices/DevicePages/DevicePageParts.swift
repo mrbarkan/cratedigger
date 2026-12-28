@@ -228,6 +228,8 @@ struct DeviceLinkKey: View {
     var isOn = true
     /// Said in place of the title, where several keys have the same.
     var spoken: String?
+    /// Beside others that matter more.
+    var isQuiet = false
     let action: () -> Void
 
     var body: some View {
@@ -239,7 +241,7 @@ struct DeviceLinkKey: View {
                 Text(title).font(CarbonFont.sans(12, weight: .semibold))
                 if let icon { Image(systemName: icon).font(.system(size: 8.5, weight: .bold)).accessibilityHidden(true) }
             }
-            .foregroundStyle(isOn ? theme.pageInks.accent : theme.pageInks.quiet)
+            .foregroundStyle(!isOn ? theme.pageInks.quiet : isQuiet ? theme.pageInks.second : theme.pageInks.accent)
             // Else it reads as one more note.
             .opacity(isOn ? 1 : 0.55)
             .lineLimit(1)
@@ -277,12 +279,14 @@ struct DeviceLamp: View {
     @Environment(\.carbon) private var theme
     var isLit = true
     var size: CGFloat = 7
+    /// Something is still to be done: the accent, as on the key of a page.
+    var isWaiting = false
 
     var body: some View {
         Circle()
-            .fill(isLit ? theme.cyan : theme.ink4)
+            .fill(isWaiting ? theme.orange : isLit ? theme.cyan : theme.ink4)
             .frame(width: size, height: size)
-            .shadow(color: theme.cyan.opacity(isLit ? 0.7 : 0), radius: 3)
+            .shadow(color: (isWaiting ? theme.orange : theme.cyan).opacity(isWaiting || isLit ? 0.7 : 0), radius: 3)
             .accessibilityHidden(true)
     }
 }

@@ -112,7 +112,7 @@ public struct AppleDoubleSweeper {
         let type = fileSystemType(volumeRoot)
         guard let type, Self.sweptFileSystems.contains(type) else {
             return AppleDoubleSweepPlan(candidates: [], leftAlone: [:], sizeHistogram: [:],
-                                        refusal: "\(type ?? "an unknown file system") keeps no macOS metadata files to clean up")
+                                        refusal: "macOS leaves none on \(type ?? "an unknown file system")")
         }
         if let scope {
             var seen = Set<String>()
@@ -146,7 +146,7 @@ public struct AppleDoubleSweeper {
         return result
     }
 
-    /// The folders "Clean Up Mac Files in This Folder" covers for tracks in
+    /// The folders "Clear Mac Leftovers in This Folder" covers for tracks in
     /// `trackFolders`: each folder a track is in, a disc folder (`CD1`)
     /// standing for the album folder holding it. Distinct and sorted. Never
     /// an ancestor beyond that: two sibling album folders are two folders,

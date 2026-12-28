@@ -34,7 +34,7 @@ The design behind this list is
   and it is how you undo most things.
 - Two things are different about the iPod from a normal drive. macOS stores
   extra information for some files in small hidden files whose names start
-  with `._` ("Mac files" in the app). Finder and many apps hide them. In
+  with `._` ("Mac leftovers" in the app). Finder and many apps hide them. In
   Terminal, `ls -la` on a folder shows them. PodBox reads each one as a
   broken music file, which is the whole reason for the cleanup.
 - Make a backup copy of the iPod's music folder to the Mac first if you can.
@@ -57,7 +57,7 @@ The design behind this list is
 
 **Go:** it says PodBox, library layout 5, target `ipodvideo`, build date
 2026-11-08, player path prefix `/<HDD0>`; the cleanup plan lists a number of
-Mac files close to the number of `._` lines the iPod itself shows in its
+Mac leftovers close to the number of `._` lines the iPod itself shows in its
 unreadable-files list; the last line says `0 files would be written`.
 
 **Stop:** anything else, or any file on the iPod showing a new date. Do not
@@ -87,7 +87,7 @@ carries on.
 
 **Undo:** nothing to undo.
 
-### M3. Look at three of the Mac files (read-only)
+### M3. Look at three of the Mac leftovers (read-only)
 
 **Gates:** M4, the cleanup. **Changes the iPod:** nothing.
 
@@ -111,8 +111,8 @@ which file and what it held.
 the Mac first.
 
 1. Browse the iPod in CrateDigger (Sources, the device). Right-click **one
-   album folder** and choose **Clean Up Mac Files in This Folder...**.
-2. Read the confirmation. It gives the count ("N Mac metadata files found.
+   album folder** and choose **Clear Mac Leftovers in This Folder...**.
+2. Read the confirmation. It gives the count ("N Mac leftovers found.
    M other files are left alone."). Confirm.
 3. In Terminal, run `ls -la` on that folder. The `._` files should be gone
    and every real file still there.
@@ -125,7 +125,7 @@ the Mac first.
    the folder for this cleanup, holding a copy of each removed file. The log
    also names the session.
 7. Only then do the whole iPod: press **Clear Now...** on its **Setup** page,
-   under **Upkeep**, or choose **Clean Up Mac Files...** from its context menu
+   under **Upkeep**, or choose **Clear Mac Leftovers...** from its context menu
    in SOURCES.
 
 **Go:** the album plays; its `._` files are gone and nothing else is; the
@@ -683,8 +683,8 @@ These came out of the build and review, and some need a decision from you.
   is the iPod, a Record Divider export to it, and, on an iPod you are
   browsing in the library, Edit Tags, embedding or stripping art, Move to
   Trash and saving an artwork manifest. They were not changed. If you use
-  them on the iPod, check for `._` files afterwards, and run Clean Up Mac
-  Files. Your call whether to route them too.
+  them on the iPod, check for `._` files afterwards, and run Clear Mac
+  Leftovers. Your call whether to route them too.
 - **Library folders the scanner cannot read.** Audio hidden by a FAT
   attribute is not seen by CrateDigger's scan, so such a folder can make the
   picture planner refuse with a message naming the folder. Clear the attribute

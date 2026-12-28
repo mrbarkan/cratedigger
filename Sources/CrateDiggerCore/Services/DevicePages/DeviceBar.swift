@@ -49,7 +49,7 @@ public enum DeviceJob: Equatable, Sendable {
         case .download: return "Downloading"
         case .convert(let progress): return text("Converting", progress)
         case .send(let progress): return text("Sending to a device", progress)
-        case .clearingMacFiles: return "Clearing Mac files"
+        case .clearingMacFiles: return "Clearing Mac leftovers"
         case .addingCovers: return "Adding covers"
         case .writingExtras: return "Writing pictures or playlists"
         case .reading: return "Reading the device"

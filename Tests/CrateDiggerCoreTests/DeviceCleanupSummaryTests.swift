@@ -12,15 +12,15 @@ final class DeviceCleanupSummaryTests: XCTestCase {
     func testConfirmationWithCountAndLeftAlone() {
         let text = DeviceCleanupSummary.confirmation(
             plan(candidates: 1_731, leftAlone: ["not media": 10, "too large": 2]), deviceName: "IPOD")
-        XCTAssertEqual(text.title, "Remove Mac files from IPOD?")
-        XCTAssertTrue(text.message.contains("1,731 Mac metadata files found."), text.message)
+        XCTAssertEqual(text.title, "Clear Mac leftovers from IPOD?")
+        XCTAssertTrue(text.message.contains("1,731 Mac leftovers found."), text.message)
         XCTAssertTrue(text.message.contains("They are not music. A copy is kept on this Mac."), text.message)
         XCTAssertTrue(text.message.contains("12 other files are left alone."), text.message)
     }
 
     func testConfirmationSingular() {
         let text = DeviceCleanupSummary.confirmation(plan(candidates: 1), deviceName: "IPOD")
-        XCTAssertTrue(text.message.hasPrefix("1 Mac metadata file found. It is not music."), text.message)
+        XCTAssertTrue(text.message.hasPrefix("1 Mac leftover found. It is not music."), text.message)
         XCTAssertFalse(text.message.contains("left alone"), text.message)
         let one = DeviceCleanupSummary.confirmation(plan(candidates: 2, leftAlone: ["not media": 1]), deviceName: "IPOD")
         XCTAssertTrue(one.message.contains("1 other file is left alone."), one.message)
@@ -28,17 +28,17 @@ final class DeviceCleanupSummaryTests: XCTestCase {
 
     func testResultWithRefusals() {
         XCTAssertEqual(DeviceCleanupSummary.result(removed: 1_729, refused: 2, leftAlone: [:]),
-                       "Removed 1,729 Mac metadata files. 2 could not be verified and were left.")
+                       "Cleared 1,729 Mac leftovers. 2 were not certain to be leftovers and were left.")
         XCTAssertEqual(DeviceCleanupSummary.result(removed: 1, refused: 1, leftAlone: ["not media": 3]),
-                       "Removed 1 Mac metadata file. 1 could not be verified and was left. 3 other files are left alone.")
+                       "Cleared 1 Mac leftover. 1 was not certain to be a leftover and was left. 3 other files are left alone.")
         XCTAssertEqual(DeviceCleanupSummary.result(removed: 4, refused: 0, leftAlone: [:]),
-                       "Removed 4 Mac metadata files.")
+                       "Cleared 4 Mac leftovers.")
     }
 
     func testMountHintNilAtZero() {
         XCTAssertNil(DeviceCleanupSummary.mountHint(count: 0))
-        XCTAssertEqual(DeviceCleanupSummary.mountHint(count: 1_731), "PodBox is reading 1,731 Mac files as music.")
-        XCTAssertEqual(DeviceCleanupSummary.mountHint(count: 1), "PodBox is reading 1 Mac file as music.")
+        XCTAssertEqual(DeviceCleanupSummary.mountHint(count: 1_731), "PodBox is reading 1,731 Mac leftovers as music.")
+        XCTAssertEqual(DeviceCleanupSummary.mountHint(count: 1), "PodBox is reading 1 Mac leftover as music.")
     }
 
     func testNoEmDashAnywhere() {
@@ -80,7 +80,7 @@ final class DeviceCleanupSummaryTests: XCTestCase {
 
         XCTAssertEqual(result.removed, 1)
         XCTAssertEqual(result.changes, [.audio, .cleanup])
-        XCTAssertEqual(result.lines.first, "Removed 1 Mac metadata file.")
+        XCTAssertEqual(result.lines.first, "Cleared 1 Mac leftover.")
         XCTAssertEqual(Array(result.lines.dropFirst()), PodBoxNextSteps.after([.audio, .cleanup], firmware: firmware))
         XCTAssertFalse(FileManager.default.fileExists(atPath: written.appendingPathComponent("._01 - Zebra.m4a").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.appendingPathComponent("._01 - Words.m4a").path),
@@ -129,7 +129,7 @@ final class DeviceCleanupSummaryTests: XCTestCase {
         outcome.deleted = [URL(fileURLWithPath: "/V/Music/a.mp3")]
         XCTAssertEqual(outcome.changes(coversWritten: 0), [.audio])
         XCTAssertEqual(DeviceCleanupSummary.nothingFoundDetail(deviceName: "IPOD", leftAlone: ["not media": 2]),
-                       "Nothing on IPOD needs removing. 2 other files are left alone.")
+                       "Nothing on IPOD needs clearing. 2 other files are left alone.")
     }
 
     func testAutomaticCleanupIsOffUntilTurnedOn() throws {

@@ -55,7 +55,7 @@ struct SetupSendingBoard: View {
             if let waiting = sending.waiting {
                 DeviceRowLine(inset: 14)
                 DeviceSettingRow(title: waiting.title, note: waiting.note) {
-                    DeviceActionKey(key: waiting.again, main: main) { press(.page($0)) }
+                    if let again = waiting.again { DeviceActionKey(key: again, main: main) { press(.page($0)) } }
                 }
             }
             DeviceRowLine(inset: 14)
@@ -73,7 +73,19 @@ struct SetupTriesBoard: View {
     let press: (DeviceCard.Action) -> Void
 
     var body: some View {
-        DeviceBoard(title: "What was tried on it") {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                DeviceHeading("What was tried on it")
+                Spacer(minLength: 0)
+                DeviceNote(SetupPageValues.triesNote)
+            }
+            .padding(.horizontal, 2)
+            rows
+        }
+    }
+
+    private var rows: some View {
+        DeviceBoard {
             ForEach(tries) { row in
                 if row.id != tries.first?.id { DeviceRowLine(inset: 14) }
                 HStack(spacing: 14) {
@@ -83,7 +95,7 @@ struct SetupTriesBoard: View {
                             .foregroundStyle(theme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 7) {
-                            DeviceLamp(isLit: row.works, size: 6)
+                            DeviceLamp(isLit: row.works, size: 6, isWaiting: !row.works)
                             // Both, so that the keys and lamps line up.
                             ZStack(alignment: .leading) {
                                 Text("Not yet").hidden()
@@ -96,7 +108,7 @@ struct SetupTriesBoard: View {
                     .accessibilityElement(children: .combine)
                     ZStack(alignment: .trailing) {
                         DeviceLinkKey(title: "Show Me How") {}.hidden()
-                        DeviceLinkKey(title: row.key, spoken: "\(row.key), \(row.title)") { press(row.action) }
+                        DeviceLinkKey(title: row.key, spoken: "\(row.key), \(row.title)", isQuiet: row.works) { press(row.action) }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -196,12 +208,13 @@ struct SetupUpkeepBoard: View {
                 .padding(.vertical, 9)
                 DeviceRowLine(inset: 14)
             }
+            DeviceSettingRow(title: "Mac leftovers", note: upkeep.macLeftovers) {
+                DeviceActionKey(key: upkeep.clearNow, main: main) { press(.page($0)) }
+            }
+            DeviceRowLine(inset: 14)
             DeviceSettingRow(title: upkeep.clears.title, note: [upkeep.clears.caption, upkeep.whyNot].compactMap { $0 }.joined(separator: " ")) {
-                HStack(spacing: 12) {
-                    DeviceActionKey(key: upkeep.clearNow, main: main) { press(.page($0)) }
-                    DeviceSwitch(label: upkeep.clears.title, isOn: upkeep.clears.isOn, canChange: upkeep.clears.canChange) {
-                        press(.setup(.cleansAfterTransfer($0)))
-                    }
+                DeviceSwitch(label: upkeep.clears.title, isOn: upkeep.clears.isOn, canChange: upkeep.clears.canChange) {
+                    press(.setup(.cleansAfterTransfer($0)))
                 }
             }
             if let looks = upkeep.looksDaily {

@@ -66,7 +66,7 @@ public enum PodBoxDryRun {
         if let refusal = plan.refusal {
             out.append("No cleanup: \(refusal)")
         } else {
-            out.append("\(plan.candidates.count) Mac metadata files would be removed")
+            out.append("\(plan.candidates.count) Mac leftovers would be cleared")
             out.append("Left alone:")
             if plan.leftAlone.isEmpty {
                 out.append("  none")

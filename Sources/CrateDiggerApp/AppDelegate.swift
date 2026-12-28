@@ -745,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                     tone: .success,
                     showsDetailsButton: true
                 )
-                report.nextSteps = ["Removed 2 Mac metadata files."]
+                report.nextSteps = ["Cleared 2 Mac leftovers."]
                     + PodBoxNextSteps.after([.audio, .covers, .cleanup],
                                             firmware: DeviceFirmware(flavour: .podBox, layout: 5, build: nil))
                 report.eject = { NSLog("[device-summary] Eject pressed (fabricated, nothing ejected)") }

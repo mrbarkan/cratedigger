@@ -1260,7 +1260,7 @@ final class LibraryViewModel: ObservableObject {
     /// The firmware sheet, from its question to its end. `LibraryPresentations`
     /// presents each new one.
     @Published var firmwareSheet: FirmwareSheetModel?
-    /// A Clean Up Mac Files run is planning or removing (`LibraryViewModel+PodBox`).
+    /// A Clear Mac Leftovers run is planning or removing (`LibraryViewModel+PodBox`).
     @Published var isCleaningDeviceFiles = false
     @Published var deadTracks: [LoadedTrack] = []
     /// Tracks the last cleanup scan could not check: their drive is not connected.

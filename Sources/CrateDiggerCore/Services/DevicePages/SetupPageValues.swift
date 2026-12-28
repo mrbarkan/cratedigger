@@ -108,7 +108,7 @@ public struct SetupPageValues: Equatable, Sendable {
     }
 
     public struct Upkeep: Equatable, Sendable {
-        /// Mac files that are read as music now.
+        /// Mac leftovers that are read as music now.
         public let macFiles: String?
         /// What they are, and where Clear Now… looks for them.
         public let macLeftovers: String
