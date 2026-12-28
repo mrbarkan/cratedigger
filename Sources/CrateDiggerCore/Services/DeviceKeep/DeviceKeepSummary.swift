@@ -171,8 +171,8 @@ public enum DeviceKeepText {
         case .libraryDisconnected:
             return nothing + "the drive with your library is not connected. Connect it and sync again."
         case .notMatchedByVolumeID:
-            return nothing + "it was not recognised by its volume ID, so it could be another device. "
-                + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
+            return nothing + "CrateDigger knows it only by its name, so it could be another device. "
+                + "Open Setup on its pages and choose where it is again."
         case .ticksIncomplete:
             return nothing + "some of what was ticked for it was written by another version of CrateDigger. "
                 + "Check the ticks on its Music page."
@@ -261,27 +261,5 @@ public enum DeviceKeepText {
             + outcome.alreadyGone.map { "[gone] \($0.relativePath)\n    Already removed from the device" }
             + outcome.coversRemoved.map { "[removed] \($0)" }
             + outcome.failed.map { "[FAILED] could not remove \($0.removal.relativePath)\n    \($0.reason)" }
-    }
-
-    /// What the ticks (`rules`) would have a sync do, for Preferences.
-    public static func preview(_ work: DeviceSyncWork, rules: DeviceKeepRules, deviceName: String) -> String {
-        if rules.isEmpty {
-            return "Nothing is ticked, so SYNC copies only the queue and removes nothing. "
-                + "What it copied before stays; once something is ticked again, it offers to remove the rest."
-        }
-        guard work.comparedRules == rules else { return "\(deviceName) has not been compared with these ticks yet." }
-        if work.isUnread { return "What is on it now has not been read yet. SYNC reads it first." }
-        var parts: [String] = []
-        if work.toAdd > 0 {
-            parts.append("add \(DevicePlayText.amount(work.toAdd, "track")) (about \(DeviceSyncQueueSummary.byteLabel(work.bytesToAdd)))")
-        }
-        if work.toRemove > 0 {
-            parts.append("offer to remove \(DevicePlayText.amount(work.toRemove, "track")) (\(DeviceSyncQueueSummary.byteLabel(work.bytesToRemove)))")
-        }
-        let what = !parts.isEmpty ? "SYNC would \(parts.joined(separator: " and "))."
-            : work.unsent.count + work.tickedInQueue > 0 ? "SYNC would add and remove nothing for the ticks."
-            : work.stops.isEmpty ? "Nothing ticked is missing, and nothing would be removed." : "Nothing ticked is missing."
-        return ([what] + unsent(work.unsent, deviceName: deviceName) + work.stops.map { message($0, deviceName: deviceName) })
-            .joined(separator: " ")
     }
 }

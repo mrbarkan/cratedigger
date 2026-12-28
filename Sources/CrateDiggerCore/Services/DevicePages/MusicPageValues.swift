@@ -212,7 +212,7 @@ extension MusicPageValues.NextSync {
         return stops.map { message($0, device) }
     }
 
-    /// The words of the app elsewhere, but for the two that lead to Preferences.
+    /// The words of the app elsewhere, but for those the page has a key for.
     private static func message(_ stop: DeviceKeepRemovalStop, _ device: DeviceOverviewFacts) -> DevicePageMessage {
         let name = device.deviceName
         switch stop {

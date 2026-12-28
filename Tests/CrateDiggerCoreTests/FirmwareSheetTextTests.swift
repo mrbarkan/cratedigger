@@ -109,7 +109,7 @@ final class FirmwareSheetTextTests: XCTestCase {
             "It is put on the iPod beside PodBox first. Then CrateDigger ejects the iPod, and this sheet shows how to "
                 + "restart it for the switch.",
             "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod and "
-                + "press Switch To… beside PodBox of 23 Dec 2026 in Preferences > Devices.",
+                + "press Switch To… beside PodBox of 23 Dec 2026 on its Firmware page.",
             "Keep the iPod plugged in.",
         ])
         XCTAssertEqual(text.button, "Add and Switch")
@@ -402,11 +402,13 @@ final class FirmwareSheetTextTests: XCTestCase {
 
     /// The steps were in a file that only the source code has.
     func testTheStepsOfTheCheckAreForThisVeryIPod() {
-        let steps = FirmwareSheetText.checkSteps(volume: URL(fileURLWithPath: "/Volumes/Ana's iPod"), deviceName: "Ana's iPod")
+        let steps = FirmwareSheetText.checkSteps(volume: URL(fileURLWithPath: "/Volumes/Ana's iPod"), deviceName: "Ana's iPod",
+                                                 passKey: "It Came Back")
             .joined(separator: "\n")
         let live = #"'/Volumes/Ana'\''s iPod/.rockbox'"#, away = #"'/Volumes/Ana'\''s iPod/.rockbox-away'"#
         XCTAssertTrue(steps.contains("mv \(live) \(away)\n"), steps)
         XCTAssertTrue(steps.contains("mv \(away) \(live)\n"), steps)
+        XCTAssertTrue(steps.hasSuffix("press It Came Back. If it did not appear, do not press it."), steps)
         XCTAssertFalse(steps.contains("docs/"))
     }
 
@@ -462,8 +464,8 @@ final class FirmwareSheetTextTests: XCTestCase {
         XCTAssertEqual(text.lines, ["This Mac has nothing to compare PodBox of 13 Nov 2026 with. It looks complete, "
                                     + "but CrateDigger cannot tell whether it is undamaged.",
                                     "If it does not start: hold Menu + Select until the logo shows, then hold Select + "
-                                    + "Play. Connect the iPod and press Switch To… beside the one you have now in "
-                                    + "Preferences > Devices."])
+                                    + "Play. Connect the iPod and press Switch To… beside the one you have now on "
+                                    + "its Firmware page."])
         XCTAssertEqual([text.no, text.yes], ["Keep the One in Use", "Switch All the Same"])
 
         // Nothing is in use on an iPod without a live one.
@@ -471,7 +473,7 @@ final class FirmwareSheetTextTests: XCTestCase {
         XCTAssertEqual(text.title, "Use it without proof?")
         XCTAssertEqual([text.no, text.yes], ["Do Not Use It", "Use It All the Same"])
         XCTAssertEqual(text.lines[1], "If it does not start: hold Menu + Select until the logo shows, then hold Select + "
-                       + "Play. Connect the iPod and choose something else in Preferences > Devices.")
+                       + "Play. Connect the iPod and choose something else on its Firmware page.")
         XCTAssertFalse((text.lines + [text.no]).joined().contains("in use"))
 
         text = FirmwareSheetText.question(.damagedLive(["fonts/a.fnt", "b"]), installs: installs, copies: [], deviceName: "IPOD")

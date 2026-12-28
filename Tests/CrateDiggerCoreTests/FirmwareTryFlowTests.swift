@@ -9,7 +9,7 @@ final class FirmwareTryFlowTests: XCTestCase {
     private let podBoxName = "PodBox of 13 Nov 2026"
     private let unchanged = "The firmware on IPOD has not changed."
     private let isAdded = "RockPod of 1 Aug 2026 is on IPOD now, beside the one in use. To use it, press Switch To… "
-        + "beside it in Preferences > Devices."
+        + "beside it on the Firmware page."
     private let toStart = "To start it as before, eject the iPod, then hold Menu + Select until the logo shows."
 
     private struct NotDone: Error { let stage: FirmwareRunFlow.Stage }
@@ -87,7 +87,7 @@ final class FirmwareTryFlowTests: XCTestCase {
             "RockPod has a music library of its own. Open Database on the iPod and answer Yes to build it. Your files are "
                 + "not touched.",
             "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod "
-                + "and press Switch To… beside PodBox of 13 Nov 2026 in Preferences > Devices.",
+                + "and press Switch To… beside PodBox of 13 Nov 2026 on its Firmware page.",
         ])
         XCTAssertEqual(end.notes, ["Small faults."], "what the first half had to say")
         XCTAssertTrue(end.offersEject)
@@ -123,7 +123,7 @@ final class FirmwareTryFlowTests: XCTestCase {
             return try ending(flow)
         }
         let back = "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod "
-            + "and press Switch To… beside another one in Preferences > Devices."
+            + "and press Switch To… beside another one on its Firmware page."
         var found = try end(hasAnother: true, isUnused: true)
         XCTAssertEqual(found.lines, ["Press Eject, then hold Menu + Select until the logo shows.",
                                      FirmwareFixtures.source("rockpod").musicNote, back])
@@ -152,7 +152,7 @@ final class FirmwareTryFlowTests: XCTestCase {
             var flow = atDiskMode()
             flow.start(.finishSwitch(rockPod))
             flow.end(switched(), on: "IPOD", before: before)
-            XCTAssertTrue(try XCTUnwrap(ending(flow).lines.last).contains("beside the one you used until now in"))
+            XCTAssertTrue(try XCTUnwrap(ending(flow).lines.last).contains("beside the one you used until now on"))
         }
     }
 
@@ -242,7 +242,7 @@ final class FirmwareTryFlowTests: XCTestCase {
             let end = try ending(flow)
             XCTAssertEqual(end.title, "RockPod of 1 Aug 2026 is on IPOD")
             XCTAssertEqual(end.lines, ["It is not in use yet: IPOD still starts PodBox of 13 Nov 2026.",
-                                       "To use it, press Switch To… beside it in Preferences > Devices."])
+                                       "To use it, press Switch To… beside it on the Firmware page."])
             XCTAssertEqual(end.notes, ["No copy yet."])
             XCTAssertFalse(end.offersEject)
         }
@@ -339,8 +339,8 @@ final class FirmwareTryFlowTests: XCTestCase {
     /// Never to remove the only one there is, nor that a copy exists when
     /// nobody knows of one.
     func testADamagedFolderIsSentToItsCopy() {
-        let ifAny = "If this Mac has a copy of it, press Put Back a Copy… in Preferences > Devices."
-        let use = "Press Put Back a Copy… in Preferences > Devices to use that copy instead."
+        let ifAny = "If this Mac has a copy of it, press Put Back a Copy… on the Firmware page."
+        let use = "Press Put Back a Copy… on the Firmware page to use that copy instead."
         for (problem, reason, advice) in [
             (FirmwareFolderProblem.damagedImage, "rockbox.ipod in this folder is damaged, so the iPod could not start it.", ifAny),
             (.differsFromCopy(["a"]), "a is not what CrateDigger copied from this folder to the Mac, so the folder may be damaged.", use),

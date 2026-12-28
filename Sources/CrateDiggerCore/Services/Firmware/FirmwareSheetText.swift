@@ -28,7 +28,7 @@ public enum FirmwareSheetText {
     /// state in which the Mac sees it, and from there with `press`.
     static func wayBack(_ press: String) -> String {
         "If it does not start: hold Menu + Select until the logo shows, then hold Select + Play. Connect the iPod and "
-            + press + " in Preferences > Devices."
+            + press + " on its Firmware page."
     }
 
     /// `chosenCopy`: the one to put back, once the owner has chosen it.
@@ -195,8 +195,8 @@ public enum FirmwareSheetText {
 
     /// How the owner finds out whether the iPod comes back without a firmware
     /// (M16a in `docs/PODBOX_CHECKS.md`). `volume` is where it is mounted now,
-    /// `passKey` the key to press then; nil for the switch in Preferences.
-    public static func checkSteps(volume: URL, deviceName: String, passKey: String? = nil) -> [String] {
+    /// `passKey` the key to press then.
+    public static func checkSteps(volume: URL, deviceName: String, passKey: String) -> [String] {
         // As text: `appendingPathComponent` asks the disk whether the name is a
         // folder, which would wait for an iPod that hangs.
         func quoted(_ name: String) -> String {
@@ -213,9 +213,8 @@ public enum FirmwareSheetText {
             "4. Connect it. It must appear on the Mac. If it does not: hold Menu + Select until the logo shows, then "
                 + "hold Select + Play until it says that it can be disconnected.",
             "5. In Terminal:\nmv \(away) \(live)",
-            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, "
-                + (passKey.map { "press \($0). If it did not appear, do not press it." }
-                    ?? "turn the switch on. If it did not appear, leave the switch off."),
+            "6. Eject and restart it once more. If it appeared in step 4 and all is as before, press \(passKey). "
+                + "If it did not appear, do not press it.",
         ]
     }
 

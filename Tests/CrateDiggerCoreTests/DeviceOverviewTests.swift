@@ -245,7 +245,7 @@ final class DeviceOverviewTests: XCTestCase {
         XCTAssertEqual(card.text, "It is newer than the one on this iPod. Choose where the iPod is first.")
     }
 
-    /// "Mounted root" and "Device" are words of the old tab.
+    /// "Mounted root" and "Device" are nowhere on the pages.
     func testNoCardSpeaksOfAPlaceThatIsNotOnThePages() {
         for situation in [FirmwareSituation.calm, cutOff] {
             var facts = everything(matched: false)

@@ -156,8 +156,6 @@ final class DeviceKeepSummaryTests: XCTestCase {
         XCTAssertEqual(work.tickedInQueue, 2)
         XCTAssertEqual(work.unsent, DeviceKeepUnsent(plan))
         XCTAssertEqual(work.unsent.count, 9)
-        XCTAssertFalse(DeviceKeepText.preview(work, rules: DeviceKeepRules(artists: ["Air"]), deviceName: "IPOD")
-            .contains("Nothing ticked is missing"))
 
         let lines = DeviceKeepText.unsent(work.unsent, deviceName: "IPOD")
         XCTAssertEqual(lines.count, 4)
@@ -195,29 +193,12 @@ final class DeviceKeepSummaryTests: XCTestCase {
         XCTAssertTrue(messages[6].contains("“Jazz”"))
     }
 
-    func testThePreviewSaysWhatIsKnownAndWhyNothingGoes() {
-        let rules = DeviceKeepRules(artists: ["Can"])
-        func preview(_ work: DeviceSyncWork, _ rules: DeviceKeepRules) -> String {
-            DeviceKeepText.preview(work, rules: rules, deviceName: "IPOD")
-        }
+    func testNothingIsCountedAgainstFilesThatAreNotThere() {
         var plan = DeviceKeepPlan()
-        let nothing = summary()
-        let clean = "Nothing ticked is missing, and nothing would be removed."
-        XCTAssertEqual(preview(DeviceSyncWork(plan, nothing, rules: rules), rules), clean)
-        XCTAssertTrue(preview(DeviceSyncWork(), rules).contains("not been compared"), "right after a tick")
-        XCTAssertTrue(preview(DeviceSyncWork(plan, nothing, rules: DeviceKeepRules(artists: ["Neu!"])), rules)
-            .contains("not been compared"), "worked out for other ticks")
-        XCTAssertTrue(preview(DeviceSyncWork(), DeviceKeepRules()).hasPrefix("Nothing is ticked"))
-
-        plan.stops = [.libraryDisconnected]
-        let stopped = preview(DeviceSyncWork(plan, nothing, rules: rules), rules)
-        XCTAssertTrue(stopped.contains(DeviceKeepText.message(.libraryDisconnected, deviceName: "IPOD")))
-
         plan.stops = [.catalogOutOfDate]
-        let stale = DeviceSyncWork(plan, summary(adding: album("Bloom", count: 2)), rules: rules)
-        XCTAssertEqual(stale.toAdd, 0, "counted against files that are not there")
+        let stale = DeviceSyncWork(plan, summary(adding: album("Bloom", count: 2)), rules: DeviceKeepRules(artists: ["Can"]))
+        XCTAssertEqual(stale.toAdd, 0)
         XCTAssertTrue(stale.isUnread && stale.isLive)
-        XCTAssertTrue(preview(stale, rules).contains("SYNC reads it first"))
     }
 
     func testNoRoomForTheQueueAloneSaysNothingOfTicks() {

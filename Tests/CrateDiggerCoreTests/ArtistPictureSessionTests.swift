@@ -51,8 +51,8 @@ final class ArtistPictureSessionTests: XCTestCase {
         XCTAssertEqual(session.mayWrite(inputs(matchedByUUID: false, hasCapability: false), trigger: .userAction).reason,
                        "This device is not PodBox.")
         XCTAssertEqual(session.mayWrite(inputs(matchedByUUID: false, passedM5: false), trigger: .userAction).reason,
-                       "Artist pictures need a device matched by its volume ID. "
-                       + "Open Preferences ▸ Devices. Choose its mounted root again under Device.")
+                       "CrateDigger knows this device only by its name, so it leaves its artist pictures alone. "
+                       + "Open Setup on its pages and choose where it is again.")
         XCTAssertEqual(session.mayWrite(inputs(passedM5: false), trigger: .userAction).reason,
                        "Artist pictures wait until you have tried one on this iPod. The steps are on its Artwork page.")
         let allowed = session.mayWrite(inputs(), trigger: .userAction)

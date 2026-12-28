@@ -79,8 +79,8 @@ public enum DevicePlayImporter {
     public static let notAtMount = "Plays are not imported when a device is plugged in."
     public static let noLog = "Plays come back from a PodBox iPod with library layout \(DeviceFirmware.knownLayout). "
         + "This device is not one, or PodBox has not started on it yet."
-    public static let needsVolumeID = "Importing plays needs a device matched by its volume ID. "
-        + "Open Preferences ▸ Devices. Choose its mounted root again under Device."
+    public static let needsVolumeID = "CrateDigger knows this device only by its name, so it imports no plays from it. "
+        + "Open Setup on its pages and choose where it is again."
     public static let waitsForFirstImport = "Plays were not brought back: import them once by hand first, "
         + "with Import Plays…, so you have seen what is counted."
 

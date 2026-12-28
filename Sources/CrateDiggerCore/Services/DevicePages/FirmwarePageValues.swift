@@ -224,7 +224,6 @@ public struct FirmwarePageValues: Equatable, Sendable {
     }
 
     static func byName(_ facts: FirmwarePageFacts) -> Message {
-        // The words of `FirmwareActions` name a place in Preferences.
         Message(text: "CrateDigger knows this \(facts.noun) only by its name, so it does not change its firmware. Choose "
                     + "where it is again.", lead: .key(chooseRoot(facts)))
     }
