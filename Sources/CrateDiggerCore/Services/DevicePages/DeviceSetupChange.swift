@@ -69,7 +69,7 @@ public enum DeviceSetupChange: Equatable, Sendable {
     }
 
     /// Asked before a place is taken that forgets what was tried or the disk's
-    /// ID. nil when neither is lost.
+    /// ID, or stops clearing Mac leftovers. nil when nothing is lost.
     public static func anotherDisk(for device: ExternalDeviceProfile, volumeUUID: String?) -> Question? {
         var losses: [String] = []
         if device.losesDiskID(ifVolume: volumeUUID) {
@@ -77,6 +77,9 @@ public enum DeviceSetupChange: Equatable, Sendable {
         }
         if device.forgetsTries(ifVolume: volumeUUID) {
             losses.append("What you tried on the last one has to be tried again.")
+        }
+        if device.stopsClearing(ifVolume: volumeUUID) {
+            losses.append("\"Clear Mac leftovers after each Sync\" is switched off until you used Clear Now… on this one.")
         }
         guard !losses.isEmpty else { return nil }
         return Question(title: "Use this disk for \(device.name)?", message: losses.joined(separator: " "), key: "Use This Disk")

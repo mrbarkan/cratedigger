@@ -56,8 +56,8 @@ private struct SetupPageContent: View {
                 .bringsUp(boundFor, in: scroller, isUp: isUp)
             }
         }
-        // Another window or app came to the front.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in fields.commit() }
+        // Another window or app came to the front, and is not to be asked over.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in fields.commit(asks: false) }
         .onDisappear { fields.commit() }
     }
 

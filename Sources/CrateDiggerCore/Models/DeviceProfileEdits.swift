@@ -19,13 +19,33 @@ extension ExternalDeviceProfile {
         return true
     }
 
-    /// Trims slashes and spaces. Blank is the top of the disk. false, and
-    /// nothing changed, for a path with a `..` component.
-    public mutating func setMusicFolder(_ path: String) -> Bool {
-        let components = path.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard !components.contains("..") else { return false }
-        musicDirectorySubpath = Self.normalizedSubpath(path)
-        return true
+    /// The music folder somebody typed, without the slashes and spaces around
+    /// its names. Blank is the top of the disk.
+    public func musicFolder(typed text: String) -> TypedMusicFolder {
+        func refused(_ why: String) -> TypedMusicFolder {
+            let now = musicDirectorySubpath
+            return .refused(why + (now.isEmpty ? " The top of the disk is still used." : " \(now) is still used."))
+        }
+        let typed = text.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "." }
+        guard !typed.contains("..") else {
+            return refused("It has to be on the disk itself, so \"..\" cannot be part of it.")
+        }
+        // Before a name is made to fit, which takes the dot off ".rockbox".
+        if let taken = typed.first(where: DeviceWritePolicy.isDenied(component:)) {
+            return refused("\"\(taken)\" is not for music, so CrateDigger never writes in it.")
+        }
+        let names = typed.map {
+            FATName.component(Self.normalizedSubpath($0), extension: nil).map(ExternalDeviceTransferPlanner.withoutShortNameMarker)
+        }
+        guard !names.contains(nil) else { return refused("The disk cannot hold a folder of that name.") }
+        let folder = names.compactMap { $0 }.joined(separator: "/")
+        // What every song sent there will be asked.
+        guard (try? DeviceWritePolicy(musicSubpath: folder)
+            .checkWrite((folder.isEmpty ? "" : folder + "/") + "Song.mp3", role: .audio)) != nil else {
+            return refused("CrateDigger never writes there.")
+        }
+        return .folder(folder, isRenamed: folder != typed.joined(separator: "/"))
     }
 
     /// To and from a Rockbox iPod the cover choices move with the kind.
@@ -41,9 +61,11 @@ extension ExternalDeviceProfile {
 
     /// Where the device is now. Another disk, or one without an ID, has passed
     /// none of the checks the owner did on the last one, and several of them
-    /// allow writing.
+    /// allow writing. Nor was Clear Now… looked at there, so nothing is cleared
+    /// by itself.
     public mutating func bind(bookmark: Data?, path: String, volumeUUID: String?) {
         if forgetsTries(ifVolume: volumeUUID) { changePodBox { $0.passedChecks = [] } }
+        if stopsClearing(ifVolume: volumeUUID) { changePodBox { $0.appleDoubleCleanup = false } }
         rootBookmark = bookmark
         rootDisplayPath = path
         self.volumeUUID = volumeUUID
@@ -52,14 +74,31 @@ extension ExternalDeviceProfile {
     /// Whether `bind` to this disk would clear `passedChecks`. false when none
     /// were passed.
     public func forgetsTries(ifVolume uuid: String?) -> Bool {
-        !podBoxPreferences.passedChecks.isEmpty && (uuid == nil || uuid != volumeUUID)
+        !podBoxPreferences.passedChecks.isEmpty && isAnotherDisk(uuid)
     }
+
+    /// Whether `bind` to this disk would switch off clearing Mac leftovers after
+    /// each Sync. false when it is off.
+    public func stopsClearing(ifVolume uuid: String?) -> Bool {
+        podBoxPreferences.appleDoubleCleanup && isAnotherDisk(uuid)
+    }
+
+    /// One without an ID may be another.
+    private func isAnotherDisk(_ uuid: String?) -> Bool { uuid == nil || uuid != volumeUUID }
 
     /// Whether `bind` to this disk would leave the device known only by its
     /// name and path, when its disk had an ID.
     public func losesDiskID(ifVolume uuid: String?) -> Bool {
         volumeUUID != nil && uuid == nil
     }
+}
+
+/// A music folder as it was typed, read (`ExternalDeviceProfile.musicFolder(typed:)`).
+public enum TypedMusicFolder: Equatable, Sendable {
+    /// `isRenamed`: the disk cannot hold the name as it was typed.
+    case folder(String, isRenamed: Bool)
+    /// Why it cannot be the music folder.
+    case refused(String)
 }
 
 extension ExternalDeviceTransferSettings {

@@ -123,7 +123,7 @@ struct SetupDeviceBoard: View {
             DeviceSettingRow(title: "Name and picture", note: fields.nameRefusal ?? device.nameNote) {
                 HStack(spacing: 10) {
                     DeviceField(prompt: "Name", text: $fields.name,
-                                saved: .init(restore: fields.restoreName, commit: fields.commit))
+                                saved: .init(restore: fields.restoreName, commit: { fields.commit() }))
                         .frame(width: Self.fieldWidth)
                     pictureKey
                 }
@@ -145,9 +145,9 @@ struct SetupDeviceBoard: View {
             }
             .id(DevicePageSpot.Part.place)
             DeviceRowLine(inset: 14)
-            DeviceSettingRow(title: "Music folder", note: fields.musicFolderRefusal ?? device.musicFolderNote) {
+            DeviceSettingRow(title: "Music folder", note: fields.musicFolderSays ?? device.musicFolderNote) {
                 DeviceField(prompt: "Top of the disk", icon: "folder", text: $fields.musicFolder,
-                            saved: .init(restore: fields.restoreMusicFolder, commit: fields.commit), canChange: device.canChange)
+                            saved: .init(restore: fields.restoreMusicFolder, commit: { fields.commit() }), canChange: device.canChange)
                     .frame(width: Self.fieldWidth)
                     .accessibilityLabel("Music folder")
             }

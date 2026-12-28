@@ -3168,6 +3168,13 @@ final class LibraryViewModel: ObservableObject {
         deviceIndexCache[device.volumeURL.path]?.allTracks.count
     }
 
+    /// The songs of a saved device as last seen, connected or not. nil when
+    /// they were never read. Nothing is read on it.
+    func songsLastSeen(on profile: ExternalDeviceProfile) -> [LoadedTrack]? {
+        mountedDevice(forProfileID: profile.id).flatMap { deviceIndexCache[$0.volumeURL.path]?.allTracks }
+            ?? deviceCatalogs.load(key: catalogKey(for: profile))
+    }
+
     private func adoptDeviceIndex(_ built: LibraryIndex) {
         index = built
         resetBrowserSelection()

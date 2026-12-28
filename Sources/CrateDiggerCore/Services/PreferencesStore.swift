@@ -346,6 +346,7 @@ public final class PreferencesStore {
 
     public func removeExternalDeviceProfile(id: UUID) {
         savedExternalDeviceProfiles = savedExternalDeviceProfiles.filter { $0.id != id }
+        setPodBoxArtCacheMark(nil, profileID: id)
         NotificationCenter.default.post(name: Self.deviceProfilesDidChange, object: nil)
     }
 

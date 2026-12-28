@@ -68,6 +68,35 @@ extension LibraryViewModel {
             refuse: { [self] in showDeviceBusyAlert($0) })
     }
 
+    /// Called once: what the fields of the page need to know and ask.
+    func wireSetupPage() {
+        let fields = devicePages.textFields
+        fields.isSyncing = { [weak self] in self?.isDeviceHeldStill($0) ?? false }
+        fields.question = { [weak self] in self?.musicFolderQuestion($0, to: $1) }
+        fields.ask = { [weak self] question, answer in
+            // Another one is open and is not to be lost.
+            guard let self, appAlert == nil else { return false }
+            appAlert = .actionable(title: question.title, message: question.message, actionTitle: question.key, action: answer)
+            return true
+        }
+    }
+
+    /// By what CrateDigger has noted: nothing is read on the device.
+    private func musicFolderQuestion(_ profile: ExternalDeviceProfile, to folder: String) -> DeviceSetupChange.Question? {
+        var changed = profile
+        changed.musicDirectorySubpath = folder
+        // Where the disk is, or was when it was last seen.
+        let disk = mountedDevice(forProfileID: profile.id)?.volumeURL
+            ?? profile.rootDisplayPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let known = songsLastSeen(on: profile)
+        let paths = disk.flatMap { disk in known?.compactMap { DeviceMusicListing.relativePath(of: $0.track.fileURL, under: disk) } }
+        // It was seen somewhere else then, so its paths tell nothing.
+        let isElsewhere = paths?.isEmpty == true && known?.isEmpty == false
+        let sent = DeviceWriteJournal.shared(profileID: profile.id).ownedAudioRecords(volumeUUID: profile.volumeUUID)
+        return KnownDeviceMusic(songs: isElsewhere ? nil : paths, wasRead: known != nil, sent: sent.map(\.relativePath))
+            .question(from: musicSubpath(for: profile), to: musicSubpath(for: changed), deviceName: profile.name)
+    }
+
     /// A Sync of it runs, its questions included, or firmware work has it. Its
     /// kind, place and music folder stay as they are until then.
     func isDeviceHeldStill(_ profileID: UUID) -> Bool {

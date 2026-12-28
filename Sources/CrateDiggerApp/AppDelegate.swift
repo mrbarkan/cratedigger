@@ -118,7 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) {
         // A name or folder still being typed counts, as when its field is left.
-        mainWindowController?.model.devicePages.textFields.commit()
+        // A folder that has to be asked about does not: nobody can answer now.
+        mainWindowController?.model.devicePages.textFields.commit(asks: false)
         // The one snapshot whose position has to be exact.
         mainWindowController?.model.savePlaybackSnapshot()
         mainWindowController?.model.clearWidgetFeed()

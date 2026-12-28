@@ -1,4 +1,4 @@
-import CrateDiggerCore
+@testable import CrateDiggerCore
 import XCTest
 @testable import CrateDiggerApp
 
@@ -8,6 +8,8 @@ final class DeviceTextFieldsTests: XCTestCase {
     private var prefs: PreferencesStore!
     private var iPod: ExternalDeviceProfile!
     private var player: ExternalDeviceProfile!
+    private var asked: [(question: DeviceSetupChange.Question, yes: @MainActor () -> Void)] = []
+    private var isSyncing = false
 
     override func setUp() async throws {
         let suite = "DeviceTextFields.\(UUID().uuidString)"
@@ -30,6 +32,18 @@ final class DeviceTextFieldsTests: XCTestCase {
         return fields
     }
 
+    /// Every other folder has to be asked about.
+    private func askingFields(_ profile: ExternalDeviceProfile, canShow: Bool = true) -> DeviceTextFields {
+        let fields = fields(profile)
+        fields.isSyncing = { [self] _ in isSyncing }
+        fields.question = { .init(title: $0.name, message: $1, key: "Change Folder") }
+        fields.ask = { [self] question, yes in
+            if canShow { asked.append((question, yes)) }
+            return canShow
+        }
+        return fields
+    }
+
     func testTextCountsOnceItIsTaken() {
         let fields = fields(iPod)
         XCTAssertEqual(fields.name, "IPOD")
@@ -44,13 +58,17 @@ final class DeviceTextFieldsTests: XCTestCase {
         XCTAssertEqual(fields.musicFolder, "Songs")
     }
 
-    func testARefusedTextGoesBack() {
+    func testARefusedFolderStaysToBeCorrected() {
         let fields = fields(iPod)
         fields.name = "  "
-        fields.musicFolder = "../Other"
-        fields.commit()
+        fields.musicFolder = ".rockbox"
+        XCTAssertFalse(fields.commit())
         XCTAssertEqual(fields.name, "IPOD")
-        XCTAssertEqual(fields.musicFolder, "Music")
+        XCTAssertEqual(fields.musicFolder, ".rockbox")
+        XCTAssertNotNil(fields.musicFolderSays)
+        // Shown again, as after every step of a job.
+        fields.show(iPod)
+        XCTAssertEqual(fields.musicFolder, ".rockbox")
         XCTAssertEqual(saved(iPod), iPod)
     }
 
@@ -109,7 +127,7 @@ final class DeviceTextFieldsTests: XCTestCase {
         fields.musicFolder = "Son"
         let changed = try XCTUnwrap(prefs.changeExternalDeviceProfile(iPod.id) {
             _ = $0.rename("Kitchen")
-            _ = $0.setMusicFolder("Media")
+            $0.musicDirectorySubpath = "Media"
         })
         fields.show(changed)
         XCTAssertEqual(fields.name, "Kitchen")
@@ -137,14 +155,14 @@ final class DeviceTextFieldsTests: XCTestCase {
         fields.musicFolder = "../Other"
         fields.commit()
         XCTAssertNotNil(fields.nameRefusal)
-        XCTAssertNotNil(fields.musicFolderRefusal)
+        XCTAssertNotNil(fields.musicFolderSays)
         fields.commit()
         XCTAssertNotNil(fields.nameRefusal, "leaving the field takes it a second time")
         fields.name = "K"
         XCTAssertNil(fields.nameRefusal)
-        XCTAssertNotNil(fields.musicFolderRefusal)
+        XCTAssertNotNil(fields.musicFolderSays)
         fields.restoreMusicFolder()
-        XCTAssertNil(fields.musicFolderRefusal)
+        XCTAssertNil(fields.musicFolderSays)
         XCTAssertEqual(fields.name, "K", "Escape in one field leaves the other")
     }
 
@@ -152,8 +170,101 @@ final class DeviceTextFieldsTests: XCTestCase {
         let fields = fields(iPod, isSyncing: true)
         fields.musicFolder = "Songs"
         fields.commit()
-        XCTAssertNotNil(fields.musicFolderRefusal)
+        XCTAssertNotNil(fields.musicFolderSays)
         XCTAssertNil(fields.nameRefusal)
+    }
+
+    func testANameTheDiskCannotHoldSaysWhatItIsNow() {
+        let fields = fields(iPod)
+        fields.musicFolder = "What?"
+        fields.commit()
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "What")
+        XCTAssertEqual(fields.musicFolder, "What")
+        XCTAssertTrue(fields.musicFolderSays?.contains("What") == true)
+        fields.musicFolder = "What n"
+        XCTAssertNil(fields.musicFolderSays)
+    }
+
+    // MARK: Asking about the music folder
+
+    func testTheFolderIsSavedWithTheAnswer() {
+        let fields = askingFields(iPod)
+        fields.name = "Kitchen"
+        fields.musicFolder = "Songs"
+        XCTAssertTrue(fields.commit())
+        XCTAssertEqual(saved(iPod)?.name, "Kitchen")
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Music")
+        XCTAssertEqual(fields.musicFolder, "Music", "no answer is a no")
+        XCTAssertEqual(asked.map(\.question.message), ["Songs"])
+        XCTAssertFalse(fields.commit(), "leaving the field after Return")
+        XCTAssertEqual(asked.count, 1)
+        asked[0].yes()
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Songs")
+        XCTAssertEqual(fields.musicFolder, "Songs")
+        XCTAssertFalse(fields.commit())
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    func testTheSameFolderIsNotAskedAbout() {
+        let fields = askingFields(iPod)
+        fields.musicFolder = " /Music/ "
+        fields.commit()
+        XCTAssertEqual(asked.count, 0)
+        XCTAssertEqual(fields.musicFolder, "Music")
+    }
+
+    /// The window went to the back, or the app quits.
+    func testWhereNothingCanBeAskedTheOldFolderStays() {
+        let fields = askingFields(iPod)
+        fields.name = "Kitchen"
+        fields.musicFolder = "Songs"
+        XCTAssertFalse(fields.commit(asks: false))
+        XCTAssertEqual(asked.count, 0)
+        XCTAssertEqual(saved(iPod)?.name, "Kitchen")
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Music")
+        XCTAssertEqual(fields.musicFolder, "Songs", "and is asked about when the field is left")
+        fields.commit()
+        XCTAssertEqual(asked.count, 1)
+
+        let hidden = askingFields(player, canShow: false)
+        hidden.musicFolder = "Songs"
+        XCTAssertFalse(hidden.commit())
+        XCTAssertEqual(saved(player)?.musicDirectorySubpath, "")
+        XCTAssertEqual(hidden.musicFolder, "Songs")
+    }
+
+    func testAnotherDeviceChosenAsksAboutTheOneItWasTypedFor() {
+        let fields = askingFields(iPod)
+        fields.musicFolder = "Songs"
+        fields.show(player)
+        XCTAssertEqual(asked.map(\.question.title), ["IPOD"])
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Music")
+        asked[0].yes()
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Songs")
+        XCTAssertEqual(saved(player), player)
+        XCTAssertEqual(fields.musicFolder, "")
+    }
+
+    func testAnAnswerDuringASyncChangesNothingAndSaysSo() {
+        let fields = askingFields(iPod)
+        fields.musicFolder = "Songs"
+        fields.commit()
+        isSyncing = true
+        asked[0].yes()
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Music")
+        XCTAssertNotNil(fields.musicFolderSays)
+    }
+
+    func testAnAnswerThatCameTooLateChangesNothing() {
+        let fields = askingFields(iPod)
+        fields.musicFolder = "Songs"
+        fields.commit()
+        prefs.changeExternalDeviceProfile(iPod.id) { $0.musicDirectorySubpath = "Media" }
+        asked[0].yes()
+        XCTAssertEqual(saved(iPod)?.musicDirectorySubpath, "Media")
+        prefs.removeExternalDeviceProfile(id: iPod.id)
+        asked[0].yes()
+        XCTAssertEqual(prefs.savedExternalDeviceProfiles, [player])
     }
 
     func testAReasonIsNotShownForAnotherDevice() {

@@ -104,7 +104,7 @@ extension LibraryViewModel {
     func wireDevicePages() {
         devicePages.press = { [weak self] in self?.press($0) }
         devicePages.releases = prefs.firmwareGuideReleases
-        devicePages.textFields.isSyncing = { [weak self] in self?.isDeviceHeldStill($0) ?? false }
+        wireSetupPage()
         wireMusicPage()
         let known = [
             $mountedDevices.map { _ in }.eraseToAnyPublisher(),
@@ -314,8 +314,9 @@ extension LibraryViewModel {
     private func press(_ key: DevicePagePress) {
         guard let profileID = devicePages.overview?.profile.id else { return }
         // A key does not take the focus from a field, and a Sync goes by the
-        // music folder that is on screen.
-        devicePages.textFields.commit()
+        // music folder that is on screen. While that is being asked about, the
+        // key waits to be pressed again.
+        if devicePages.textFields.commit(), !key.comesByItself { return }
         let device = mountedDevice(forProfileID: profileID)
         switch key {
         case .lookForFirmware: checkFirmware(profileID: profileID)

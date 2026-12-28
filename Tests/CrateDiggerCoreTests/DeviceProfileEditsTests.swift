@@ -65,6 +65,20 @@ final class DeviceProfileEditsTests: XCTestCase {
         XCTAssertEqual(posts { prefs.changeExternalDeviceProfile(iPod.id) { _ = $0.rename("Kitchen") } }, 1)
     }
 
+    /// Its reminder to rebuild the covers goes with it.
+    func testARemovedDeviceLeavesNoPreferenceOfItsOwn() {
+        let defaults = makeScratchDefaults(), prefs = PreferencesStore(defaults: defaults)
+        let one = ExternalDeviceProfile.rockboxIPod(name: "One"), two = ExternalDeviceProfile.rockboxIPod(name: "Two")
+        prefs.savedExternalDeviceProfiles = [one, two]
+        let mark = PodBoxNextSteps.ArtCacheMark(wroteAt: Date(timeIntervalSince1970: 5), stampAtWrite: nil, recordedStamp: true)
+        prefs.setPodBoxArtCacheMark(mark, profileID: one.id)
+        prefs.setPodBoxArtCacheMark(mark, profileID: two.id)
+        defaults.set(Date(), forKey: PreferencesStore.podBoxLastArtWriteKey(one.id))
+        prefs.removeExternalDeviceProfile(id: one.id)
+        XCTAssertEqual(defaults.dictionaryRepresentation().keys.filter { $0.contains(one.id.uuidString) }, [])
+        XCTAssertEqual(prefs.podBoxArtCacheMark(profileID: two.id), mark)
+    }
+
     func testChangingKeepsProfilesThisBuildCannotRead() throws {
         let defaults = makeScratchDefaults()
         let prefs = PreferencesStore(defaults: defaults)
@@ -106,23 +120,51 @@ final class DeviceProfileEditsTests: XCTestCase {
     }
 
     func testABlankMusicFolderIsTheTopOfTheDisk() {
-        var iPod = ExternalDeviceProfile(name: "IPOD")
-        XCTAssertTrue(iPod.setMusicFolder(" /Media/ Songs / "))
-        XCTAssertEqual(iPod.musicDirectorySubpath, "Media/Songs")
-        for blank in ["", "  ", "/", " / "] {
-            iPod.musicDirectorySubpath = "Music"
-            XCTAssertTrue(iPod.setMusicFolder(blank))
-            XCTAssertEqual(iPod.musicDirectorySubpath, "")
+        let iPod = ExternalDeviceProfile(name: "IPOD")
+        XCTAssertEqual(iPod.musicFolder(typed: " /Media/ Songs / "), .folder("Media/Songs", isRenamed: false))
+        for blank in ["", "  ", "/", " / ", "."] {
+            XCTAssertEqual(iPod.musicFolder(typed: blank), .folder("", isRenamed: false), blank)
         }
     }
 
     func testDotDotIsNotTaken() {
         var iPod = ExternalDeviceProfile(name: "IPOD")
         for path in ["..", "../Other", "Music/../..", "Music/ .. "] {
-            XCTAssertFalse(iPod.setMusicFolder(path), path)
-            XCTAssertEqual(iPod.musicDirectorySubpath, "Music")
+            XCTAssertEqual(iPod.musicFolder(typed: path), .refused(
+                "It has to be on the disk itself, so \"..\" cannot be part of it. Music is still used."), path)
         }
-        XCTAssertTrue(iPod.setMusicFolder("B..Sides"))
+        iPod.musicDirectorySubpath = ""
+        XCTAssertEqual(iPod.musicFolder(typed: ".."), .refused(
+            "It has to be on the disk itself, so \"..\" cannot be part of it. The top of the disk is still used."))
+        XCTAssertEqual(iPod.musicFolder(typed: "B..Sides"), .folder("B..Sides", isRenamed: false))
+    }
+
+    /// The write policy would refuse every song sent there.
+    func testAFolderCrateDiggerNeverWritesToIsNotTaken() {
+        let iPod = ExternalDeviceProfile(name: "IPOD")
+        for folder in [".rockbox", "ROCKBOX/.Rockbox", ".rockbox_backup", ".rockbox.old", "iPod_Control", "ipod_control/Music",
+                       ".Trashes", ".fseventsd", "iPod_Control."] {
+            guard case .refused(let why) = iPod.musicFolder(typed: folder) else {
+                XCTFail("\(folder) was taken")
+                continue
+            }
+            XCTAssertTrue(why.contains("CrateDigger never writes"), why)
+            XCTAssertTrue(why.hasSuffix("Music is still used."), why)
+        }
+    }
+
+    /// Else each song would be refused on the way, or land beside the folder shown.
+    func testANameTheDiskCannotHoldBecomesOneItCan() {
+        let iPod = ExternalDeviceProfile(name: "IPOD")
+        for (typed, folder) in ["What?": "What", "R.E.M.": "R.E.M", "Music~1": "Music-1", "A:B/C": "A-B/C", "AUX": "AUX_",
+                                ".hidden": "hidden", "A  B": "A B"] {
+            XCTAssertEqual(iPod.musicFolder(typed: typed), .folder(folder, isRenamed: true), typed)
+            XCTAssertNoThrow(try DeviceWritePolicy(musicSubpath: folder).checkWrite(folder + "/One.mp3", role: .audio), folder)
+            XCTAssertEqual(iPod.musicFolder(typed: folder), .folder(folder, isRenamed: false), "it stays that name")
+        }
+        guard case .refused = iPod.musicFolder(typed: "Music/???") else { return XCTFail("there is nothing left of it") }
+        // As it is written on another keyboard, it is the same name.
+        XCTAssertEqual(iPod.musicFolder(typed: "Mu\u{308}sik"), .folder("M\u{FC}sik", isRenamed: false))
     }
 
     func testAKindMovesTheCoverChoicesAndSaysSoFirst() {
@@ -142,12 +184,14 @@ final class DeviceProfileEditsTests: XCTestCase {
             var preferences = PodBoxPreferences()
             preferences.passedChecks = ["M5", "M16a"]
             preferences.importsPlaysOnSync = true
+            preferences.appleDoubleCleanup = true
             return ExternalDeviceProfile(name: "IPOD", kind: .rockboxIPod, volumeUUID: "1111", podBox: preferences)
         }
         var same = passed()
         XCTAssertFalse(same.forgetsTries(ifVolume: "1111"))
         same.bind(bookmark: Data([1]), path: "/Volumes/IPOD 1", volumeUUID: "1111")
         XCTAssertEqual(same.podBoxPreferences.passedChecks, ["M5", "M16a"])
+        XCTAssertTrue(same.podBoxPreferences.appleDoubleCleanup)
         XCTAssertEqual(same.rootDisplayPath, "/Volumes/IPOD 1")
         XCTAssertEqual(same.rootBookmark, Data([1]))
 
@@ -157,6 +201,7 @@ final class DeviceProfileEditsTests: XCTestCase {
             profile.bind(bookmark: nil, path: "/Volumes/IPOD", volumeUUID: other)
             XCTAssertEqual(profile.volumeUUID, other)
             XCTAssertEqual(profile.podBoxPreferences.passedChecks, [])
+            XCTAssertFalse(profile.podBoxPreferences.appleDoubleCleanup, "nobody looked at what is cleared there")
             XCTAssertTrue(profile.podBoxPreferences.importsPlaysOnSync, "only what was tried is forgotten")
         }
 

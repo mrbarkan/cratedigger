@@ -107,6 +107,83 @@ final class DeviceSetupChangeTests: XCTestCase {
                        + "What you tried on the last one has to be tried again.")
     }
 
+    /// Nobody looked at what is cleared on the new disk.
+    func testAnotherDiskStopsClearingAndSaysSo() {
+        var device = iPod
+        device.changePodBox { $0.appleDoubleCleanup = true }
+        let stops = "\"Clear Mac leftovers after each Sync\" is switched off until you used Clear Now… on this one."
+        XCTAssertNil(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "1111"))
+        XCTAssertEqual(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "2222")?.message, stops)
+        device.changePodBox { $0.passedChecks = ["M5"] }
+        XCTAssertEqual(DeviceSetupChange.anotherDisk(for: device, volumeUUID: "2222")?.message,
+                       "What you tried on the last one has to be tried again. " + stops)
+    }
+
+    // MARK: Where it is
+
+    func testOnlyADiskCanBeWhereItIs() {
+        func refusal(_ path: String, disk: String?, ofThisMac: Bool = false, for device: ExternalDeviceProfile) -> String? {
+            ChosenDevicePlace(path: path, diskPath: disk, isOfThisMac: ofThisMac).refusal(for: device)
+        }
+        var device = iPod
+        XCTAssertNil(refusal("/Volumes/IPOD", disk: "/Volumes/IPOD", for: device))
+        XCTAssertEqual(refusal("/Volumes/IPOD/Music", disk: "/Volumes/IPOD", for: device), "Choose the disk itself, not a folder on it.")
+        let mac = "This is on the disk of this Mac. Choose the disk of IPOD."
+        XCTAssertEqual(refusal("/Users/me/Music", disk: "/System/Volumes/Data", ofThisMac: true, for: device), mac)
+        XCTAssertEqual(refusal("/", disk: "/", ofThisMac: true, for: device), mac)
+        XCTAssertEqual(refusal("/Volumes/GONE", disk: nil, for: device), mac)
+        // Saved when a folder could be chosen, it goes on.
+        device.rootDisplayPath = "/Volumes/CARD/Player"
+        XCTAssertNil(refusal("/Volumes/CARD/Player", disk: "/Volumes/CARD", for: device))
+        XCTAssertNotNil(refusal("/Volumes/CARD/Other", disk: "/Volumes/CARD", for: device))
+        XCTAssertNil(refusal("/Volumes/CARD", disk: "/Volumes/CARD", for: device))
+    }
+
+    func testTheDiskOfThisMacIsKnown() {
+        for path in ["/", NSHomeDirectory(), "/Users", "/Applications"] {
+            XCTAssertTrue(ChosenDevicePlace(URL(fileURLWithPath: path)).isOfThisMac, path)
+        }
+    }
+
+    // MARK: Another music folder
+
+    private func asked(_ songs: [String]?, wasRead: Bool = true, sent: [String] = [], from old: String = "Music",
+                       to new: String) -> String? {
+        KnownDeviceMusic(songs: songs, wasRead: wasRead, sent: sent).question(from: old, to: new, deviceName: "IPOD")?.message
+    }
+
+    func testAMusicFolderThatLeavesSongsBehindAsks() {
+        let songs = ["Music/Air/One.mp3", "music/Air/Two.mp3", "Podcasts/Three.mp3"]
+        XCTAssertEqual(KnownDeviceMusic(songs: songs, wasRead: true, sent: []).question(from: "Music", to: "Songs", deviceName: "IPOD"), .init(
+            title: "Change the music folder of IPOD?",
+            message: "Sync looks only in the new folder. The 2 songs in Music stay where they are, "
+                + "and what you ticked is copied again, unless the new folder has it.", key: "Change Folder"))
+        XCTAssertTrue(asked([songs[0]], to: "Songs")?.contains("The song in Music stays where it is, and") == true)
+        XCTAssertTrue(asked((1...3_862).map { "Music/\($0).mp3" }, to: "Songs")?.contains("The 3,862 songs in Music stay") == true)
+        // From the top of the disk only what lies elsewhere.
+        XCTAssertTrue(asked(songs, from: "", to: "Podcasts")?.contains("The 2 songs outside it stay where they are") == true)
+        // A folder in it that starts the same is another one.
+        XCTAssertNotNil(asked(["Music/Air/One.mp3"], to: "Mus"))
+    }
+
+    func testAMusicFolderThatLosesNothingIsNotAskedAbout() {
+        let songs = ["Music/Air/One.mp3", "Podcasts/Three.mp3"]
+        XCTAssertNil(asked(songs, sent: ["music/air/one.mp3"], to: ""), "the whole disk holds them too")
+        XCTAssertNil(asked(songs, to: "MUSIC"), "the disk does not tell them apart")
+        XCTAssertNil(asked(songs, from: "Songs", to: "Music"), "nothing is in the old one")
+        XCTAssertNil(asked([], to: "Songs"))
+        XCTAssertNil(asked(nil, wasRead: false, to: "Songs"), "nothing was ever sent or read")
+        XCTAssertNil(asked(nil, from: "Music/Air", to: "Music"))
+    }
+
+    /// Not counted, as it is not known what is there now.
+    func testAMusicFolderWithoutACountStillAsks() {
+        for message in [asked(nil, to: "Songs"), asked(nil, wasRead: false, sent: ["music/air/one.mp3"], to: "Songs"),
+                        asked([], sent: ["music/air/one.mp3"], to: "Songs")] {
+            XCTAssertTrue(message?.contains("The songs in Music stay where they are") == true, message ?? "nothing is asked")
+        }
+    }
+
     // MARK: Convert Again
 
     private func entry(_ name: String, converted: Bool) -> DeviceSyncQueueEntry {

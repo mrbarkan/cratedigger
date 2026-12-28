@@ -90,6 +90,14 @@ enum DevicePagePress: Equatable {
     case readArtists
     /// Only an address from Core's catalogue or its guide.
     case openAddress(URL)
+
+    /// Sent by a page that came on screen, not by a key.
+    var comesByItself: Bool {
+        switch self {
+        case .lookUpReleases, .countFirmwareSizes, .readArtists: return true
+        default: return false
+        }
+    }
 }
 
 /// A row of the iPod Settings page of a saved device.

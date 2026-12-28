@@ -446,6 +446,7 @@ extension LibraryViewModel {
         // The panel was open for as long as the owner wanted.
         guard let now = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profile.id }) else { return nil }
         profile = now
+        guard !refuseNoDisk(chosen, for: profile) else { return nil }
         let uuid = DeviceFileExecutor.systemVolumeUUID(chosen)
         // Another disk than the device's own is not its new place: nothing is
         // saved, and the caller says so and writes nothing.
@@ -467,6 +468,7 @@ extension LibraryViewModel {
             guard let chosen = await promptForMountedDeviceRoot(profileName: asked.name, presentingFrom: host),
                   let profile = prefs.savedExternalDeviceProfiles.first(where: { $0.id == profileID }) else { return }
             guard !isDeviceHeldStill(profileID) else { return showDeviceBusyAlert("Choose where it is") }
+            guard !refuseNoDisk(chosen, for: profile) else { return }
             guard let bookmark = try? PreferencesStore.makeBookmark(for: chosen) else {
                 appAlert = .error(title: "CrateDigger cannot keep that folder",
                                   message: "Nothing was changed. Check that \(profile.name) is still connected and choose it again.")
@@ -479,6 +481,14 @@ extension LibraryViewModel {
                 return false
             }
         }
+    }
+
+    /// true, once the owner was told, for a folder on a disk or this Mac's own.
+    @MainActor
+    private func refuseNoDisk(_ chosen: URL, for profile: ExternalDeviceProfile) -> Bool {
+        guard let refusal = ChosenDevicePlace(chosen).refusal(for: profile) else { return false }
+        appAlert = .error(title: "Nothing was changed", message: refusal)
+        return true
     }
 
     /// Asks first when the new place loses something. nil when the owner says
