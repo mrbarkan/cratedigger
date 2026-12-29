@@ -447,18 +447,21 @@ private struct EditArtistPhotoTile: View {
 
     var body: some View {
         Button { model.setDefaultArtistPhoto(name, hash: photo.hash) } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.well)
-                if let image {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Image(systemName: "person.crop.square")
-                        .font(.system(size: 26, weight: .light))
-                        .foregroundStyle(theme.ink4)
+            // The well sets a square size and the photo fills it as an
+            // overlay, so a tall or wide photo cannot stretch the tile.
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.well)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let image {
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(systemName: "person.crop.square")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(theme.ink4)
+                    }
                 }
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .stroke(isDefault ? theme.orange : theme.hair.opacity(0.6), lineWidth: isDefault ? 2 : 1)

@@ -725,27 +725,34 @@ private struct ArtistPictureCell: View {
         }
     }
 
+    /// Always a square: the well sets the size and the picture fills it as an
+    /// overlay, so a tall or wide picture (one already on the iPod, which
+    /// CrateDigger did not cut) can neither stretch the tile nor spill over
+    /// its neighbour.
     private var picture: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(theme.well)
-            if let image = sheet.thumbnails[row.id], row.state == .ready || row.state == .onDevice {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: row.state == .unnameable ? "questionmark.square.dashed" : "person.crop.square")
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(theme.ink4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(theme.well)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let image = sheet.thumbnails[row.id], row.state == .ready || row.state == .onDevice {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: row.state == .unnameable ? "questionmark.square.dashed" : "person.crop.square")
+                        .font(.system(size: 34, weight: .light))
+                        .foregroundStyle(theme.ink4)
+                }
             }
-            badge
-                .padding(6)
-        }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .accessibilityLabel("\(row.name), \(row.badge.lowercased())")
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                badge
+                    .padding(6)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(row.name), \(row.badge.lowercased())")
     }
 
     private var badge: some View {
