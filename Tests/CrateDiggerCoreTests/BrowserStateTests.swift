@@ -352,6 +352,28 @@ final class BrowserStateTests: XCTestCase {
         XCTAssertEqual(state.selectedAlbumID, "member")
     }
 
+    /// Clicking a box set row leaves it as the picked set, which outranks the
+    /// anchor: clicking a volume under it has to replace that set, or the Track
+    /// column goes on listing the whole box.
+    func testClickingAVersionAfterItsReleaseListsOnlyThatVersion() {
+        let one = album("one", tracks: [track("m1")])
+        let two = album("two", tracks: [track("m2")])
+        let release = Album(id: "group::r", artistID: "ar1", artistName: "ar1", title: "R", year: nil,
+                            artworkHash: nil, tracks: one.tracks + two.tracks, versions: [one, two],
+                            groupKind: .boxSet)
+        let index = LibraryIndex(artists: [Artist(id: "ar1", name: "ar1", albums: [release])],
+                                 allTracks: release.tracks, albumCount: 1, totalSizeBytes: 0)
+        var state = BrowserState()
+        state.selectAlbum(release, command: false, shift: false, ordered: [release], flat: false)
+        state.selectVersion(two)
+
+        let columns = BrowserCascade.columns(view: state.view, in: index, selection: state.selection,
+                                             sorts: state.sorts, context: FacetContext(index: index))
+
+        XCTAssertEqual(columns.last?.ids, two.tracks.map { $0.track.id.uuidString })
+        XCTAssertFalse(state.isAlbumSelected(release.id))
+    }
+
     func testReanchorOnAnEmptyIndexClearsEveryAnchor() {
         var state = BrowserState()
         state.selectedArtistID = "ar1"

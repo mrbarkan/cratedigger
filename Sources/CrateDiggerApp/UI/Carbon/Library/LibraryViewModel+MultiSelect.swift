@@ -26,6 +26,12 @@ extension LibraryViewModel {
         browser.selectAlbum(album, command: command, shift: shift, ordered: ordered, flat: flat)
     }
 
+    /// A click on one pressing or volume under an expanded release.
+    func selectVersion(_ version: Album) {
+        updateArtistPage(resolving: false) { $0.selectionChanged() }
+        browser.selectVersion(version)
+    }
+
     /// Delegates to `BrowserState.selectTrack` — the rules live there. The
     /// inspector's album follows by derivation (`selectedAlbum` reads the
     /// anchored track when the view has no Album column), so nothing here

@@ -2220,7 +2220,7 @@ final class LibraryViewModel: ObservableObject {
         if let column = browser.column(of: .track), case .tracks(let tracks)? = browserColumns[safe: column] {
             return tracks
         }
-        return LibraryIndex.sortedTracks(leafTracks, by: trackSortField, ascending: trackSortAscending)
+        return LibraryIndex.sortedTracks(leafTracks, by: trackSortField, ascending: trackSortAscending, context: facetContext)
     }
 
     /// Every album across all artists, sorted by the album-sort preference.
@@ -2252,7 +2252,8 @@ final class LibraryViewModel: ObservableObject {
         visibleArtists = LibraryIndex.sortedArtists(browsedIndex.artists, by: artistSortField, ascending: artistSortAscending)
         allAlbumsSorted = LibraryIndex.sortedAlbums(browsedIndex.allAlbums, by: albumSortField, ascending: albumSortAscending)
         gallerySections = GallerySection.sections(of: allAlbumsSorted, by: albumSortField)
-        flatTracksSorted = LibraryIndex.sortedTracks(browsedIndex.allTracks, by: trackSortField, ascending: trackSortAscending)
+        flatTracksSorted = LibraryIndex.sortedTracks(browsedIndex.allTracks, by: trackSortField, ascending: trackSortAscending,
+                                                     context: facetContext)
         recomputeBrowsedPlaylistTracks()
         // Rows may have come or gone under the selection, so this pass prunes.
         settleBrowserColumns(from: 0, pruningSet: true)

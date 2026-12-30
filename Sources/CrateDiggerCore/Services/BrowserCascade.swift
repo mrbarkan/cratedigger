@@ -267,7 +267,8 @@ public enum BrowserCascade {
             let albums = index.allAlbums.filter { present.contains($0.id) }
             return .albums(LibraryIndex.sortedAlbums(albums, by: sorts.album.field, ascending: sorts.album.ascending))
         case .track:
-            return .tracks(LibraryIndex.sortedTracks(population, by: sorts.track.field, ascending: sorts.track.ascending))
+            return .tracks(LibraryIndex.sortedTracks(population, by: sorts.track.field, ascending: sorts.track.ascending,
+                                                     context: context))
         default:
             return .values(values(of: facet, population: population, sort: sorts.value, context: context))
         }

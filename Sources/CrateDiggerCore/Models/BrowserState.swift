@@ -220,6 +220,14 @@ public struct BrowserState: Sendable, Equatable {
         }
     }
 
+    /// Click on one pressing or volume under an expanded release. It replaces
+    /// the picked set like any plain click: the release row's own click left the
+    /// release in it, and a set outranks the anchor.
+    public mutating func selectVersion(_ version: Album) {
+        guard let column = column(of: .album) else { return }
+        select(column: column, id: version.id, command: false, shift: false, ordered: [])
+    }
+
     /// Track-column click.
     public mutating func selectTrack(_ loaded: LoadedTrack, command: Bool, shift: Bool, ordered: [LoadedTrack]) {
         guard let column = column(of: .track) else { return }

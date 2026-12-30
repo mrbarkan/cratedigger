@@ -466,7 +466,7 @@ private struct AlbumPane: View {
             edition: version.editionLabel,
             mediaFormat: version.mediaFormat,
             selected: model.selectedAlbumID == version.id,
-            onSelect: { model.focusedColumn = column; model.selectedAlbumID = version.id }
+            onSelect: { model.focusedColumn = column; model.selectVersion(version) }
         )
         .lazyContextMenu { BrowserContextMenu.version(version, release: release, model: model) }
     }
@@ -531,8 +531,8 @@ private struct TrackPane: View {
         ) {
             ForEach(Array(trackEntries.enumerated()), id: \.element.id) { row, entry in
                 switch entry {
-                case let .discHeader(disc, count):
-                    DiscHeaderRow(disc: disc, count: count)
+                case let .sectionHeader(section, count):
+                    SectionHeaderRow(title: section.title, count: count)
                         .browserStripe(row, theme)
                 case let .track(loaded):
                     // The flat list is a table you scan across the whole library,
@@ -601,24 +601,25 @@ private struct TrackPane: View {
         }
     }
 
-    /// Track rows, with "DISC n" separators interleaved when the album spans
-    /// multiple discs, and Record Divider sub-tracks listed under a divided file.
+    /// Track rows, with a separator over each disc of a multi-disc album or each
+    /// volume of a box set, and Record Divider sub-tracks listed under a divided file.
     private var trackEntries: [TrackListEntry] {
         let tracks = sourceTracks
-        let multiDisc = followsAlbumColumn && model.selectedAlbum?.isMultiDisc == true && model.trackSortField == .trackNumber
-        let counts = multiDisc
-            ? Dictionary(grouping: tracks, by: { $0.track.discNumber ?? 1 }).mapValues(\.count)
+        let sections = followsAlbumColumn && model.trackSortField == .trackNumber
+            ? (model.selectedAlbum?.trackSections() ?? [:])
             : [:]
+        // With several albums picked, some tracks are not the anchored album's
+        // and the runs interleave: no separators then, or one would repeat.
+        let listed = tracks.compactMap { sections[$0.track.id] }
+        let showsSections = !tracks.isEmpty && listed.count == tracks.count
+        let counts = showsSections ? Dictionary(grouping: listed, by: { $0 }).mapValues(\.count) : [:]
 
         var entries: [TrackListEntry] = []
-        var lastDisc: Int?
+        var lastSection: TrackSection?
         for loaded in tracks {
-            if multiDisc {
-                let disc = loaded.track.discNumber ?? 1
-                if disc != lastDisc {
-                    entries.append(.discHeader(disc: disc, count: counts[disc] ?? 0))
-                    lastDisc = disc
-                }
+            if showsSections, let section = sections[loaded.track.id], section != lastSection {
+                entries.append(.sectionHeader(section, count: counts[section] ?? 0))
+                lastSection = section
             }
             entries.append(.track(loaded))
             // A divided record lists its discovered tracks as indented sub-rows.
@@ -747,16 +748,16 @@ private struct ColumnFacetMenu: View {
     }
 }
 
-/// A row in the track column: a disc separator, an actual track, or a Record
+/// A row in the track column: a disc or volume separator, an actual track, or a Record
 /// Divider sub-track listed beneath its (divided) parent file.
 private enum TrackListEntry: Identifiable {
-    case discHeader(disc: Int, count: Int)
+    case sectionHeader(TrackSection, count: Int)
     case track(LoadedTrack)
     case recordTrack(parent: LoadedTrack, marker: RecordMarker, number: Int)
 
     var id: String {
         switch self {
-        case let .discHeader(disc, _): return "disc-\(disc)"
+        case let .sectionHeader(section, _): return section.id
         case let .track(loaded): return "track-\(loaded.track.id.uuidString)"
         case let .recordTrack(parent, _, number): return "rtrack-\(parent.track.id.uuidString)-\(number)"
         }
@@ -805,19 +806,20 @@ private struct RecordSubTrackRow: View {
     }
 }
 
-/// Thin "DISC n" separator shown between discs of a multi-disc album.
-private struct DiscHeaderRow: View {
+/// Thin separator over a disc of a multi-disc album or a volume of a box set.
+private struct SectionHeaderRow: View {
     @Environment(\.carbon) private var theme
-    let disc: Int
+    let title: String
     let count: Int
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "opticaldisc")
                 .font(.system(size: 9))
-            Text("DISC \(disc)")
+            Text(title.uppercased())
                 .font(CarbonFont.mono(8.5, weight: .bold))
                 .tracking(2)
+                .lineLimit(1)
             Spacer()
             Text(String(format: "%02d", count))
                 .font(CarbonFont.mono(8.5, weight: .semibold))

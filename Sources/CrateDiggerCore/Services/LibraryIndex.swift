@@ -226,6 +226,7 @@ public struct LibraryIndex: Sendable {
                     albumByKey[member.key]?.with(editionLabel: member.editionLabel)
                 }
                 guard liveMembers.count >= 2 else { continue }
+                let members = group.kind == .boxSet ? BoxSetOrder.sorted(liveMembers) : liveMembers
                 let primary = albumByKey[group.primaryKey] ?? albumByKey[group.members.first!.key]
                 guard let primary else { continue }
                 for member in group.members {
@@ -242,7 +243,7 @@ public struct LibraryIndex: Sendable {
                     releaseArtistID = primary.artistID
                     releaseArtistName = primary.artistName
                 case .boxSet:
-                    releaseTracks = liveMembers.flatMap { $0.tracks }  // all discs as one whole
+                    releaseTracks = members.flatMap { $0.tracks }  // all discs as one whole
                     releaseArtistID = primary.artistID
                     releaseArtistName = primary.artistName
                 case .compilation:
@@ -262,7 +263,7 @@ public struct LibraryIndex: Sendable {
                     tracks: releaseTracks,
                     booklet: primary.booklet,
                     mediaFormat: primary.mediaFormat,
-                    versions: liveMembers,
+                    versions: members,
                     originalYear: group.originalYear,
                     groupKind: group.kind
                 )
@@ -298,8 +299,8 @@ public struct LibraryIndex: Sendable {
         var boxByArtist: [String: [Album]] = [:]
         for (parentPath, entries) in albumsByParent {
             guard entries.count >= 2, looksLikeBoxFolder(entries[0].name) else { continue }
-            let members = entries.map(\.album)
-                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            let members = BoxSetOrder.sorted(entries.map(\.album)
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
             let primary = members[0]
             members.forEach { boxConsumed.insert($0.id) }
             let year = members.compactMap(\.year).min()
@@ -358,11 +359,24 @@ public struct LibraryIndex: Sendable {
     /// Sort tracks by the given field. Every field falls back to the natural
     /// disc → track → title order to break ties, so the result is deterministic.
     /// Passing `ascending: false` reverses the whole comparison.
+    /// With a `context`, track-number order takes a box set volume by volume, as
+    /// it takes an album disc by disc: each volume numbers its tracks from 1.
     public static func sortedTracks(
         _ tracks: [LoadedTrack],
         by field: TrackSortField,
-        ascending: Bool = true
+        ascending: Bool = true,
+        context: FacetContext? = nil
     ) -> [LoadedTrack] {
+        if field == .trackNumber, let volumes = context?.boxVolumeByTrack, !volumes.isEmpty {
+            // Looked up once per track, not once per comparison.
+            let placed = tracks.map { loaded -> (loaded: LoadedTrack, disc: Int) in
+                (loaded, volumes[loaded.track.id] ?? loaded.track.discNumber ?? 1)
+            }
+            return placed.sorted { a, b in
+                let (lhs, rhs) = ascending ? (a, b) : (b, a)
+                return lhs.disc != rhs.disc ? lhs.disc < rhs.disc : naturalOrder(lhs.loaded, rhs.loaded)
+            }.map(\.loaded)
+        }
         let comparator = ascendingComparator(for: field)
         return tracks.sorted { lhs, rhs in
             ascending ? comparator(lhs, rhs) : comparator(rhs, lhs)

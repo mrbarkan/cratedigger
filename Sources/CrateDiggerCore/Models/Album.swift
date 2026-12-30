@@ -99,6 +99,33 @@ public struct Album: Identifiable, Sendable, Equatable {
               editionLabel: editionLabel, groupKind: groupKind, folderKey: folderKey)
     }
 
+    /// Which separator each track sits under when this album is listed in track
+    /// order: its volume in a box set, its disc otherwise. Empty when there is
+    /// only one, which needs no separator.
+    public func trackSections() -> [UUID: TrackSection] {
+        if groupKind == .boxSet, let volumes = versions {
+            guard volumes.count > 1 else { return volumes.first?.trackSections() ?? [:] }
+            var sections: [UUID: TrackSection] = [:]
+            for (position, volume) in volumes.enumerated() {
+                let name = volume.editionLabel.flatMap { $0.isEmpty ? nil : $0 } ?? volume.title
+                // A volume of several discs restarts its track numbers too.
+                let discs = volume.trackSections()
+                for loaded in volume.tracks {
+                    let disc = discs[loaded.track.id]
+                    sections[loaded.track.id] = TrackSection(
+                        id: "volume-\(position)" + (disc.map { "-\($0.id)" } ?? ""),
+                        title: name + (disc.map { " · \($0.title)" } ?? ""))
+                }
+            }
+            return sections
+        }
+        guard isMultiDisc else { return [:] }
+        return Dictionary(tracks.map { loaded in
+            let disc = loaded.track.discNumber ?? 1
+            return (loaded.track.id, TrackSection(id: "disc-\(disc)", title: "Disc \(disc)"))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Number of discs to offer for per-disc artwork: the larger of the discs
     /// present and any explicit disc-total tag.
     public var discCount: Int {
@@ -110,6 +137,12 @@ public struct Album: Identifiable, Sendable, Equatable {
     public static func == (lhs: Album, rhs: Album) -> Bool {
         lhs.id == rhs.id
     }
+}
+
+/// A titled run of tracks within an album: a disc, or a box set's volume.
+public struct TrackSection: Hashable, Sendable {
+    public let id: String
+    public let title: String
 }
 
 extension Album: Hashable {

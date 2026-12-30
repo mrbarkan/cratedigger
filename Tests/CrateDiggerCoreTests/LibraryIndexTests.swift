@@ -158,6 +158,70 @@ final class LibraryIndexTests: XCTestCase {
         XCTAssertEqual(albums[0].versions?.count, 2)   // expandable to discs
     }
 
+    // MARK: Box set order
+
+    /// A box as it is grouped by hand: every volume its own album folder, with
+    /// track numbers that restart and no disc tags.
+    private func box(_ volumes: [(title: String, label: String?)],
+                     tracksEach: Int = 2) -> (index: LibraryIndex, tracks: [LoadedTrack]) {
+        let planner = OutputPathPlanner()
+        var tracks: [LoadedTrack] = []
+        var members: [VersionMember] = []
+        for volume in volumes {
+            let own = (1...tracksEach).map { number in
+                LoadedTrack(track: AudioTrack(fileURL: URL(fileURLWithPath: "/tmp/\(volume.title)/\(number).flac"),
+                                              title: "\(volume.label ?? volume.title) #\(number)", artist: "Bojan Gorisek",
+                                              album: volume.title, formatName: "flac", year: 1994, trackNumber: number),
+                            metadata: ConversionMetadata())
+            }
+            tracks += own
+            members.append(VersionMember(key: planner.albumFolderKey(for: own[0]), editionLabel: volume.label))
+        }
+        let group = AlbumGroup(id: "satie", kind: .boxSet, name: "Complete Piano Works", artistID: "bojan gorisek",
+                               primaryKey: members[0].key, members: members)
+        return (LibraryIndex.build(from: tracks, groups: [group]), tracks)
+    }
+
+    /// One volume titled with a stray dash was grouped first, and stayed first.
+    func testBoxSetVolumesFollowTheirNumbersNotTheOrderTheyWereGroupedIn() {
+        let release = box([("Works - Volume 6", "Volume 6"), ("Works Volume 10", "Volume 10"),
+                           ("Works Volume 1", "Volume 1"), ("Works Volume 2", "Volume 2")]).index.allAlbums[0]
+        XCTAssertEqual(release.versions?.map(\.editionLabel), ["Volume 1", "Volume 2", "Volume 6", "Volume 10"])
+        XCTAssertEqual(release.tracks.map(\.track.title).prefix(3), ["Volume 1 #1", "Volume 1 #2", "Volume 2 #1"])
+    }
+
+    func testBoxSetReadsTheNumberFromTheTitleWhenALabelHasNone() {
+        let release = box([("Works Vol. 2", "Late"), ("Works Vol. 1", nil)]).index.allAlbums[0]
+        XCTAssertEqual(release.versions?.map(\.title), ["Works Vol. 1", "Works Vol. 2"])
+    }
+
+    func testBoxSetOfUnnumberedAlbumsKeepsTheOrderItWasGroupedIn() {
+        let release = box([("Pablo Honey", nil), ("The Bends", nil), ("Amnesiac", nil)]).index.allAlbums[0]
+        XCTAssertEqual(release.versions?.map(\.title), ["Pablo Honey", "The Bends", "Amnesiac"])
+    }
+
+    func testTheTrackColumnPlaysABoxSetVolumeByVolume() {
+        let index = box([("Works Volume 2", "Volume 2"), ("Works Volume 1", "Volume 1")]).index
+        let columns = BrowserCascade.columns(view: .classic, in: index,
+                                             selection: BrowserSelection(anchors: [nil, "group::satie", nil]),
+                                             sorts: .defaults, context: FacetContext(index: index))
+        guard case .tracks(let listed) = columns[2] else { return XCTFail("no track column") }
+        XCTAssertEqual(listed.map(\.track.title), ["Volume 1 #1", "Volume 1 #2", "Volume 2 #1", "Volume 2 #2"])
+    }
+
+    func testBoxSetSectionsAreNamedAfterTheVolumes() {
+        let release = box([("Works Volume 1", "Volume 1"), ("Works Volume 2", nil)]).index.allAlbums[0]
+        let sections = release.trackSections()
+        XCTAssertEqual(release.tracks.map { sections[$0.track.id]?.title },
+                       ["Volume 1", "Volume 1", "Works Volume 2", "Works Volume 2"])
+        XCTAssertEqual(Set(sections.values.map(\.id)).count, 2)
+    }
+
+    func testAnAlbumOnOneDiscHasNoSections() {
+        XCTAssertTrue(LibraryIndex.build(from: [loaded(album: "Discovery", format: "flac")])
+            .allAlbums[0].trackSections().isEmpty)
+    }
+
     func testPlainParentFolderNotBoxed() {
         let a = track(url: "/tmp/Downloads/Album A/1.flac", artist: "X", album: "Album A", title: "a")
         let b = track(url: "/tmp/Downloads/Album B/1.flac", artist: "X", album: "Album B", title: "b")

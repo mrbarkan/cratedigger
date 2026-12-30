@@ -59,12 +59,12 @@ struct AlbumRow: View {
             if let badge {
                 Text(badge)
                     .font(CarbonFont.mono(8.5, weight: .semibold))
-                    .foregroundStyle(selected ? theme.selectionInk.opacity(0.85) : theme.ink3)
+                    .foregroundStyle(selected ? theme.slotInk.opacity(0.85) : theme.ink3)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(selected ? theme.selectionInk.opacity(0.18) : theme.ink.opacity(0.08))
+                            .fill(selected ? theme.slotInk.opacity(0.18) : theme.ink.opacity(0.08))
                     )
             } else {
                 Text(yearLabel)

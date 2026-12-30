@@ -136,6 +136,8 @@ public struct FacetContext: Sendable {
     private let albumTitles: [String: String]
     private let topLevelAlbumByAlbum: [String: String]
     private let ratingByPath: [String: Int]
+    /// Which volume of its box set a track is on, from 1. Only tracks in one.
+    let boxVolumeByTrack: [UUID: Int]
 
     /// - Parameter ratingByPath: `ListeningStats.rating` keyed by the track's
     ///   standardized path, the key the listening store uses. Missing means
@@ -146,6 +148,7 @@ public struct FacetContext: Sendable {
         var artistNames: [String: String] = [:]
         var albumTitles: [String: String] = [:]
         var topLevelAlbumByAlbum: [String: String] = [:]
+        var boxVolumeByTrack: [UUID: Int] = [:]
         for artist in index.artists {
             artistNames[artist.id] = artist.name
             for album in artist.albums {
@@ -159,12 +162,13 @@ public struct FacetContext: Sendable {
                     artistIDByTrack[loaded.track.id] = artist.id
                     albumIDByTrack[loaded.track.id] = album.id
                 }
-                for version in album.versions ?? [] {
+                for (position, version) in (album.versions ?? []).enumerated() {
                     albumTitles[version.id] = version.title
                     topLevelAlbumByAlbum[version.id] = album.id
                     for loaded in version.tracks {
                         artistIDByTrack[loaded.track.id] = artist.id
                         albumIDByTrack[loaded.track.id] = album.id
+                        if album.groupKind == .boxSet { boxVolumeByTrack[loaded.track.id] = position + 1 }
                     }
                 }
             }
@@ -175,6 +179,7 @@ public struct FacetContext: Sendable {
         self.albumTitles = albumTitles
         self.topLevelAlbumByAlbum = topLevelAlbumByAlbum
         self.ratingByPath = ratingByPath
+        self.boxVolumeByTrack = boxVolumeByTrack
     }
 
     public func artistID(of trackID: UUID) -> String? { artistIDByTrack[trackID] }
