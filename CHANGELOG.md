@@ -4,19 +4,19 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.1 (132), 2026-12-29
+## 2.4.1 (133), 2026-12-30
 
-Beta 3 puts the cards in Artist Pictures back in line: a tall or wide photo no
-longer stretches its card over the ones beside it. Beta 2 had CrateDigger look
-after your iPod. It has its own pages now, keeps it in step with what you
-tick, brings plays and playlists back, converts video and can update or change
-its firmware. Some of this changes what is on your iPod, so keep a backup of
-anything you would miss. Going back to an earlier firmware and switching to
-another one have barely been tried on real iPods, so treat them as the newest
-part. Beta 1 brought a safer way of writing tags and repairs to CLEANUP, FIX
-TAGS, playback and conversion; that safer writing changes your music files, so
-try it on copies first if they matter to you. Betas are offered only to people
-who turned on Receive beta updates.
+Beta 4 puts box sets in order: volumes and their tracks now list and play
+volume by volume. Beta 3 put the cards in Artist Pictures back in line. Beta 2
+had CrateDigger look after your iPod. It has its own pages now, keeps it in
+step with what you tick, brings plays and playlists back, converts video and
+can update or change its firmware. Some of this changes what is on your iPod,
+so keep a backup of anything you would miss. Going back to an earlier firmware
+and switching to another one have barely been tried on real iPods, so treat
+them as the newest part. Beta 1 brought a safer way of writing tags and repairs
+to CLEANUP, FIX TAGS, playback and conversion; that safer writing changes your
+music files, so try it on copies first if they matter to you. Betas are offered
+only to people who turned on Receive beta updates.
 
 ### Added
 
@@ -70,6 +70,10 @@ who turned on Receive beta updates.
 
 ### Fixed
 
+- **Box sets go volume by volume.** Volumes follow their number, so Volume 10
+  comes after Volume 2, and tracks list and play one volume at a time with a
+  line above each. Clicking a volume lists only that volume, and the disc
+  count on a selected album is readable in the light appearance.
 - **Artist pictures stay square.** In Artist Pictures and on the photo tiles in
   Edit Artist, a tall or wide photo no longer stretches its card or covers the
   ones next to it.
