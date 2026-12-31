@@ -203,6 +203,9 @@ final class AVPlayerEngine: PlaybackEngineProtocol {
 
     private(set) var didAdvanceGaplessly = false
 
+    /// How long the player may take to name the item it went on to.
+    private static let handoverTimeout: TimeInterval = 0.5
+
     init() {
         player.automaticallyWaitsToMinimizeStalling = true
         // Advance only when a look-ahead is deliberately queued. Left on
@@ -368,9 +371,10 @@ final class AVPlayerEngine: PlaybackEngineProtocol {
         // The player has not published the new `currentItem` by the time this
         // notification lands, so asking now always says it did not advance.
         // Let it settle one turn and then look. The audio has already carried
-        // on; it is only the bookkeeping that lands a runloop later.
+        // on; it is only the bookkeeping that lands later.
+        let deadline = Date().addingTimeInterval(Self.handoverTimeout)
         DispatchQueue.main.async { [weak self] in
-            self?.resolveBoundary(after: item)
+            self?.resolveBoundary(after: item, deadline: deadline)
         }
     }
 
@@ -378,9 +382,18 @@ final class AVPlayerEngine: PlaybackEngineProtocol {
     /// did rather than on what we queued. Claiming a handover that did not
     /// happen would walk the service's index forward over a stopped player,
     /// leaving the app insisting it is playing silence.
-    private func resolveBoundary(after item: AVPlayerItem) {
+    private func resolveBoundary(after item: AVPlayerItem, deadline: Date) {
         // Already resolved, or the service loaded something else in between.
         guard item === playingItem else { return }
+
+        // On a busy Mac one turn is not enough: the player still names the item
+        // that ended. Dropping the queued one now would make the gap.
+        if preparedItem != nil, player.currentItem === item, Date() < deadline {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { [weak self] in
+                self?.resolveBoundary(after: item, deadline: deadline)
+            }
+            return
+        }
 
         if let preparedItem, player.currentItem === preparedItem {
             promotePrepared()
