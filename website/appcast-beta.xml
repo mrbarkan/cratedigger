@@ -7,6 +7,140 @@
             <pubDate>Tue, 22 Dec 2026 13:21:50 -0300</pubDate>
             <link>https://cratedigger.mrbarkan.com/</link>
             <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
+            <sparkle:version>134</sparkle:version>
+            <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+Beta 5 makes the iPod's Firmware page much shorter, with links to Quitanda for
+the rest. Beta 4 put box sets in order: volumes and their tracks now list and
+play volume by volume. Beta 3 put the cards in Artist Pictures back in line. Beta 2
+had CrateDigger look after your iPod. It has its own pages now, keeps it in
+step with what you tick, brings plays and playlists back, converts video and
+can update or change its firmware. Some of this changes what is on your iPod,
+so keep a backup of anything you would miss. Going back to an earlier firmware
+and switching to another one have barely been tried on real iPods, so treat
+them as the newest part. Beta 1 brought a safer way of writing tags and repairs
+to CLEANUP, FIX TAGS, playback and conversion; that safer writing changes your
+music files, so try it on copies first if they matter to you. Betas are offered
+only to people who turned on Receive beta updates.
+
+### Added
+
+- **Pages for your iPod in the main window.** Pick an iPod under DEVICES in
+  SOURCES and you get Browse, Overview, Music, Artwork, Firmware, iPod
+  Settings and Setup, much like iTunes. Add a device with the + beside
+  DEVICES. Overview shows the space, what waits and what needs a look.
+- **Keep an iPod in step.** Tick the playlists, crates, smart crates and
+  artists you want on it. SYNC copies what is missing. When you untick
+  something it offers to remove the songs it copied itself, lists them and asks
+  first. Anything you put on the iPod yourself stays.
+- **Plays and playlists travel.** Plays counted on a PodBox iPod come back to
+  CrateDigger, your playlists and crates go onto it, and playlists made on the
+  iPod can be imported.
+- **Video for PodBox.** Convert videos to the form the iPod plays and send them
+  to Movies, TV Shows or Music Videos, or keep the converted copy on your Mac.
+- **Firmware, from CrateDigger.** See which version runs on your iPod, look for
+  a new one, update, go back to the one before, or try another Rockbox based
+  firmware. CrateDigger keeps a copy of your firmware on the Mac, and your
+  settings, EQ presets, playlists and themes stay.
+- **iPod Settings** shows what your iPod is set to, and where to find each
+  setting on it.
+- **You try things once first.** Before it writes playlists, pictures or
+  removes music on an iPod, CrateDigger has you try one and say it worked.
+- **FIX TAGS works on the highlighted row.** Highlight an album and it looks
+  up the whole album, an artist and it looks up everything by them, a track
+  and it looks up that one. Checking everything on screen for missing track
+  numbers moved to the key's right-click menu.
+
+### Changed
+
+- **A shorter Firmware page.** It shows what runs on your iPod, whether there is
+  something newer, and one line for each firmware you could try. The long guide
+  and the comparison are gone. Each firmware now links to its page on
+  [Quitanda](https://quitanda.mrbarkan.com/), and an iPod that still runs
+  Apple's software gets a link to a guide for the first install. The size of an
+  update is shown once you press Update.
+- **Device settings count at once.** There is no Save button any more, and
+  Preferences, Devices is now a short list with a way to each device's pages.
+- **Choose… takes only a whole disk**, and refuses the disk of another device
+  you have saved.
+- **A music folder change is asked about first**, with what it means for the
+  songs already on the iPod.
+- **Tag and cover edits keep the rest of the file.** MP3, AAC, AIFF and M4A
+  files are now rewritten with the audio and every tag you did not touch
+  copied exactly, so DJ cue points, ratings, ReplayGain and gapless
+  information survive. A hand edit writes only the fields you changed. If a
+  file is laid out in a way that would lose something, CrateDigger leaves it
+  alone and tells you.
+- **FIX TAGS keeps your years and genres.** Year and Genre start unticked
+  where your files already have them. What you untick on one album stays
+  unticked for the rest of the run.
+- **CLEANUP covers every crate**, not just the last one you looked at.
+- **CLEANUP lists other versions as duplicates.** Mono and stereo copies, and
+  deluxe and standard editions, are ticked like any other duplicate, with a
+  line saying they are different versions. Check those before you trash them.
+
+### Fixed
+
+- **Box sets go volume by volume.** Volumes follow their number, so Volume 10
+  comes after Volume 2, and tracks list and play one volume at a time with a
+  line above each. Clicking a volume lists only that volume, and the disc
+  count on a selected album is readable in the light appearance.
+- **Gapless albums stay gapless on a busy Mac.** CrateDigger could drop the next
+  track just as it took over and load it again, which left a short gap.
+- **Artist pictures stay square.** In Artist Pictures and on the photo tiles in
+  Edit Artist, a tall or wide photo no longer stretches its card or covers the
+  ones next to it.
+- Videos and playlists survive files that were renamed, moved or replaced.
+- Copy protected files are refused instead of failing on the iPod.
+- Ejecting a device no longer shows it as Macintosh HD.
+- An empty play queue closes the file, so its disk can be ejected.
+- FLAC files whose picture is not marked as the front cover now show it.
+- The display's ticker line is readable in the light appearance.
+- **CLEANUP is more careful with your files.** It checks that the copy it
+  keeps is really there before trashing the other, asks before trashing every
+  copy of a song, keeps the boxes you ticked and unticked, no longer pairs
+  different songs that share a title, and ranks DSD and hi-res files properly.
+- **Missing tracks no longer take over another track's file** when you use
+  Locate Folder, and DSD and CAF files can be found again.
+- **Batch covers never replace a larger picture**, and never put one cover in
+  a folder that holds several albums.
+- **FIX TAGS and DEEP SCAN write only the fields you ticked.** They no longer
+  rename files that are not on the release or treat every untagged folder as
+  one album, and they now tell you apart "already correct", "could not reach
+  the service" and "no match".
+- **Tags on more formats.** Editing an AIFF or AAC file no longer loses its
+  tags, Ogg and Opus files show their tags and take edits (except files with
+  a cover inside, which are left as they are), and emptying a box in Edit Tags
+  really clears it.
+- **Organizing never deletes a folder that still holds your files.** DSD and
+  other formats were not counted before.
+- **Moved files are followed everywhere**: playlists, the play and convert
+  queues, and where you left off.
+- **Conversion.** Tracks with a cover convert to WAV and Opus again, a failed
+  conversion leaves no half-written file behind, Overwrite can no longer
+  destroy the file it is reading, and pressing Go twice starts one batch.
+- **Record Divider keeps your markers** when you open it on a track you have
+  already divided.
+- **Playback.** Pausing while a track loads stays paused, browsing Radio no
+  longer changes what Play does or stops plays being counted, and the display
+  shows the real bit depth of 24-bit files.
+- **Removing a stream keeps its download** when you have filed it in a crate.
+- **Navidrome and Subsonic** say when the login is refused instead of showing
+  an empty library.
+
+]]></description>
+            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.134/CrateDigger-2.4.1.dmg" length="80955365" type="application/octet-stream" sparkle:edSignature="8TfraH3v5gqFWEPuKlEHOROgMip2OE0anfJcztTpJHNxOMLMmjY1AzG/MgVz+AZ7dohkh3YPMdQx36e4hzNLDg=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.134/CrateDigger134-129.delta" sparkle:deltaFrom="129" length="6056842" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="t0ggpNmdoBRt1hRlx+uSEdV6CZRw4JC6a9d5Q4AYWbsBw0/GeDUVBVUOfmYhSj+WBPe2KQxAqMIRmP9npf6KDQ=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
+            <title>2.4.1</title>
+            <pubDate>Tue, 22 Dec 2026 13:21:50 -0300</pubDate>
+            <link>https://cratedigger.mrbarkan.com/</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
             <sparkle:version>133</sparkle:version>
             <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
@@ -246,122 +380,6 @@ who turned on Receive beta updates.
             <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.132/CrateDigger-2.4.1.dmg" length="81133496" type="application/octet-stream" sparkle:edSignature="RlVhv4viQ14QFpZ+0Ag3DAtUyMdz0U3fTYwU5Fd6nmbUCzzI1a3bm34sKK1vdkaiHUhiJVcBNeIYdbaUIKO8Bw=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.132/CrateDigger132-129.delta" sparkle:deltaFrom="129" length="6155526" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="WV0QFxw8HhOJ+l7Y2ZtBhdCkQazNrGfV8SnntVitfGRmGFF1t4sx8PvHjFGsVmSXo4X7JRWMKo8pl8Jveaw3Cg=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>2.4.1</title>
-            <pubDate>Tue, 22 Dec 2026 13:21:50 -0300</pubDate>
-            <link>https://cratedigger.mrbarkan.com/</link>
-            <sparkle:fullReleaseNotesLink>https://github.com/mrbarkan/cratedigger/releases</sparkle:fullReleaseNotesLink>
-            <sparkle:version>131</sparkle:version>
-            <sparkle:shortVersionString>2.4.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-Beta 2: CrateDigger looks after your iPod. It has its own pages now, keeps it
-in step with what you tick, brings plays and playlists back, converts video and
-can update or change its firmware. Some of this changes what is on your iPod,
-so keep a backup of anything you would miss. Going back to an earlier firmware
-and switching to another one have barely been tried on real iPods, so treat
-them as the newest part. Beta 1 brought a safer way of writing tags and repairs
-to CLEANUP, FIX TAGS, playback and conversion; that safer writing changes your
-music files, so try it on copies first if they matter to you. Betas are offered
-only to people who turned on Receive beta updates.
-
-### Added
-
-- **Pages for your iPod in the main window.** Pick an iPod under DEVICES in
-  SOURCES and you get Browse, Overview, Music, Artwork, Firmware, iPod
-  Settings and Setup, much like iTunes. Add a device with the + beside
-  DEVICES. Overview shows the space, what waits and what needs a look.
-- **Keep an iPod in step.** Tick the playlists, crates, smart crates and
-  artists you want on it. SYNC copies what is missing. When you untick
-  something it offers to remove the songs it copied itself, lists them and asks
-  first. Anything you put on the iPod yourself stays.
-- **Plays and playlists travel.** Plays counted on a PodBox iPod come back to
-  CrateDigger, your playlists and crates go onto it, and playlists made on the
-  iPod can be imported.
-- **Video for PodBox.** Convert videos to the form the iPod plays and send them
-  to Movies, TV Shows or Music Videos, or keep the converted copy on your Mac.
-- **Firmware, from CrateDigger.** See which version runs on your iPod, look for
-  a new one, update, go back to the one before, or try another Rockbox based
-  firmware, with a short guide to the four. CrateDigger keeps a copy of your
-  firmware on the Mac, and your settings, EQ presets, playlists and themes stay.
-- **iPod Settings** shows what your iPod is set to, and where to find each
-  setting on it.
-- **You try things once first.** Before it writes playlists, pictures or
-  removes music on an iPod, CrateDigger has you try one and say it worked.
-- **FIX TAGS works on the highlighted row.** Highlight an album and it looks
-  up the whole album, an artist and it looks up everything by them, a track
-  and it looks up that one. Checking everything on screen for missing track
-  numbers moved to the key's right-click menu.
-
-### Changed
-
-- **Device settings count at once.** There is no Save button any more, and
-  Preferences, Devices is now a short list with a way to each device's pages.
-- **Choose… takes only a whole disk**, and refuses the disk of another device
-  you have saved.
-- **A music folder change is asked about first**, with what it means for the
-  songs already on the iPod.
-- **Tag and cover edits keep the rest of the file.** MP3, AAC, AIFF and M4A
-  files are now rewritten with the audio and every tag you did not touch
-  copied exactly, so DJ cue points, ratings, ReplayGain and gapless
-  information survive. A hand edit writes only the fields you changed. If a
-  file is laid out in a way that would lose something, CrateDigger leaves it
-  alone and tells you.
-- **FIX TAGS keeps your years and genres.** Year and Genre start unticked
-  where your files already have them. What you untick on one album stays
-  unticked for the rest of the run.
-- **CLEANUP covers every crate**, not just the last one you looked at.
-- **CLEANUP lists other versions as duplicates.** Mono and stereo copies, and
-  deluxe and standard editions, are ticked like any other duplicate, with a
-  line saying they are different versions. Check those before you trash them.
-
-### Fixed
-
-- Videos and playlists survive files that were renamed, moved or replaced.
-- Copy protected files are refused instead of failing on the iPod.
-- Ejecting a device no longer shows it as Macintosh HD.
-- An empty play queue closes the file, so its disk can be ejected.
-- FLAC files whose picture is not marked as the front cover now show it.
-- The display's ticker line is readable in the light appearance.
-- **CLEANUP is more careful with your files.** It checks that the copy it
-  keeps is really there before trashing the other, asks before trashing every
-  copy of a song, keeps the boxes you ticked and unticked, no longer pairs
-  different songs that share a title, and ranks DSD and hi-res files properly.
-- **Missing tracks no longer take over another track's file** when you use
-  Locate Folder, and DSD and CAF files can be found again.
-- **Batch covers never replace a larger picture**, and never put one cover in
-  a folder that holds several albums.
-- **FIX TAGS and DEEP SCAN write only the fields you ticked.** They no longer
-  rename files that are not on the release or treat every untagged folder as
-  one album, and they now tell you apart "already correct", "could not reach
-  the service" and "no match".
-- **Tags on more formats.** Editing an AIFF or AAC file no longer loses its
-  tags, Ogg and Opus files show their tags and take edits (except files with
-  a cover inside, which are left as they are), and emptying a box in Edit Tags
-  really clears it.
-- **Organizing never deletes a folder that still holds your files.** DSD and
-  other formats were not counted before.
-- **Moved files are followed everywhere**: playlists, the play and convert
-  queues, and where you left off.
-- **Conversion.** Tracks with a cover convert to WAV and Opus again, a failed
-  conversion leaves no half-written file behind, Overwrite can no longer
-  destroy the file it is reading, and pressing Go twice starts one batch.
-- **Record Divider keeps your markers** when you open it on a track you have
-  already divided.
-- **Playback.** Pausing while a track loads stays paused, browsing Radio no
-  longer changes what Play does or stops plays being counted, and the display
-  shows the real bit depth of 24-bit files.
-- **Removing a stream keeps its download** when you have filed it in a crate.
-- **Navidrome and Subsonic** say when the login is refused instead of showing
-  an empty library.
-
-]]></description>
-            <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.131/CrateDigger-2.4.1.dmg" length="81137661" type="application/octet-stream" sparkle:edSignature="b49RdhMwnNNY39FWJFWl7hriQimpwaLAStim8rB/VmlSiglwUZIk/i7ZVdxK5/8QVD9F4lVVAYD5pBnb17yDBw=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/mrbarkan/cratedigger/releases/download/v2.4.1-beta.131/CrateDigger131-129.delta" sparkle:deltaFrom="129" length="6139122" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="zGq0Wc+HXiz09vQHE44fz3/41Z5C/130ywkw3GNergbGlPjBaveSH+6BFmo3A7DuJz8rjw0Gw51lJ/lKtgWsAw=="/>
             </sparkle:deltas>
         </item>
     </channel>
