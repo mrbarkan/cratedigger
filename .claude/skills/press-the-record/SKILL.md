@@ -176,18 +176,18 @@ any branch except `main`, which it refuses, and stages it in
 
 ### Where the lines stand
 
-As of 2026-12-29. Replace this list after each release rather than adding to it:
+As of 2026-12-30. Replace this list after each release rather than adding to it:
 the tags and `CHANGELOG.md` hold the history.
 
 - **Stable: 2.4.0 (build 129), GA on 2026-12-17**, on `main`. A 2.4.x fix is a
   stable patch from `main`.
-- **Beta: 2.4.1 beta 3 (build 132), 2026-12-29**, on `v2.4` (`BETA_BRANCH`),
+- **Beta: 2.4.1 beta 4 (build 133), 2026-12-30**, on `v2.4` (`BETA_BRANCH`),
   worktree `.claude/worktrees/v2-4`. Beta 1 carried the code audit and the
   native tag writer; beta 2 the iPod pages, firmware updates and switching,
-  PodBox sync, plays, playlists and video; beta 3 square Artist Pictures cards.
-  The next press there is 2.4.1 beta 4. Going back and switching firmware were
-  not yet tried on a real iPod.
-- **Next build anywhere: 133.**
+  PodBox sync, plays, playlists and video; beta 3 square Artist Pictures cards;
+  beta 4 box sets in volume order. The next press there is 2.4.1 beta 5.
+  Going back and switching firmware were not yet tried on a real iPod.
+- **Next build anywhere: 134.**
 - **`v2.3` is retired.** 2.3.5 beta 1 (build 121) was its last release, and its
   work shipped in 2.4.0.
 - **2.5 is not cut.** `v2.5` starts from `main`, and its first beta opens the
@@ -216,6 +216,9 @@ the tags and `CHANGELOG.md` hold the history.
   `ffprobe` inside the last notarized `dist/CrateDigger.app` are the same static
   8.1 binaries: copy them out first (packaging replaces the app) and pass those.
   `require_static_tool` and the notary accepted them for 2.3.5 beta 1.
+- **A notary upload can time out after the app is already stapled** (2.4.1
+  beta 4). If `dist/CrateDigger.app` validates and the DMG is signed, submit
+  that DMG again with `notarytool submit --wait` and staple it; no rebuild.
 - **Two feeds can share a delta name.** At 2.3.4 the stable and beta staging
   folders both produced `CrateDigger120-114.delta` and `120-113.delta` (both
   hold the 2.3.1 and 2.3.2 DMGs). They were byte-identical with identical
