@@ -4,7 +4,7 @@
 
 ## Pages
 
-- [Home](https://cratedigger.mrbarkan.com/): Overview, feature spotlights, open-source info, download.
+- [Home](https://cratedigger.mrbarkan.com/): Overview, what is new in 2.4 (smart crates, a Quality column, interface styles, new themes, a Simple theme editor), feature spotlights, open-source info, download.
 - [Download](https://github.com/mrbarkan/cratedigger/releases/latest): Latest signed DMG release.
 - [Roadmap](https://cratedigger.mrbarkan.com/roadmap.html): What shipped in CrateDigger 2.0 (search, browser views, listening history, resume, gapless) and 2.1 (a native desktop widget, drag to reorder Up Next, a new mini player), what comes next in 2.x, and what version 3 is for.
 - [Blog](https://cratedigger.mrbarkan.com/blog/index.html): Guides, comparisons, and release notes.
