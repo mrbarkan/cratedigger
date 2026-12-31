@@ -176,18 +176,19 @@ any branch except `main`, which it refuses, and stages it in
 
 ### Where the lines stand
 
-As of 2026-12-30. Replace this list after each release rather than adding to it:
+As of 2026-12-31. Replace this list after each release rather than adding to it:
 the tags and `CHANGELOG.md` hold the history.
 
 - **Stable: 2.4.0 (build 129), GA on 2026-12-17**, on `main`. A 2.4.x fix is a
   stable patch from `main`.
-- **Beta: 2.4.1 beta 4 (build 133), 2026-12-30**, on `v2.4` (`BETA_BRANCH`),
+- **Beta: 2.4.1 beta 5 (build 134), 2026-12-31**, on `v2.4` (`BETA_BRANCH`),
   worktree `.claude/worktrees/v2-4`. Beta 1 carried the code audit and the
   native tag writer; beta 2 the iPod pages, firmware updates and switching,
   PodBox sync, plays, playlists and video; beta 3 square Artist Pictures cards;
-  beta 4 box sets in volume order. The next press there is 2.4.1 beta 5.
+  beta 4 box sets in volume order; beta 5 a shorter Firmware page that links to
+  Quitanda, and a gapless fix. The next press there is 2.4.1 beta 6.
   Going back and switching firmware were not yet tried on a real iPod.
-- **Next build anywhere: 134.**
+- **Next build anywhere: 135.**
 - **`v2.3` is retired.** 2.3.5 beta 1 (build 121) was its last release, and its
   work shipped in 2.4.0.
 - **2.5 is not cut.** `v2.5` starts from `main`, and its first beta opens the
