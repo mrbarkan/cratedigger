@@ -4,10 +4,11 @@ All notable changes to CrateDigger are documented here. Versions follow
 [semantic versioning](https://semver.org); the number in parentheses is the
 build, which is monotonic across every release.
 
-## 2.4.1 (133), 2026-12-30
+## 2.4.1 (134), 2026-12-31
 
-Beta 4 puts box sets in order: volumes and their tracks now list and play
-volume by volume. Beta 3 put the cards in Artist Pictures back in line. Beta 2
+Beta 5 makes the iPod's Firmware page much shorter, with links to Quitanda for
+the rest. Beta 4 put box sets in order: volumes and their tracks now list and
+play volume by volume. Beta 3 put the cards in Artist Pictures back in line. Beta 2
 had CrateDigger look after your iPod. It has its own pages now, keeps it in
 step with what you tick, brings plays and playlists back, converts video and
 can update or change its firmware. Some of this changes what is on your iPod,
@@ -35,8 +36,8 @@ only to people who turned on Receive beta updates.
   to Movies, TV Shows or Music Videos, or keep the converted copy on your Mac.
 - **Firmware, from CrateDigger.** See which version runs on your iPod, look for
   a new one, update, go back to the one before, or try another Rockbox based
-  firmware, with a short guide to the four. CrateDigger keeps a copy of your
-  firmware on the Mac, and your settings, EQ presets, playlists and themes stay.
+  firmware. CrateDigger keeps a copy of your firmware on the Mac, and your
+  settings, EQ presets, playlists and themes stay.
 - **iPod Settings** shows what your iPod is set to, and where to find each
   setting on it.
 - **You try things once first.** Before it writes playlists, pictures or
@@ -48,6 +49,12 @@ only to people who turned on Receive beta updates.
 
 ### Changed
 
+- **A shorter Firmware page.** It shows what runs on your iPod, whether there is
+  something newer, and one line for each firmware you could try. The long guide
+  and the comparison are gone. Each firmware now links to its page on
+  [Quitanda](https://quitanda.mrbarkan.com/), and an iPod that still runs
+  Apple's software gets a link to a guide for the first install. The size of an
+  update is shown once you press Update.
 - **Device settings count at once.** There is no Save button any more, and
   Preferences, Devices is now a short list with a way to each device's pages.
 - **Choose… takes only a whole disk**, and refuses the disk of another device
@@ -74,6 +81,8 @@ only to people who turned on Receive beta updates.
   comes after Volume 2, and tracks list and play one volume at a time with a
   line above each. Clicking a volume lists only that volume, and the disc
   count on a selected album is readable in the light appearance.
+- **Gapless albums stay gapless on a busy Mac.** CrateDigger could drop the next
+  track just as it took over and load it again, which left a short gap.
 - **Artist pictures stay square.** In Artist Pictures and on the photo tiles in
   Edit Artist, a tall or wide photo no longer stretches its card or covers the
   ones next to it.
