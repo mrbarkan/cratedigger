@@ -6,7 +6,7 @@
 
 - [Home](https://cratedigger.mrbarkan.com/): Overview, what is new in 2.4 (smart crates, a Quality column, interface styles, new themes, a Simple theme editor), feature spotlights, open-source info, download.
 - [Download](https://github.com/mrbarkan/cratedigger/releases/latest): Latest signed DMG release.
-- [Roadmap](https://cratedigger.mrbarkan.com/roadmap.html): What shipped in CrateDigger 2.0 (search, browser views, listening history, resume, gapless) and 2.1 (a native desktop widget, drag to reorder Up Next, a new mini player), what comes next in 2.x, and what version 3 is for.
+- [Roadmap](https://cratedigger.mrbarkan.com/roadmap.html): What shipped in CrateDigger 2.0 (search, browser views, listening history, resume, gapless) through 2.4 (a desktop widget, offline library browsing, a compact player, secure CD ripping, artist pages, smart crates, interface styles), what is in the 2.4.1 beta, what comes next in 2.x, and what version 3 is for.
 - [Blog](https://cratedigger.mrbarkan.com/blog/index.html): Guides, comparisons, and release notes.
 - [Introducing CrateDigger 0.9](https://cratedigger.mrbarkan.com/blog/introducing-cratedigger-0-9.html): Launch announcement and feature rundown.
 - [Swinsian vs. CrateDigger vs. Foobar2000](https://cratedigger.mrbarkan.com/blog/swinsian-vs-cratedigger-vs-foobar2000.html): Comparison of native macOS music library managers.

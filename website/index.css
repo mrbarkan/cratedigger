@@ -825,7 +825,8 @@ body[data-theme="light"] .navbar {
   color: #8A5A00;
 }
 
-.section-lead a {
+.section-lead a,
+.article-body a {
   color: var(--cyan);
 }
 
