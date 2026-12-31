@@ -38,7 +38,6 @@ struct KnownDevices {
     /// When the owner last asked for a look at new firmware (`checkedAt`).
     var askedLooks: [UUID: Date] = [:]
     var copiesOfThoseAway: [UUID: [FirmwareCopy]] = [:]
-    var releases = FirmwareGuideReleases()
     var isLibraryConnected = true
     /// By saved device: the last import of plays.
     var lastImports: [UUID: MusicPageFacts.LastImport] = [:]
@@ -126,7 +125,6 @@ struct KnownDevices {
                                       isMatchedByUUID: device.map(profile.isMatchedByUUID) ?? false)
         facts.lastSeen = lastSeen
         facts.passed = profile.podBoxPreferences.passedChecks
-        facts.releases = releases
         if let held, held.profileID == profile.id { facts.holdLine = firmwareHoldLine ?? held.line }
         guard let device else {
             facts.copies = copiesOfThoseAway[profile.id] ?? []

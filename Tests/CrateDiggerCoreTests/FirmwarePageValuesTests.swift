@@ -84,18 +84,15 @@ final class FirmwarePageValuesTests: XCTestCase {
         let page = values(facts(answer: .newer, release: FirmwareFixtures.release(size: 24_768_738)))
         let inUse = try XCTUnwrap(page.inUse)
         XCTAssertEqual(inUse.name, "PodBox")
-        XCTAssertEqual(inUse.mark, "of 13 Nov 2026")
-        XCTAssertEqual(inUse.line, "PodBox of 23 Dec 2026 is out. It is newer than this one.")
-        XCTAssertEqual(inUse.lookedLine, "Looked for a newer one today")
+        XCTAssertEqual(inUse.mark, "13 Nov 2026")
+        XCTAssertEqual(inUse.line, "23 Dec 2026 is available.")
+        XCTAssertEqual(inUse.lookedLine, "Checked today")
         XCTAssertEqual(inUse.status, "Running on this iPod")
         XCTAssertTrue(inUse.isMainLit)
         XCTAssertNil(inUse.whyNot)
         XCTAssertEqual(inUse.look, .init(title: "Look Again", isOn: true))
         XCTAssertEqual(inUse.main, .init(title: "Update…", action: .firmware(.update), isOn: true))
-        XCTAssertEqual(inUse.promises.count, 3)
-        XCTAssertEqual(inUse.downloadLine,
-                       ByteCountFormatter.string(fromByteCount: 24_768_738, countStyle: .file) + " to download.")
-        XCTAssertEqual(inUse.homepage, FirmwareFixtures.source("podbox").homepage)
+        XCTAssertEqual(inUse.page, .init(title: "See It on Quitanda", page: Quitanda.page(ofFirmware: "podbox")))
         XCTAssertEqual(page.messages, [])
     }
 
@@ -124,15 +121,15 @@ final class FirmwarePageValuesTests: XCTestCase {
             facts.wasLookAskedFor = true
             return values(facts).inUse?.lookedLine
         }
-        XCTAssertEqual(looked(hoursAgo: 11), "Looked for a newer one today")
-        XCTAssertEqual(looked(hoursAgo: 13), "Looked for a newer one yesterday")
-        XCTAssertEqual(looked(hoursAgo: 48), "Looked for a newer one on 22 Dec 2026")
-        XCTAssertEqual(looked(hoursAgo: 1, .failed("This Mac is offline.")), "Tried to look for a newer one today")
+        XCTAssertEqual(looked(hoursAgo: 11), "Checked today")
+        XCTAssertEqual(looked(hoursAgo: 13), "Checked yesterday")
+        XCTAssertEqual(looked(hoursAgo: 48), "Checked on 22 Dec 2026")
+        XCTAssertEqual(looked(hoursAgo: 1, .failed("This Mac is offline.")), "Last tried today")
 
         let never = values(facts()).inUse
         XCTAssertNil(never?.lookedLine)
         XCTAssertEqual(never?.look, .init(title: "Look Now", isOn: true))
-        XCTAssertEqual(never?.line, "CrateDigger has not looked for a newer one yet.")
+        XCTAssertEqual(never?.line, "Not checked for a newer one yet.")
     }
 
     func testWhileItLooks() {
@@ -149,13 +146,13 @@ final class FirmwarePageValuesTests: XCTestCase {
     func testALookThatFailedIsToldOnlyWhenItWasAskedFor() throws {
         var facts = facts(answer: .failed("GitHub is busy."))
         var inUse = try XCTUnwrap(values(facts).inUse)
-        XCTAssertEqual(inUse.line, "CrateDigger does not know yet whether there is a newer one.")
+        XCTAssertEqual(inUse.line, "Not checked for a newer one yet.")
         XCTAssertNil(inUse.lookedLine)
         XCTAssertEqual(inUse.look, .init(title: "Look Now", isOn: true))
         facts.wasLookAskedFor = true
         inUse = try XCTUnwrap(values(facts).inUse)
         XCTAssertEqual(inUse.line, "Could not check. GitHub is busy.")
-        XCTAssertEqual(inUse.lookedLine, "Tried to look for a newer one today")
+        XCTAssertEqual(inUse.lookedLine, "Last tried today")
         XCTAssertTrue(inUse.hasFailed)
     }
 
@@ -196,7 +193,7 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertFalse(keys(page).isEmpty)
         XCTAssertTrue(keys(page).allSatisfy { !$0.isOn })
         XCTAssertEqual(page.inUse?.look?.isOn, false)
-        XCTAssertEqual(try row("rockpod", page).whyNot, .init(text: "Off until CrateDigger is done with the firmware.", key: nil))
+        XCTAssertNil(page.toTryNote)
         XCTAssertNil(page.inUse?.whyNot, "it is said once")
         XCTAssertEqual(page.firstTry?.canShow, false)
         XCTAssertEqual(page.copies?.rows.count, 1)
@@ -242,11 +239,9 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertEqual(page.firstTry?.stage, .notOpened)
         let rockPod = try row("rockpod", page)
         XCTAssertEqual(rockPod.key?.isOn, false)
-        XCTAssertEqual(rockPod.whyNot?.key, .init(title: "Show Me How", action: .showFirmwareTry, isOn: true))
-        XCTAssertEqual(page.inUse?.whyNot, rockPod.whyNot)
+        XCTAssertNil(page.inUse?.whyNot, "the card of the try says it")
         XCTAssertEqual(page.inUse?.isMainLit, false)
-        XCTAssertEqual(page.inUse?.promises, [], "nothing can be updated yet")
-        XCTAssertFalse(try row("rockbox", page).isPageNext, "its zip cannot be chosen yet")
+        XCTAssertEqual(try row("rockbox", page).key?.isOn, false, "its zip cannot be chosen yet")
     }
 
     func testKnownOnlyByItsName() {
@@ -267,13 +262,16 @@ final class FirmwarePageValuesTests: XCTestCase {
 
     // MARK: Only what is true
 
-    func testAnIPodWithApplesSoftwareOnlyIsLedToTheGuide() throws {
+    func testAnIPodWithApplesSoftwareOnlyIsLedToQuitanda() throws {
         let page = values(facts([], situation: .empty, passed: []))
-        XCTAssertEqual(page.messages.map(\.lead), [.getToKnow])
+        XCTAssertEqual(page.messages.map(\.lead), [.page(.init(title: "Get Started on Quitanda", page: Quitanda.start))])
         XCTAssertTrue(page.messages[0].text.hasPrefix("This iPod runs Apple's own software."))
         XCTAssertFalse(page.canChange)
-        XCTAssertTrue(page.guide.allSatisfy(\.isPageNext))
-        XCTAssertFalse(values(facts([], situation: .empty, isIPod: false)).messages[0].text.contains("Apple"))
+        XCTAssertEqual(page.toTry.count, 4)
+        XCTAssertEqual(page.toTry.compactMap(\.key), [])
+        let player = values(facts([], situation: .empty, isIPod: false))
+        XCTAssertFalse(player.messages[0].text.contains("Apple"))
+        XCTAssertNil(player.messages[0].lead)
     }
 
     func testWhileAChangeIsUnfinishedNothingElseIsOffered() throws {
@@ -284,7 +282,7 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertFalse(page.isRunning)
         XCTAssertNil(page.inUse?.line)
         XCTAssertNil(page.inUse?.look)
-        XCTAssertEqual(try row("rockpod", page).whyNot?.key?.action, .firmware(.finish))
+        XCTAssertEqual(actions(page), [.finish])
     }
 
     func testAPodBoxThatNeverStartedIsEjectedFirst() {
@@ -324,7 +322,7 @@ final class FirmwarePageValuesTests: XCTestCase {
         let page = values(facts)
         XCTAssertEqual(page.messages.map(\.text), ["Your iPod is not connected. Last seen 24 Dec 2026.", "Start it once."])
         XCTAssertEqual(page.inUse?.name, "PodBox")
-        XCTAssertEqual(page.inUse?.mark, "of 23 Dec 2026")
+        XCTAssertEqual(page.inUse?.mark, "23 Dec 2026")
         XCTAssertNil(page.inUse?.line)
         XCTAssertNil(page.inUse?.look)
         XCTAssertEqual(page.others.map(\.name), ["RockPod 5.5"])
@@ -332,7 +330,7 @@ final class FirmwarePageValuesTests: XCTestCase {
         XCTAssertEqual(page.copies?.rows.count, 1)
         XCTAssertTrue(try row("podbox", page).isInUse)
         XCTAssertTrue(try row("rockpod", page).isOnIt)
-        XCTAssertEqual(try row("rockpod", page).whyNot?.text, "Connect your iPod to try it.")
+        XCTAssertEqual(page.toTry.map(\.id), ["rockwheel", "rockbox"])
         XCTAssertEqual(page.firstTry?.isPassed, true)
         XCTAssertEqual(page.firstTry?.canShow, false)
         XCTAssertEqual(page.firstTry?.steps, [])
@@ -345,66 +343,38 @@ final class FirmwarePageValuesTests: XCTestCase {
         let page = values(away(nil))
         XCTAssertNil(page.inUse)
         XCTAssertNil(page.firstTry)
-        XCTAssertEqual(page.messages.map(\.text), ["Your iPod is not connected. Connect it to see which firmware it runs and "
-            + "whether there is a newer one."])
+        XCTAssertEqual(page.messages.map(\.text), ["Connect your iPod to see its firmware."])
         XCTAssertEqual(page.guide.count, 4)
         XCTAssertEqual(keys(page), [])
     }
 
     // MARK: The guide
 
-    func testTheGuideOffersTheOthers() throws {
+    func testTheOthersToTry() {
         let page = values(facts())
         XCTAssertEqual(page.guide.map(\.id), FirmwareGuide.entries.map(\.id))
         XCTAssertEqual(page.guide.map(\.isInUse), [true, false, false, false])
-        XCTAssertEqual(page.guide.map { $0.key?.title }, [nil, "Try RockPod…", "Try RockWheel…", "Choose a Zip…"])
-        XCTAssertEqual(page.guide.map(\.whyNot?.text), [nil, nil, nil, nil])
-        XCTAssertTrue(try row("rockbox", page).isPageNext, "its zip is fetched there first")
-        XCTAssertEqual(try row("podbox", page).triedHere, "CrateDigger has seen PodBox start on this iPod model.")
-        XCTAssertEqual(try row("rockbox", page).triedHere, "CrateDigger has not seen Rockbox start on this iPod model.")
+        XCTAssertEqual(page.toTry.map(\.id), ["rockpod", "rockwheel", "rockbox"])
+        XCTAssertEqual(page.toTry.map { $0.key?.title }, ["Try…", "Try…", "Choose a Zip…"])
+        XCTAssertEqual(page.toTry.map(\.page), ["rockpod", "rockwheel", "rockbox"].map(Quitanda.page(ofFirmware:)))
+        XCTAssertEqual(page.toTryNote, "Your music stays.")
+        XCTAssertEqual(page.more?.page, Quitanda.shelf)
     }
 
-    func testAReleaseThatIsOnItAlreadyIsSwitchedTo() throws {
-        let release = FirmwareFixtures.release(sourceID: "rockpod", tag: "v5.5")
-        let sha = try XCTUnwrap(release.sha256)
-        var facts = facts([.make(), .make(rockPod, "v5.5", flavour: .stockRockbox,
-                                          receipt: .make(package: sha, source: "rockpod"))])
-        // Also before its newest release is known, and when that is another one.
-        XCTAssertEqual(try row("rockpod", values(facts)).key?.action, .firmware(.switchTo(rockPod)))
-        facts.releases.add(release, at: now)
-        XCTAssertTrue(try row("rockpod", values(facts)).isOnIt)
-        XCTAssertEqual(try row("rockpod", values(facts)).key,
-                       .init(title: "Switch to RockPod 5.5…", action: .firmware(.switchTo(rockPod)), isOn: true))
+    /// Its keys are in the list of those on the iPod.
+    func testOneThatIsOnItIsNotOfferedAgain() throws {
+        let page = values(facts([.make(), .make(rockPod, "v5.5", flavour: .stockRockbox,
+                                                receipt: .make(package: "x", source: "rockpod"))]))
+        XCTAssertTrue(try row("rockpod", page).isOnIt)
+        XCTAssertNil(try row("rockpod", page).key)
+        XCTAssertEqual(page.toTry.map(\.id), ["rockwheel", "rockbox"])
+        XCTAssertEqual(page.others.map { $0.keys.map(\.title) }, [["Switch To…", "Remove…"]])
     }
 
-    /// Without a network the last ones known stay, with their day.
-    func testTheVersions() throws {
-        var facts = facts()
-        facts.releases.add(FirmwareFixtures.release(sourceID: "rockpod", tag: "v5.5", size: 18_817_731),
-                           at: now.addingTimeInterval(-3 * 86_400))
-        facts.releases.failed("rockpod", FirmwareFetchError.limited, at: now)
-        let page = values(facts)
-        XCTAssertNil(try row("rockwheel", page).version)
-        XCTAssertEqual(try row("rockpod", page).version,
-                       .init(name: "5.5", released: "23 Dec 2026",
-                             size: ByteCountFormatter.string(fromByteCount: 18_817_731, countStyle: .file),
-                             readLine: "Looked up on 21 Dec 2026"))
-        XCTAssertEqual(try row("rockbox", page).version,
-                       .init(name: "4.0", released: "1 Apr 2025", size: nil, readLine: "Read on 26 Dec 2026"))
-        XCTAssertEqual(page.messages, [], "a look that failed is not told")
-
-        facts.releases.add(FirmwareFixtures.release(), at: now)
-        XCTAssertEqual(try row("podbox", values(facts)).version?.name, "Newest build")
-    }
-
-    func testAModelWithoutPackages() throws {
-        var facts = facts([.make(target: "ipod6g")])
-        facts.releases.add(FirmwareFixtures.release(sourceID: "rockpod", tag: "v5.5"), at: now)
-        let page = values(facts)
+    func testAModelWithoutPackages() {
+        let page = values(facts([.make(target: "ipod6g")]))
         XCTAssertEqual(page.guide.compactMap(\.key), [])
-        XCTAssertEqual(page.guide.map(\.whyNot?.text),
-                       [nil] + Array(repeating: "CrateDigger cannot add another firmware to this iPod model yet.", count: 3))
-        XCTAssertNil(try row("rockpod", page).version?.size, "that file is for another model")
+        XCTAssertEqual(page.toTryNote, "CrateDigger cannot add another firmware to this iPod model yet.")
         XCTAssertNil(page.inUse?.look)
         XCTAssertEqual(page.inUse?.line, "CrateDigger cannot look for new firmware for this iPod model yet.")
     }
@@ -423,8 +393,11 @@ final class FirmwarePageValuesTests: XCTestCase {
             let page = values(facts)
             XCTAssertNil(page.firstTry, "its steps are for an iPod's keys")
             XCTAssertFalse(keys(page).contains { $0.action == .showFirmwareTry })
-            for text in page.messages.map(\.text) + page.guide.flatMap({ [$0.triedHere, $0.whyNot?.text].compactMap { $0 } })
-                + [page.inUse?.line, page.inUse?.status, page.inUse?.whyNot?.text, page.noCopiesLine, page.othersTitle].compactMap({ $0 }) {
+            // Quitanda is about iPods only.
+            XCTAssertNil(page.more)
+            XCTAssertEqual(page.guide.map(\.page), FirmwareGuide.entries.map(\.homepage))
+            XCTAssertNotEqual(page.inUse?.page?.title, "See It on Quitanda")
+            for text in page.messages.map(\.text) + [page.toTryNote, page.inUse?.line, page.inUse?.status, page.inUse?.whyNot?.text, page.noCopiesLine, page.othersTitle].compactMap({ $0 }) {
                 XCTAssertFalse(text.contains("iPod"), text)
             }
         }
@@ -470,7 +443,6 @@ final class FirmwarePageValuesTests: XCTestCase {
                 XCTAssertEqual(keys(page), [], "none that changes a folder")
                 XCTAssertEqual(page.messages, [], "the card of the try says it")
                 XCTAssertEqual(page.othersTitle, "On this iPod, put away for now")
-                XCTAssertEqual(try row("rockpod", page).whyNot?.key?.action, .showFirmwareTry)
                 let first = try XCTUnwrap(page.firstTry)
                 XCTAssertTrue(first.isShown)
                 XCTAssertEqual(first.stage, .folderAway)

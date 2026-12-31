@@ -6,7 +6,6 @@ struct FirmwareMessages: View {
     @Environment(\.carbon) private var theme
     let messages: [FirmwarePageValues.Message]
     let press: (DevicePagePress) -> Void
-    let getToKnow: () -> Void
 
     var body: some View {
         DeviceBoard {
@@ -35,14 +34,14 @@ struct FirmwareMessages: View {
     private func isUrgent(_ message: FirmwarePageValues.Message) -> Bool {
         switch message.lead {
         case .key, .eject, .look: return true
-        case .getToKnow, nil: return false
+        case .page, nil: return false
         }
     }
 
     private func key(_ lead: FirmwarePageValues.Message.Lead) -> DeviceTextKey {
         switch lead {
         case .key(let key): return DeviceTextKey(title: key.title, isOn: key.isOn, lit: true) { press(.card(key.action)) }
-        case .getToKnow: return DeviceTextKey(title: "Get to Know Them", lit: true, action: getToKnow)
+        case .page(let link): return DeviceTextKey(title: link.title, lit: true) { press(.openAddress(link.page)) }
         case .look(let look): return DeviceTextKey(title: look.title, isOn: look.isOn, lit: true) { press(.lookForFirmware) }
         case .eject(let isOn): return DeviceTextKey(title: "Eject", isOn: isOn, lit: true) { press(.eject) }
         }
@@ -99,18 +98,15 @@ struct FirmwareInUseView: View {
     /// nil for a firmware the guide does not know.
     let sketch: String?
     let isRunning: Bool
-    let isWide: Bool
     let press: (DevicePagePress) -> Void
     @State private var showsNotes = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 22) {
-                if let sketch { FirmwareSketchPicture(id: sketch, width: 164) }
+                if let sketch { FirmwareSketch(id: sketch, width: 164) }
                 running.frame(maxWidth: .infinity, alignment: .leading)
-                if isWide, !inUse.promises.isEmpty { promises.frame(width: 282, alignment: .leading) }
             }
-            if !isWide, !inUse.promises.isEmpty { promises }
             if showsNotes, let news = inUse.whatsNew { notes(news) }
         }
     }
@@ -172,7 +168,7 @@ struct FirmwareInUseView: View {
 
     @ViewBuilder
     private var keys: some View {
-        if hasKeys || inUse.homepage != nil {
+        if hasKeys || inUse.page != nil {
             // Two long names in one row are too much for the smallest window.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { mainKeys; goBack; page }
@@ -205,18 +201,10 @@ struct FirmwareInUseView: View {
 
     @ViewBuilder
     private var page: some View {
-        if let homepage = inUse.homepage {
-            DeviceLinkKey(title: "Open Its Page", icon: "arrow.up.right") { press(.openAddress(homepage)) }
+        if let link = inUse.page {
+            DeviceLinkKey(title: link.title, icon: "arrow.up.right") { press(.openAddress(link.page)) }
                 .accessibilityHint(inUse.name)
                 .padding(.leading, hasKeys ? 4 : 0)
-        }
-    }
-
-    private var promises: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DeviceHeading("When you update")
-            ForEach(inUse.promises, id: \.self) { FirmwarePoint(text: $0, icon: "checkmark") }
-            if let line = inUse.downloadLine { DeviceNote(line).padding(.leading, 18) }
         }
     }
 
@@ -258,28 +246,6 @@ private struct FirmwareDamaged: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(theme.pageInks.accent.opacity(0.6), lineWidth: 0.8))
-    }
-}
-
-/// One point of a list, with a tick or a dot before it.
-struct FirmwarePoint: View {
-    @Environment(\.carbon) private var theme
-    let text: String
-    let icon: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: icon == "checkmark" ? 8.5 : 4, weight: .bold))
-                .foregroundStyle(icon == "checkmark" ? theme.cyan : theme.pageInks.quiet)
-                .frame(width: 10)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                .accessibilityHidden(true)
-            Text(verbatim: text)
-                .font(CarbonFont.sans(12))
-                .foregroundStyle(theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 

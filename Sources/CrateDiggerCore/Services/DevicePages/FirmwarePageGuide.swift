@@ -1,7 +1,6 @@
 import Foundation
 
-/// What the guide says of each firmware for this device; its words are in
-/// `FirmwareGuide`.
+/// The firmwares there are to try on this device.
 extension FirmwarePageValues {
     public struct GuideRow: Identifiable, Equatable, Sendable {
         /// `FirmwareGuide.Entry.id`.
@@ -9,62 +8,45 @@ extension FirmwarePageValues {
         public let isInUse: Bool
         /// It is on the device, beside the one in use.
         public let isOnIt: Bool
-        /// nil until its newest release was read once.
-        public let version: Version?
-        /// Whether CrateDigger has seen it start on this model. nil when the
-        /// model is not known.
-        public let triedHere: String?
-        /// Try…, Switch to… or Choose a Zip….
+        /// Try… or Choose a Zip….
         public let key: Key?
-        /// Its project's page is what to open next.
-        public let isPageNext: Bool
-        /// Why there is no key, or why it is off.
-        public let whyNot: WhyNot?
+        /// Where to read about it.
+        public let page: URL
     }
 
-    public struct Version: Equatable, Sendable {
-        /// "5.5", or "Newest build" of a project without numbers.
-        public let name: String
-        /// "1 Aug 2026".
-        public let released: String
-        /// Of the file for this model.
-        public let size: String?
-        /// "Looked up today", or the day it was read by hand.
-        public let readLine: String
+    /// A key that opens a page in the browser.
+    public struct Link: Equatable, Sendable {
+        public let title: String
+        public let page: URL
     }
 
-    /// The day the guide's pages were read, "26 Dec 2026".
-    public static let guideReadOn = day(FirmwareGuide.readOn)
+    /// Those that are not on the device: the others have their keys above.
+    public var toTry: [GuideRow] { guide.filter { !$0.isInUse && !$0.isOnIt } }
 
-    static func guide(_ facts: FirmwarePageFacts, _ state: State, _ days: FirmwarePageDays) -> [GuideRow] {
+    static func guide(_ facts: FirmwarePageFacts) -> [GuideRow] {
         FirmwareGuide.entries.map { entry in
-            let isInUse = isInUse(entry, facts)
-            let key = isInUse ? nil : guideKey(entry, facts)
-            return GuideRow(id: entry.id, isInUse: isInUse, isOnIt: !isInUse && isOnIt(entry, facts),
-                            version: version(of: entry, facts, days), triedHere: triedHere(entry, facts), key: key,
-                            isPageNext: state == .none || (entry.handWritten != nil && key?.isOn == true),
-                            whyNot: isInUse || key?.isOn == true ? nil : whyNot(facts, state))
+            let isInUse = isInUse(entry, facts), isOnIt = !isInUse && isOnIt(entry, facts)
+            let title = FirmwareCatalogue.source(id: entry.id) == nil ? "Choose a Zip…" : "Try…"
+            return GuideRow(id: entry.id, isInUse: isInUse, isOnIt: isOnIt,
+                            key: isInUse || isOnIt ? nil : key(facts.actions?.tryAnother, facts, title: title),
+                            page: page(of: entry, facts))
         }
     }
 
-    /// One that is on it already is switched to, so that its settings and
-    /// plays go on; an update of it comes after that.
-    private static func guideKey(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> Key? {
-        guard let another = key(facts.actions?.tryAnother, facts) else { return nil }
-        if let there = parked(entry, facts),
-           let button = facts.actions?.parked[there.folderName]?.first(where: { $0.action == .switchTo(there.folderName) }) {
-            return key(button, facts, title: "Switch to \(FirmwareText.name(of: there))…")
-        }
-        return Key(title: entry.handWritten == nil ? "Try \(entry.name)…" : "Choose a Zip…", action: another.action,
-                   isOn: another.isOn)
+    /// Quitanda is about iPods only.
+    static func page(of entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> URL {
+        facts.isIPod ? Quitanda.page(ofFirmware: entry.id) : entry.homepage
     }
 
-    /// Its newest release, or else the newest there is on the device.
-    private static func parked(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> FirmwareInstall? {
-        if let release = facts.releases.read[entry.id]?.release,
-           let there = FirmwareActions.parked(release, in: facts.installs, copies: facts.copies) { return there }
-        return facts.installs.filter { !$0.isLive && $0.hasImage && $0.sourceID == entry.id }
-            .max { ($0.firmware.build?.buildDay ?? "", $0.folderName) < ($1.firmware.build?.buildDay ?? "", $1.folderName) }
+    /// Beside the heading over those to try: why there is no key, unless
+    /// something above says it already.
+    static func toTryNote(_ facts: FirmwarePageFacts, _ state: State, canChange: Bool) -> String? {
+        guard state == .ready || state == .notStarted, facts.holdLine == nil else { return nil }
+        guard facts.actions?.tryAnother != nil else {
+            return "CrateDigger cannot add another firmware to this \(facts.noun) model yet."
+        }
+        guard facts.isIPod else { return FirmwareText.neverChanged }
+        return canChange ? "Your music stays." : nil
     }
 
     private static func isInUse(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> Bool {
@@ -80,55 +62,5 @@ extension FirmwarePageValues {
 
     private static func isNamed(_ name: String, _ entry: FirmwareGuide.Entry) -> Bool {
         name == entry.name || name.hasPrefix(entry.name + " ")
-    }
-
-    private static func version(of entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts,
-                                _ days: FirmwarePageDays) -> Version? {
-        if let release = entry.handWritten {
-            return Version(name: release.version, released: day(release.day), size: release.size,
-                           readLine: "Read on \(day(FirmwareGuide.readOn))")
-        }
-        guard let read = facts.releases.read[entry.id] else { return nil }
-        let isForThisModel = facts.target.map {
-            FirmwareCatalogue.source(id: entry.id)?.assetNames[$0] != nil
-        } ?? false
-        return Version(name: FirmwareText.version(of: read.release) ?? "Newest build",
-                       released: FirmwareText.day(read.release.fileDate, "d MMM yyyy"),
-                       size: isForThisModel ? size(Int64(read.release.size)) : nil,
-                       readLine: "Looked up \(days.when(read.at))")
-    }
-
-    private static func triedHere(_ entry: FirmwareGuide.Entry, _ facts: FirmwarePageFacts) -> String? {
-        guard let target = facts.target else { return nil }
-        let hasStarted = FirmwareCatalogue.source(id: entry.id)?.startsOn.contains(target) == true
-        return hasStarted ? "CrateDigger has seen \(entry.name) start on this \(facts.noun) model."
-            : FirmwareTryList.notSeen(entry.name, noun: facts.noun)
-    }
-
-    private static func whyNot(_ facts: FirmwarePageFacts, _ state: State) -> WhyNot? {
-        func plain(_ text: String) -> WhyNot { WhyNot(text: text, key: nil) }
-        // The top of the page says more.
-        if facts.holdLine != nil { return plain("Off until CrateDigger is done with the firmware.") }
-        switch state {
-        case .unplugged, .neverSeen: return plain("Connect your \(facts.noun) to try it.")
-        case .looking: return plain("CrateDigger is still looking at your \(facts.noun).")
-        case .couldNotLook: return facts.actions?.caption.map(plain)
-        case .cutOff:
-            return WhyNot(text: "First see what the last change left to do.",
-                          key: facts.isMatchedByUUID ? key(facts.actions?.finish, facts) : chooseRoot(facts))
-        case .inFirstTry:
-            return WhyNot(text: "Put the firmware folder back first.", key: facts.isIPod ? showTry(facts) : nil)
-        case .none:
-            return plain("The first one is put on by hand. Its page shows how.")
-        case .notStarted, .ready:
-            guard facts.actions?.tryAnother != nil else {
-                return plain("CrateDigger cannot add another firmware to this \(facts.noun) model yet.")
-            }
-            guard facts.isMatchedByUUID else {
-                return WhyNot(text: "CrateDigger knows this \(facts.noun) only by its name.", key: chooseRoot(facts))
-            }
-            guard facts.isIPod else { return plain(FirmwareText.neverChanged) }
-            return WhyNot(text: "Off until you have tried one thing with this iPod.", key: showTry(facts))
-        }
     }
 }

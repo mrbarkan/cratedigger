@@ -542,8 +542,8 @@ struct FirmwareSheetView: View {
 
     @ViewBuilder
     private var promises: some View {
-        if let preview = sheet.offer?.preview, sheet.action == .update {
-            row("First") { text(FirmwareSheetText.firstRow(bytes: preview.bytes)) }
+        if let offer = sheet.offer, let preview = offer.preview, sheet.action == .update {
+            row("First") { text(FirmwareSheetText.firstRow(bytes: preview.bytes, download: offer.release.size)) }
         }
         lines(sheet.asking.lines)
         if let plays = sheet.playsLine { note(plays, isLit: true) }

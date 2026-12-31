@@ -293,7 +293,8 @@ final class FirmwareSheetTextTests: XCTestCase {
     }
 
     func testTheOtherRows() {
-        XCTAssertEqual(FirmwareSheetText.firstRow(bytes: 166_000_000), "A full copy goes to this Mac (166 MB).")
+        XCTAssertEqual(FirmwareSheetText.firstRow(bytes: 166_000_000, download: 25_000_000),
+                       "A full copy goes to this Mac (166 MB), so you can go back. The new version is a 25 MB download.")
         XCTAssertEqual(FirmwareSheetText.replacedRow("PodBox"), "PodBox's own files.")
         XCTAssertEqual(FirmwareSheetText.editedLine(nil, sourceName: "PodBox"),
                        "If you changed one of PodBox's own files, your change stays with the version you have now.")

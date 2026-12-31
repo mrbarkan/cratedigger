@@ -5,7 +5,7 @@ extension FirmwarePageValues {
     public struct InUse: Equatable, Sendable {
         /// "PodBox".
         public let name: String
-        /// "of 13 Nov 2026" or "3.0.1".
+        /// "13 Nov 2026" or "3.0.1".
         public let mark: String?
         public let isDamaged: Bool
         /// "Running on this iPod".
@@ -16,7 +16,7 @@ extension FirmwarePageValues {
         public internal(set) var hasFailed = false
         /// It is looking right now.
         public internal(set) var isLooking = false
-        /// "Looked for a newer one today".
+        /// "Checked today".
         public internal(set) var lookedLine: String?
         /// nil when there is nowhere to look.
         public internal(set) var look: Look?
@@ -29,12 +29,8 @@ extension FirmwarePageValues {
         /// Why `main` or `goBack` is off.
         public internal(set) var whyNot: WhyNot?
         public internal(set) var whatsNew: WhatsNew?
-        /// What an update does and leaves alone. Empty without one.
-        public internal(set) var promises: [String] = []
-        /// "24.8 MB to download."
-        public internal(set) var downloadLine: String?
-        /// Of its maker, from the catalogue.
-        public internal(set) var homepage: URL?
+        /// Where to read about it.
+        public internal(set) var page: Link?
     }
 
     public struct WhatsNew: Equatable, Sendable {
@@ -94,15 +90,17 @@ extension FirmwarePageValues {
         let status = status(state, facts)
         guard facts.isConnected else {
             guard let seen = facts.lastSeen.connected?.value, let name = seen.firmwareName else { return nil }
-            return InUse(name: name, mark: seen.firmwareBuildDay.map { "of " + day($0) }, isDamaged: false, status: status)
+            return InUse(name: name, mark: seen.firmwareBuildDay.map(day), isDamaged: false, status: status)
         }
         guard let live = facts.live else {
             // The iPod cannot start it, so it is no install.
             guard facts.situation?.hasDamagedLive == true, let firmware = facts.firmware else { return nil }
             return InUse(name: firmware.flavour == .podBox ? "PodBox" : "Rockbox", mark: nil, isDamaged: true, status: status)
         }
-        var inUse = InUse(name: live.title, mark: mark(of: live), isDamaged: !live.hasImage, status: status)
-        inUse.homepage = live.sourceID.flatMap(FirmwareCatalogue.source(id:))?.homepage
+        var inUse = InUse(name: live.title, mark: FirmwareText.mark(of: live), isDamaged: !live.hasImage, status: status)
+        inUse.page = live.sourceID.flatMap(FirmwareGuide.entry(id:)).map {
+            Link(title: facts.isIPod ? "See It on Quitanda" : "Open Its Page", page: page(of: $0, facts))
+        }
         // First what is left to do.
         guard state != .cutOff else { return inUse }
         addLook(to: &inUse, live, facts, days)
@@ -111,11 +109,6 @@ extension FirmwarePageValues {
         inUse.goBack = goBack(facts)
         if [inUse.main, inUse.goBack].contains(where: { $0?.isOn == false }) { inUse.whyNot = whyOff(facts) }
         inUse.whatsNew = whatsNew(live, facts.record)
-        if facts.actions?.main?.action == .update, inUse.main?.isOn == true {
-            inUse.promises = ["Your music, settings, plays and themes come along", "A copy is kept on this Mac first",
-                              "You can go back to the one you have now"]
-            inUse.downloadLine = facts.record?.release.map { "\(size(Int64($0.size))) to download." }
-        }
         return inUse
     }
 
@@ -133,7 +126,7 @@ extension FirmwarePageValues {
             return
         }
         guard let record = facts.record else {
-            inUse.line = "CrateDigger has not looked for a newer one yet."
+            inUse.line = "Not checked for a newer one yet."
             inUse.look = Look(title: "Look Now", isOn: canLook)
             return
         }
@@ -141,17 +134,17 @@ extension FirmwarePageValues {
         if case .failed = record.answer {
             // CrateDigger looked by itself and it failed: nobody waited for that.
             guard facts.wasLookAskedFor else {
-                inUse.line = "CrateDigger does not know yet whether there is a newer one."
+                inUse.line = "Not checked for a newer one yet."
                 inUse.look = Look(title: "Look Now", isOn: canLook)
                 return
             }
             inUse.hasFailed = true
-            inUse.lookedLine = "Tried to look for a newer one \(when)"
+            inUse.lookedLine = "Last tried \(when)"
         } else {
-            inUse.lookedLine = "Looked for a newer one \(when)"
+            inUse.lookedLine = "Checked \(when)"
         }
         if record.answer == .newer, let release = record.release {
-            inUse.line = "\(FirmwareText.name(of: release)) is out. It is newer than this one."
+            inUse.line = "\(FirmwareText.mark(of: release)) is available."
         } else {
             inUse.line = FirmwareText.answerLine(record.answer, sourceName: source.name, release: record.release)
         }
@@ -174,10 +167,6 @@ extension FirmwarePageValues {
     }
 
     // MARK: How a build is named
-
-    private static func mark(of install: FirmwareInstall) -> String? {
-        FirmwareText.mark(of: install).map { install.firmware.build?.buildDate != nil ? "of \($0)" : $0 }
-    }
 
     private static func mainKey(_ facts: FirmwarePageFacts) -> Key? {
         guard let main = facts.actions?.main else { return nil }
@@ -223,8 +212,8 @@ extension FirmwarePageValues {
         switch state {
         case .none: return "There is no firmware to copy on this \(facts.noun)."
         case .notStarted where !canChange, .ready where !canChange:
-            return "CrateDigger does not change the firmware of this \(facts.noun) model yet, so there is nothing to keep."
-        default: return "There is no copy of this \(facts.noun)'s firmware on this Mac yet."
+            return "CrateDigger does not change the firmware of this \(facts.noun) model yet."
+        default: return "No copies yet."
         }
     }
 }

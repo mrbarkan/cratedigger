@@ -36,8 +36,6 @@ public struct FirmwarePageFacts: Equatable, Sendable {
     public var hasOpenedTry = false
     /// `FirmwareTryOpened.hasSeenAway`, the same.
     public var hasSeenAway = false
-    /// `PreferencesStore.firmwareGuideReleases`.
-    public var releases = FirmwareGuideReleases()
     /// Set while firmware work holds the iPod: `FirmwarePageValues.holdLine`.
     public var holdLine: String?
 
@@ -50,8 +48,4 @@ public struct FirmwarePageFacts: Equatable, Sendable {
 
     var noun: String { isIPod ? "iPod" : "device" }
     var live: FirmwareInstall? { installs.first(where: \.isLive) }
-    /// For what is known of the iPod: also while its folder is away.
-    var target: String? {
-        (live?.firmware ?? firmware ?? installs.first(where: \.isAwayForTheTry)?.firmware)?.build?.target
-    }
 }

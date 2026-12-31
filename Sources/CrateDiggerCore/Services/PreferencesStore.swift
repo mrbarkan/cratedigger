@@ -79,7 +79,6 @@ public final class PreferencesStore {
         static let secureRip = "cratedigger.cd.secureRip"
         static let artistLookups = "cratedigger.artists.lookups"
         static let checksForFirmware = "cratedigger.firmware.checks"
-        static let firmwareGuideReleases = "cratedigger.firmware.guide"
         static let widgetIdleMode = "cratedigger.widget.idleMode"
         static let widgetPlayingMode = "cratedigger.widget.playingMode"
         static let miniPlayerArtMode = "cratedigger.miniplayer.artMode"
@@ -408,18 +407,6 @@ public final class PreferencesStore {
             defaults.set(data, forKey: Self.firmwareCheckKey(profileID))
         } else {
             defaults.removeObject(forKey: Self.firmwareCheckKey(profileID))
-        }
-    }
-
-    /// The newest releases the firmware guide knows. Empty for what another
-    /// build wrote and this one cannot read, so they are asked for again.
-    public var firmwareGuideReleases: FirmwareGuideReleases {
-        get {
-            defaults.data(forKey: Key.firmwareGuideReleases)
-                .flatMap { try? decoder.decode(FirmwareGuideReleases.self, from: $0) } ?? FirmwareGuideReleases()
-        }
-        set {
-            if let data = try? encoder.encode(newValue) { defaults.set(data, forKey: Key.firmwareGuideReleases) }
         }
     }
 

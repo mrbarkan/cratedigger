@@ -142,7 +142,10 @@ public enum FirmwareSheetText {
 
     public static func replacedRow(_ sourceName: String) -> String { "\(sourceName)'s own files." }
 
-    public static func firstRow(bytes: Int64) -> String { "A full copy goes to this Mac (\(size(bytes)))." }
+    public static func firstRow(bytes: Int64, download: Int) -> String {
+        "A full copy goes to this Mac (\(size(bytes))), so you can go back. The new version is a "
+            + "\(size(Int64(download))) download."
+    }
 
     /// `files` nil: nothing on the iPod tells which the owner changed.
     public static func editedLine(_ files: [String]?, sourceName: String) -> String? {

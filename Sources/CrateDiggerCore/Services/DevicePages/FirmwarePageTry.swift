@@ -84,8 +84,8 @@ extension FirmwarePageValues {
         switch stage {
         case .notOpened, .opened:
             return ("Try it once first",
-                    "Before CrateDigger changes the firmware, check that this iPod still connects to your Mac without its "
-                        + "firmware folder. If a change ever stops halfway, CrateDigger can only help an iPod that connects.")
+                    "Check that this iPod still connects to your Mac without its firmware. If a change ever stops "
+                        + "halfway, that is how CrateDigger puts it right.")
         case .folderAway where isPassed:
             return ("Now put the firmware folder back", "Your iPod is connected without it. Step 5 puts it back. Then press Look Again.")
         case .folderAway:

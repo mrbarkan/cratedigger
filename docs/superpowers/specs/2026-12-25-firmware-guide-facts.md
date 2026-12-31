@@ -1,5 +1,7 @@
 # Facts for the firmware guide
 
+**No longer in the app since 2.4.1 beta 5.** The guide and the comparison were taken out; see `2026-12-31-firmware-page-quitanda-design.md`.
+
 Read on 2026-12-25 from the four projects' own pages, for `2026-12-25-device-pages-design.md`. They are the projects' claims; none was tried on an iPod. Read each line against its page again before it goes into the app.
 
 **Read again on 2026-12-26**, every page named here, for `FirmwareGuide` in Core, which holds the words the app shows. What changed is corrected below and listed under "Corrected on 2026-12-26".

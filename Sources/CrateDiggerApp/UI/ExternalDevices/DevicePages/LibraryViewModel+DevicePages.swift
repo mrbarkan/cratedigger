@@ -103,7 +103,6 @@ extension LibraryViewModel {
     /// Called once from `init`: the pages follow whatever the app finds out.
     func wireDevicePages() {
         devicePages.press = { [weak self] in self?.press($0) }
-        devicePages.releases = prefs.firmwareGuideReleases
         wireSetupPage()
         wireMusicPage()
         let known = [
@@ -200,7 +199,6 @@ extension LibraryViewModel {
         known.openedTries = devicePages.openedTries
         known.askedLooks = devicePages.askedLooks
         known.copiesOfThoseAway = devicePages.copiesOfThoseAway
-        known.releases = devicePages.releases
         known.isLibraryConnected = !isLibraryDisconnected
         known.lastImports = devicePlays.compactMapValues(\.lastImport)
             .mapValues { .init(date: $0.date, plays: $0.plays, skips: $0.skips) }
@@ -328,7 +326,6 @@ extension LibraryViewModel {
         let device = mountedDevice(forProfileID: profileID)
         switch key {
         case .lookForFirmware: checkFirmware(profileID: profileID)
-        case .lookUpReleases: lookUpFirmwareReleases(profileID: profileID)
         case .countFirmwareSizes: loadFirmwareSizes(profileID: profileID)
         case .passFirmwareTry: askWhetherItCameBack(profileID: profileID)
         case .takeBackFirmwareTry: takeBackFirmwareTry(profileID: profileID)

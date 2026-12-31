@@ -325,13 +325,13 @@ final class DevicePagesModelTests: XCTestCase {
 
         let first = try firmware(one, known), second = try firmware(two, known)
         XCTAssertEqual(first.state, .ready)
-        XCTAssertEqual(first.inUse?.mark, "of 13 Nov 2026")
+        XCTAssertEqual(first.inUse?.mark, "13 Nov 2026")
         XCTAssertNotNil(first.others.first?.size)
         XCTAssertEqual(first.copies?.rows.count, 1)
         XCTAssertEqual(first.firstTry?.isPassed, true)
         XCTAssertEqual(first.messages, [])
         XCTAssertEqual(second.state, .cutOff)
-        XCTAssertEqual(second.inUse?.mark, "of 23 Dec 2026")
+        XCTAssertEqual(second.inUse?.mark, "23 Dec 2026")
         XCTAssertNil(second.copies)
         XCTAssertEqual(second.messages.first?.text, "Keep it plugged in")
         known.firmwareHoldLine = "Keep it plugged in until it is done."
@@ -350,7 +350,7 @@ final class DevicePagesModelTests: XCTestCase {
         one.volumeUUID = "A"
         let page = try firmware(one, known)
         XCTAssertEqual(page.firstTry?.canShow, true)
-        XCTAssertTrue(page.guide.first?.triedHere?.contains("iPod") == true)
+        XCTAssertEqual(page.more?.page, Quitanda.shelf)
         var seen = DeviceLastSeen()
         try XCTUnwrap(known.connectionNote(of: one, at: Date()))(&seen)
         known.mounted = [:]
@@ -365,7 +365,7 @@ final class DevicePagesModelTests: XCTestCase {
         known.copiesOfThoseAway = [one.id: [copy("A")]]
         let away = try firmware(one, known, lastSeen: seen)
         XCTAssertEqual(away.state, .unplugged)
-        XCTAssertEqual(away.inUse?.mark, "of 13 Nov 2026")
+        XCTAssertEqual(away.inUse?.mark, "13 Nov 2026")
         XCTAssertEqual(away.copies?.rows.count, 1)
         XCTAssertNil(away.copies?.putBack)
         one.volumeUUID = nil
@@ -398,16 +398,6 @@ final class DevicePagesModelTests: XCTestCase {
         XCTAssertEqual(try firmware(one, known).inUse?.line, "Could not check. This Mac is offline.")
         fail(at: later)
         XCTAssertNotEqual(try firmware(one, known).inUse?.line, "Could not check. This Mac is offline.", "made by itself")
-    }
-
-    func testTheGuideKnowsTheNewestReleases() throws {
-        let (one, _, initial) = twoIPods()
-        var known = initial
-        XCTAssertNil(try firmware(one, known).guide.first { $0.id == "rockpod" }?.version)
-        known.releases.add(FirmwareRelease(sourceID: "rockpod", title: "", tag: "v5.5", notes: "", assetName: "a.zip",
-                                           assetURL: URL(fileURLWithPath: "/a.zip"), size: 1, sha256: nil, fileDate: Date()),
-                           at: Date())
-        XCTAssertEqual(try firmware(one, known).guide.first { $0.id == "rockpod" }?.version?.name, "5.5")
     }
 
     func testARemovedDeviceForgetsWhatWasAskedOfIt() {
@@ -449,17 +439,16 @@ final class DevicePagesModelTests: XCTestCase {
 
     func testTheLinkFollowsTheScroll() {
         func part(_ offset: CGFloat, height: CGFloat = 400) -> FirmwarePart {
-            // Get to know at 500, Compare at 1000, Kept safe at 1500 to 1700.
+            // Others at 500, Kept safe at 1000 to 1200.
             func section(_ top: CGFloat, _ length: CGFloat) -> CGRect { CGRect(x: 0, y: top - offset, width: 1, height: length) }
-            return .shown([.inUse: section(0, 500), .getToKnow: section(500, 500), .compare: section(1000, 500),
-                           .keptSafe: section(1500, 200)], height: height)
+            return .shown([.inUse: section(0, 500), .others: section(500, 500),
+                           .keptSafe: section(1000, 200)], height: height)
         }
         XCTAssertEqual(part(0), .inUse)
         XCTAssertEqual(part(300), .inUse)
-        XCTAssertEqual(part(360), .getToKnow)
-        XCTAssertEqual(part(1000), .compare)
-        XCTAssertEqual(part(1300), .keptSafe, "the end of the page, however short its last part is")
-        // Nobody scrolled: opening the page asks for no release.
+        XCTAssertEqual(part(360), .others)
+        XCTAssertEqual(part(800), .keptSafe, "the end of the page, however short its last part is")
+        // Nobody scrolled.
         XCTAssertEqual(part(0, height: 1300), .inUse)
         XCTAssertEqual(part(0, height: 2000), .inUse)
         XCTAssertEqual(FirmwarePart.shown([:], height: 400), .inUse)

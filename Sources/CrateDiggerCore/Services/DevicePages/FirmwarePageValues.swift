@@ -38,8 +38,8 @@ public struct FirmwarePageValues: Equatable, Sendable {
     public struct Message: Equatable, Sendable {
         public enum Lead: Equatable, Sendable {
             case key(Key)
-            /// To the guide further down.
-            case getToKnow
+            /// To a page in the browser.
+            case page(Link)
             case look(Look)
             case eject(isOn: Bool)
         }
@@ -76,6 +76,10 @@ public struct FirmwarePageValues: Equatable, Sendable {
     public let others: [Other]
     /// In the order of `FirmwareGuide.entries`.
     public let guide: [GuideRow]
+    /// Beside the heading over `toTry`.
+    public let toTryNote: String?
+    /// To all firmwares there are. nil for a player that is not an iPod.
+    public let more: Link?
     /// nil for a player that is not an iPod, and one that was never seen.
     public let firstTry: Try?
     /// nil without any.
@@ -90,13 +94,19 @@ public struct FirmwarePageValues: Equatable, Sendable {
         isHeld = facts.holdLine != nil
         canChange = Self.canChange(facts, state)
         messages = Self.messages(facts, state, days)
-        inUse = Self.inUse(facts, state, days)
+        let firstTry = Self.firstTry(facts, state)
+        self.firstTry = firstTry
+        var inUse = Self.inUse(facts, state, days)
+        // The card of the try is right under it.
+        if firstTry?.isShown == true { inUse?.whyNot = nil }
+        self.inUse = inUse
         inUseWord = Self.inUseWord(state)
         isRunning = state == .ready
         othersTitle = state == .inFirstTry ? "On this \(facts.noun), put away for now" : "Also on this \(facts.noun)"
         others = Self.others(facts, timeZone)
-        guide = Self.guide(facts, state, days)
-        firstTry = Self.firstTry(facts, state)
+        guide = Self.guide(facts)
+        toTryNote = Self.toTryNote(facts, state, canChange: canChange)
+        more = facts.isIPod ? Link(title: "More on Quitanda", page: Quitanda.shelf) : nil
         copies = Self.copies(facts, timeZone)
         noCopiesLine = Self.noCopiesLine(facts, state, canChange: canChange)
     }
@@ -156,8 +166,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
         var messages: [Message] = []
         switch state {
         case .neverSeen:
-            messages.append(plain("Your \(facts.noun) is not connected. Connect it to see which firmware it runs and "
-                                  + "whether there is a newer one."))
+            messages.append(plain("Connect your \(facts.noun) to see its firmware."))
         case .unplugged:
             let seen = facts.lastSeen.connected
             messages.append(plain("Your \(facts.noun) is not connected."
@@ -171,7 +180,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
         case .couldNotLook:
             messages += [facts.actions?.caption].compactMap { $0 }.map(plain)
         case .none:
-            messages.append(Message(text: noFirmwareText(facts), lead: .getToKnow))
+            messages.append(noFirmware(facts))
             if !facts.isMatchedByUUID, facts.actions?.putBackACopy != nil { messages.append(byName(facts)) }
         case .cutOff:
             messages.append(cutOff(facts))
@@ -184,7 +193,7 @@ public struct FirmwarePageValues: Equatable, Sendable {
         case .notStarted, .ready:
             if state == .notStarted {
                 messages.append(Message(text: "PodBox has not started on this \(facts.noun) yet. Eject the \(facts.noun) and "
-                                            + "let it start once, so that PodBox can set itself up.", lead: .eject(isOn: isFree)))
+                                            + "let it start once.", lead: .eject(isOn: isFree)))
             }
             if !facts.isMatchedByUUID, facts.actions?.caption != nil { messages.append(byName(facts)) }
         }
@@ -196,13 +205,12 @@ public struct FirmwarePageValues: Equatable, Sendable {
         return [hold].compactMap { $0 } + messages
     }
 
-    private static func noFirmwareText(_ facts: FirmwarePageFacts) -> String {
+    private static func noFirmware(_ facts: FirmwarePageFacts) -> Message {
         guard facts.isIPod else {
-            return "There is no Rockbox or PodBox on this device. The page of each project says which players it runs on "
-                + "and how to put it on."
+            return Message(text: "There is no Rockbox or PodBox on this device.", lead: nil)
         }
-        return "This iPod runs Apple's own software. To try another one, put the first one on by hand, together with the "
-            + "small starter program that starts it. Its project's page shows how."
+        return Message(text: "This iPod runs Apple's own software. The first firmware is put on by hand.",
+                       lead: .page(Link(title: "Get Started on Quitanda", page: Quitanda.start)))
     }
 
     private static func cutOff(_ facts: FirmwarePageFacts) -> Message {
@@ -224,8 +232,8 @@ public struct FirmwarePageValues: Equatable, Sendable {
     }
 
     static func byName(_ facts: FirmwarePageFacts) -> Message {
-        Message(text: "CrateDigger knows this \(facts.noun) only by its name, so it does not change its firmware. Choose "
-                    + "where it is again.", lead: .key(chooseRoot(facts)))
+        Message(text: "CrateDigger knows this \(facts.noun) only by its name, so its "
+                    + "firmware stays as it is. Choose where it is again.", lead: .key(chooseRoot(facts)))
     }
 
     static func chooseRoot(_ facts: FirmwarePageFacts) -> Key {

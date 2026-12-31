@@ -49,7 +49,6 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
             facts.passed = [FirmwareActions.m16aCheck]
             facts.copies = [Self.copy]
         }
-        if self != .neverSeen { facts.releases = Self.releases }
         if self == .unplugged {
             facts.lastSeen.connected = .init(.init(installs: installs, firmware: nil, hasFirmwareCopy: true,
                                                    situation: .decide(situation, record: nil), notes: []),
@@ -120,14 +119,6 @@ public enum FirmwarePageSample: String, CaseIterable, Sendable {
         - The volume no longer jumps when the wheel is turned slowly.
         - A video with no poster shows its name.
         """)
-
-    private static let releases: FirmwareGuideReleases = {
-        var releases = FirmwareGuideReleases()
-        releases.add(podBox, at: day)
-        releases.add(release("rockpod", tag: "v5.5", size: 11_900_000, day: 1_785_542_400), at: day)
-        releases.add(release("rockwheel", tag: "v3.0.1", size: 9_700_000, day: 1_795_000_000), at: day)
-        return releases
-    }()
 
     private static func release(_ source: String, tag: String, size: Int, day: TimeInterval, notes: String = "") -> FirmwareRelease {
         FirmwareRelease(sourceID: source, title: tag, tag: tag, notes: notes, assetName: "rockbox.zip",

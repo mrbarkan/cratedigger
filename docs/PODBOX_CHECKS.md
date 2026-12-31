@@ -531,7 +531,7 @@ before. Stop after any part you like.
 
 All buttons are in CrateDigger, on the iPod's **Firmware** page, and in the
 window they open. The other firmwares that are on the iPod stand under **Also on
-this iPod**, new ones under **Get to know**. If that window offers **Import Plays First**,
+this iPod**, new ones under **Try another**. If that window offers **Import Plays First**,
 press it before you go on.
 
 **The three steps.** A switch to another firmware is made while the iPod is in
@@ -557,8 +557,8 @@ and do the steps once more.
 
 #### B. RockPod, and back
 
-4. Connect the iPod with PodBox running. Under **Get to know**, press **Try
-   RockPod…**, read the window and press **Add and Switch**. Leave the
+4. Connect the iPod with PodBox running. Under **Try another**, press **Try…**
+   beside RockPod, choose RockPod, read the window and press **Add and Switch**. Leave the
    iPod plugged in while it works.
 5. Do the three steps.
 6. Press **Eject**, then hold **Menu + Select** until the logo shows. RockPod

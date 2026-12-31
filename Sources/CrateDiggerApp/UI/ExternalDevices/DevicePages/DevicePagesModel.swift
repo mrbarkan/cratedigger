@@ -72,8 +72,6 @@ enum DevicePagePress: Equatable {
     case sync, openConversion, queueSettings, clearQueue
     /// Look Again, for the firmware in use.
     case lookForFirmware
-    /// Get to know came on screen: the newest of each firmware.
-    case lookUpReleases
     /// The other firmwares are on screen, without their sizes.
     case countFirmwareSizes
     /// It Came Back and Check Again.
@@ -94,7 +92,7 @@ enum DevicePagePress: Equatable {
     /// Sent by a page that came on screen, not by a key.
     var comesByItself: Bool {
         switch self {
-        case .lookUpReleases, .countFirmwareSizes, .readArtists: return true
+        case .countFirmwareSizes, .readArtists: return true
         default: return false
         }
     }
@@ -156,9 +154,6 @@ final class DevicePagesModel: ObservableObject {
     var askedLooks: [UUID: Date] = [:]
     /// The firmware copies on this Mac of devices that are not connected.
     var copiesOfThoseAway: [UUID: [FirmwareCopy]] = [:]
-    /// As kept in the preferences.
-    var releases = FirmwareGuideReleases()
-    var isLookingUpReleases = false
 
     /// By saved device: what was done on it, for the first tries.
     var done: [UUID: DeviceDoneNow] = [:]

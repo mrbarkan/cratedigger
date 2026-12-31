@@ -107,16 +107,3 @@ private struct SketchPen {
         context.stroke(path.applying(CGAffineTransform(scaleX: scale, y: scale)), with: .color(color), lineWidth: 2.5 * scale)
     }
 }
-
-/// A sketch large enough to be taken for a photo.
-struct FirmwareSketchPicture: View {
-    let id: String
-    let width: CGFloat
-
-    var body: some View {
-        VStack(spacing: 5) {
-            FirmwareSketch(id: id, width: width)
-            DeviceNote("A sketch, not a photo", size: 11)
-        }
-    }
-}

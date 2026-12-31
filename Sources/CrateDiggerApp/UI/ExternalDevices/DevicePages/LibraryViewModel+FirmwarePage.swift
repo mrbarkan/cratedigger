@@ -42,33 +42,6 @@ extension LibraryViewModel {
         }
     }
 
-    /// The newest release of each firmware in the guide, one after another.
-    /// Nobody is told of one that could not be read.
-    func lookUpFirmwareReleases(profileID: UUID) {
-        #if DEBUG
-        guard devicePages.sample == nil else { return }
-        #endif
-        guard !devicePages.isLookingUpReleases else { return }
-        let sources = FirmwareGuideLook.dueSources(devicePages.releases, now: Date())
-        guard !sources.isEmpty else { return }
-        let target = firmwareStates[profileID]?.live?.firmware.build?.target
-        devicePages.isLookingUpReleases = true
-        Task { @MainActor in
-            defer { devicePages.isLookingUpReleases = false }
-            for source in sources {
-                do {
-                    let release = try await Self.firmwareFetcher.release(
-                        for: source, target: FirmwareGuideLook.target(target, of: source))
-                    devicePages.releases.add(release, at: Date())
-                } catch {
-                    devicePages.releases.failed(source.id, error, at: Date())
-                }
-                prefs.firmwareGuideReleases = devicePages.releases
-                refreshDevicePages()
-            }
-        }
-    }
-
     /// Those of a device that is away; for a connected one they come with the
     /// look at its firmware.
     func readFirmwareCopies(of values: DeviceOverviewValues) {

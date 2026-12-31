@@ -3,13 +3,12 @@ import SwiftUI
 
 /// The parts of the Firmware page, in the order of the links on top of it.
 enum FirmwarePart: CaseIterable {
-    case inUse, getToKnow, compare, keptSafe
+    case inUse, others, keptSafe
 
     var title: String {
         switch self {
         case .inUse: return "In use"
-        case .getToKnow: return "Get to know"
-        case .compare: return "Compare"
+        case .others: return "Others"
         case .keptSafe: return "Kept safe"
         }
     }
@@ -24,8 +23,7 @@ enum FirmwarePart: CaseIterable {
     }
 }
 
-/// What runs on the iPod, what a firmware is, the four there are, side by
-/// side, and the copies kept safe.
+/// What runs on the iPod, the others there are, and the copies kept safe.
 struct FirmwarePage: View {
     @EnvironmentObject private var pages: DevicePagesModel
 
@@ -58,31 +56,22 @@ private struct FirmwarePageContent: View {
     private var height: CGFloat { max(0, room.height - Self.linksHeight) }
     private var noun: String { firmware.isIPod ? "iPod" : "device" }
     private var isTryShown: Bool { firmware.firstTry?.isShown == true }
-    /// Two columns fit beside each other with room to spare.
-    private var isWide: Bool { room.width >= 880 }
 
     var body: some View {
         ScrollViewReader { scroller in
             VStack(spacing: 0) {
                 FirmwareLinks(part: part) { show($0, in: scroller) }
                     .frame(height: Self.linksHeight)
-                // The four cards fit in the smallest window, so the last one stays clear.
-                DevicePageScroll(height: height, fadesFrom: part == .getToKnow ? FirmwareGuideView.cardsEnd : 0) {
+                DevicePageScroll(height: height) {
                     VStack(alignment: .leading, spacing: 16) {
-                        inUse { show(.getToKnow, in: scroller) }.firmwarePart(.inUse)
-                        // A lower card was reached by scrolling, past the name and the key of what it shows.
-                        FirmwareGuideView(firmware: firmware, noun: noun, press: press) { show(.getToKnow, in: scroller) }
-                            .firmwarePart(.getToKnow)
-                        FirmwareCompareView(inUse: firmware.guide.first(where: \.isInUse)?.id, isRunning: firmware.isRunning,
-                                            word: firmware.inUseWord)
-                            .firmwarePart(.compare)
+                        inUse.firmwarePart(.inUse)
+                        others.firmwarePart(.others)
                         FirmwareCopiesView(firmware: firmware, noun: noun, press: press).firmwarePart(.keptSafe)
                     }
                     .padding(.horizontal, DevicePageMetrics.inset)
                 }
             }
             .onPreferenceChange(FirmwarePartFrames.self) { follow($0) }
-            .onChange(of: part) { if $0 == .getToKnow { press(.lookUpReleases) } }
             // After Check Again the card is there a moment later.
             .onChange(of: isBoundForTry && isTryShown) { if $0 { showTry(in: scroller) } }
             .onAppear { if isBoundForTry && isTryShown { showTry(in: scroller) } }
@@ -91,18 +80,23 @@ private struct FirmwarePageContent: View {
         .task(id: uncounted) { if !uncounted.isEmpty { press(.countFirmwareSizes) } }
     }
 
-    private func inUse(getToKnow: @escaping () -> Void) -> some View {
+    private var inUse: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !firmware.messages.isEmpty { FirmwareMessages(messages: firmware.messages, press: press, getToKnow: getToKnow) }
+            if !firmware.messages.isEmpty { FirmwareMessages(messages: firmware.messages, press: press) }
             if let inUse = firmware.inUse {
                 FirmwareInUseView(inUse: inUse, sketch: firmware.guide.first(where: \.isInUse)?.id,
-                                  isRunning: firmware.isRunning, isWide: isWide, press: press)
+                                  isRunning: firmware.isRunning, press: press)
             }
             if let first = firmware.firstTry, first.isShown {
                 FirmwareTryCard(first: first, press: press).id(Self.tryID)
             }
+        }
+    }
+
+    private var others: some View {
+        VStack(alignment: .leading, spacing: 20) {
             if !firmware.others.isEmpty { FirmwareOthers(title: firmware.othersTitle, others: firmware.others, press: press) }
-            FirmwareExplained(firmware: firmware, isWide: isWide, getToKnow: getToKnow)
+            FirmwaresToTry(firmware: firmware, press: press)
         }
     }
 
@@ -212,7 +206,7 @@ private struct FirmwareCopiesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             FirmwarePartTitle("Kept safe", note: !firmware.canChange ? nil
-                : "Before CrateDigger changes the firmware, it copies the one you have to this Mac.")
+                : "A copy goes to this Mac before each change.")
             if let copies = firmware.copies {
                 DeviceBoard {
                     ForEach(copies.rows) { row in
@@ -245,8 +239,7 @@ private struct FirmwareCopiesView: View {
             // Not while a change is unfinished: that is seen to first.
             if let first = firmware.firstTry, first.isPassed, firmware.canChange, firmware.state != .cutOff {
                 HStack(spacing: 10) {
-                    DeviceNote("You have seen this \(noun) come back without its firmware folder, so CrateDigger may change "
-                               + "its firmware.")
+                    DeviceNote("This \(noun) passed the check before the first change.")
                     DeviceLinkKey(title: FirmwarePageValues.Try.againKey, isOn: first.canTakeBack) { press(.takeBackFirmwareTry) }
                         .accessibilityHint(FirmwarePageValues.Try.againHint)
                         .carbonTip(FirmwarePageValues.Try.againHint)
