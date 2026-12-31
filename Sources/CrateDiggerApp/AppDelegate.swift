@@ -1218,6 +1218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// - `CRATEDIGGER_SEED_CRATES`: JSON `{"Crate": ["folder name prefix", …]}`.
     ///   Everything unmatched lands in the Prep Crate.
     /// - `CRATEDIGGER_TOUR`: the output folder; `dark/` and `light/` go inside.
+    /// - `CRATEDIGGER_TOUR_ONLY`: a comma list of step name prefixes ("29,30"),
+    ///   to take only those feature shots.
     ///
     /// Run it from a renamed copy of the debug binary, as the script does, so its
     /// preferences are a domain of their own too: no bookmarks into the real
@@ -1391,6 +1393,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let scansAlbum = showcase.flatMap { hasScans($0) ? $0 : nil } ?? albums.first(where: hasScans) ?? showcase
         let crate = model.availableCrates.first { $0 != "Personal Crate" } ?? model.availableCrates.first
 
+        /// A page of the made-up iPod. The display goes back to the music: its
+        /// device screen reads real devices, and would say none is connected.
+        func showDevicePage(_ page: String) {
+            model.debugShowDevicePage(page)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                model.oledView = .nowPlaying
+            }
+        }
+
         typealias Step = (name: String, settle: Double, setUp: @MainActor () -> Void)
         let steps: [Step] = [
             ("01-now-playing", 5, {
@@ -1512,26 +1524,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             ("28-mini-player", 4, { self.showMiniPlayer(nil) }),
             ("28b-mini-player-up-next", 4, {
                 NotificationCenter.default.post(name: MiniPlayerView.debugShowUpNextNotification, object: nil)
-            })
+            }),
+            // What 2.4 added. Each of these sets up all it needs, so
+            // CRATEDIGGER_TOUR_ONLY can take them without the steps above.
+            ("29-quality-column", 5, {
+                self.exitMiniPlayer()
+                model.showingThemePicker = false
+                model.selectSource(.localAll)
+                model.browserView = BrowserView([.quality, .album, .track])
+                if let showcase {
+                    model.revealAlbum(showcase)
+                    // From the middle: the first track may open on silence,
+                    // which leaves the matrix dark.
+                    let track = showcase.tracks[showcase.tracks.count / 2]
+                    model.playTrack(id: track.track.id)
+                }
+                model.playbackVolume = 0.35
+                model.oledView = .nowPlaying
+                model.inspectorTab = .info
+            }),
+            ("30-smart-crate", 5, {
+                model.browserView = .classic
+                for crate in Self.demoSmartCrates where model.smartCrate(named: crate.name) == nil {
+                    _ = model.saveSmartCrate(crate, replacing: nil)
+                }
+                model.selectSource(.smartCrate(name: Self.demoSmartCrates[0].name))
+            }),
+            ("31-smart-crate-editor", 4, { model.editSmartCrate(named: Self.demoSmartCrates[0].name) }),
+            // Right in the first pass only: opened a second time in one run,
+            // the panel comes up in Advanced. Use the dark shot.
+            ("32-simple-theme-editor", 5, {
+                self.dismissSheets()
+                model.selectSource(.localAll)
+                model.themeEditorNewSourceID = "pocket"
+                model.themeEditorStartsNew = true
+                model.showingThemeEditor = true
+            }),
+            // A made-up iPod: no device is read.
+            ("33-ipod-overview", 4, {
+                model.showingThemeEditor = false
+                showDevicePage("overview")
+            }),
+            ("34-ipod-music", 4, { showDevicePage("music") }),
+            ("35-ipod-artwork", 4, { showDevicePage("artwork") }),
+            ("36-ipod-firmware", 4, { showDevicePage("firmware") })
         ]
+        let only = (ProcessInfo.processInfo.environment["CRATEDIGGER_TOUR_ONLY"] ?? "").split(separator: ",")
+        let wanted = only.isEmpty ? steps : steps.filter { step in only.contains { step.name.hasPrefix($0) } }
 
         for (appearance, label) in [(AppearanceMode.dark, "dark"), (AppearanceMode.light, "light")] {
             let dir = folder.appendingPathComponent(label, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             exitMiniPlayer()
             Self.setAppearance(appearance)
-            for step in steps {
+            for step in wanted {
                 let openBefore = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
                 // An alert left by the last step would cover this one.
                 model.appAlert = nil
+                bringMainWindowForward()
                 step.setUp()
                 try? await Task.sleep(nanoseconds: UInt64(step.settle * 1_000_000_000))
                 captureVisibleWindows(named: step.name, into: dir)
                 closeWindowsOpened(since: openBefore)
                 NSLog("[tour] \(label)/\(step.name)")
             }
+            dismissSheets()
         }
         exitMiniPlayer()
+    }
+
+    /// The smart crates the tour shows. The first is the one selected and edited.
+    private static let demoSmartCrates = [
+        SmartCrate(name: "Heavy Rotation", rules: [
+            SmartRule(.rating, .isAtLeast, .number(4)),
+            SmartRule(.playCount, .isAtLeast, .number(2)),
+        ], scope: .albums, limit: SmartCrate.Limit(count: 5, by: .playCount)),
+        SmartCrate(name: "Hi-Res", rules: [SmartRule(.quality, .equals, .text(AudioQuality.hiRes.rawValue))]),
+    ]
+
+    /// Covered by another app, the window counts as hidden and the level matrix
+    /// stops, so every shot of something playing would show it dark.
+    @MainActor
+    private func bringMainWindowForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        mainWindowController?.window?.orderFrontRegardless()
+    }
+
+    /// The sheets a step presented straight from the main window.
+    @MainActor
+    private func dismissSheets() {
+        guard let host = mainWindowController?.window?.contentViewController else { return }
+        for sheet in host.presentedViewControllers ?? [] { host.dismiss(sheet) }
     }
 
     /// The main window, the compact player and the mini player in every theme
@@ -1546,6 +1629,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let themes = ThemeRegistry.shared.manifests.filter { manifest in
             wanted.contains("all") ? manifest.id != "carbon" : wanted.contains(manifest.id)
         }
+        // The feature tour may have ended on a source with no albums of its own.
+        model.selectSource(.localAll)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
         let all = model.index.artists.flatMap(\.albums).sorted { $0.title < $1.title }
         let showcase = Self.showcaseAlbum(in: all)
         // Albums with a cover first, the feature tour's own album last, so
@@ -1568,6 +1654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                 model.appAlert = nil
                 exitMiniPlayer()
                 if model.isCompactPlayer { model.expandToFull() }
+                bringMainWindowForward()
                 Self.setAppearance(appearance)
                 // A different song for each appearance, and partway in, so
                 // the position and the time read as playing.

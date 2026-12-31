@@ -21,7 +21,8 @@ set -euo pipefail
 # CRATEDIGGER_TOUR_THEMES=all (or a comma list of theme ids) adds the main
 # window, the compact player and the mini player in every other theme, dark and
 # light, under <output>/themes/<id>/; CRATEDIGGER_TOUR_SKIP_FEATURES=1 takes only
-# those. The themes installed on this Mac (CRATEDIGGER_USER_THEMES, default
+# those. CRATEDIGGER_TOUR_ONLY takes only the feature shots whose names start with
+# one of a comma list ("29,30"; 29 and up are the 2.4 features). The themes installed on this Mac (CRATEDIGGER_USER_THEMES, default
 # ~/Library/Application Support/CrateDigger/Themes) are copied into the demo
 # library, which is where a debug build with its own crates folder reads them.
 # Shots come from the window server, so the terminal needs Screen Recording;
@@ -52,7 +53,7 @@ if [[ -n "${CRATEDIGGER_TOUR_SKIP_FEATURES:-}" ]]; then
 else
   rm -rf "${DEMO_LIBRARY}" "${OUT_DIR}/dark" "${OUT_DIR}/light" "${OUT_DIR}/themes" "${OUT_DIR}/DONE.txt"
 fi
-mkdir -p "${OUT_DIR}" "${DEMO_LIBRARY}/Themes"
+mkdir -p "${OUT_DIR}" "${DEMO_LIBRARY}/Themes" "${DEMO_LIBRARY}/home"
 if [[ -d "${USER_THEMES}" ]]; then
   find "${USER_THEMES}" -mindepth 1 -maxdepth 1 -name '*.cdtheme' -exec cp -R {} "${DEMO_LIBRARY}/Themes/" \;
   echo "Copied $(find "${DEMO_LIBRARY}/Themes" -mindepth 1 -maxdepth 1 -name '*.cdtheme' | wc -l | tr -d ' ') installed themes into the demo library"
@@ -63,11 +64,14 @@ defaults write "${DOMAIN}" cratedigger.onboarding.completed -bool true
 defaults write "${DOMAIN}" cratedigger.onboarding.tourSeen -bool true
 defaults write "${DOMAIN}" cratedigger.onboarding.whatsNewVersion -string "${MARKETING}"
 
+# The made-up iPod is refused without a home folder of the run's own.
+CFFIXED_USER_HOME="${DEMO_LIBRARY}/home" \
 CRATEDIGGER_CRATES_DIR="${DEMO_LIBRARY}" \
 CRATEDIGGER_SEED="${MUSIC_DIR}" \
 CRATEDIGGER_SEED_CRATES="${CRATEDIGGER_SEED_CRATES:-{\}}" \
 CRATEDIGGER_TOUR="${OUT_DIR}" \
 CRATEDIGGER_TOUR_THEMES="${CRATEDIGGER_TOUR_THEMES:-}" \
+CRATEDIGGER_TOUR_ONLY="${CRATEDIGGER_TOUR_ONLY:-}" \
   "${BIN_DIR}/${DOMAIN}"
 
 [[ -f "${OUT_DIR}/DONE.txt" ]] || { echo "error: the tour did not finish; look for [tour] lines in Console" >&2; exit 1; }
