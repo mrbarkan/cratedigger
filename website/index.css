@@ -805,6 +805,30 @@ body[data-theme="light"] .navbar {
   box-shadow: 0 0 6px var(--coral);
 }
 
+.beta-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
+  padding: 5px 12px;
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[data-theme="light"] .beta-badge {
+  border-color: #8A5A00;
+  color: #8A5A00;
+}
+
+.section-lead a {
+  color: var(--cyan);
+}
+
 /* ==========================================================================
    Features Section
    ========================================================================== */
